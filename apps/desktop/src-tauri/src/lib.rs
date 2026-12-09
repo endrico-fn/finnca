@@ -1,0 +1,131 @@
+//! Tauri v2 desktop host and typed IPC boundary for Finnca.
+
+pub mod commands;
+pub mod events;
+pub mod linux;
+pub mod state;
+
+use std::path::Path;
+
+use specta_typescript::Typescript;
+use tauri::{Manager, WindowEvent};
+use tauri_specta::{Builder, ErrorHandlingMode, collect_commands, collect_events};
+
+use crate::state::AppState;
+
+/// Builds the typed `tauri-specta` command and event registry for the desktop runtime.
+#[must_use]
+pub fn specta_builder() -> Builder<tauri::Wry> {
+    Builder::<tauri::Wry>::new()
+        .commands(collect_commands![
+            commands::vault::list_vaults,
+            commands::vault::create_vault,
+            commands::vault::register_existing_vault,
+            commands::vault::unlock_vault,
+            commands::vault::lock_vault,
+            commands::vault::switch_vault,
+            commands::vault::delete_vault,
+            commands::vault::rekey_vault,
+            commands::vault::heartbeat_activity,
+            commands::vault::audit_vault_integrity,
+            commands::currencies::list_currencies,
+            commands::settings::get_settings,
+            commands::settings::update_settings,
+        ])
+        .events(collect_events![
+            events::VaultLocked,
+            events::SessionTimeoutWarning,
+            events::LedgerMutated,
+        ])
+        .error_handling(ErrorHandlingMode::Result)
+        // `FinncaError::UnbalancedJournal.delta_minor` is `i64`, serialized as a JSON number.
+        .dangerously_cast_bigints_to_number()
+}
+
+/// Launches the Finnca Tauri desktop application.
+///
+/// # Panics
+///
+/// Panics if TypeScript binding export fails in debug builds, the OS application data directory
+/// cannot be resolved, vault state initialization fails, or the Tauri runtime exits with an error.
+pub fn run() {
+    let builder = specta_builder();
+
+    #[cfg(debug_assertions)]
+    {
+        let bindings_path = Path::new(env!("CARGO_MANIFEST_DIR")).join("../src/lib/bindings.ts");
+        builder
+            .export(Typescript::default(), bindings_path)
+            .expect("failed to export TypeScript IPC bindings");
+    }
+
+    tauri::Builder::default()
+        .plugin(tauri_plugin_dialog::init())
+        .invoke_handler(builder.invoke_handler())
+        .setup(move |app| {
+            let app_data_dir = app
+                .path()
+                .app_data_dir()
+                .map_err(|err| format!("failed to resolve application data directory: {err}"))?;
+            let state = AppState::new(app_data_dir)
+                .map_err(|err| format!("failed to initialize vault manager: {err}"))?;
+            app.manage(state);
+            builder.mount_events(app)?;
+            Ok(())
+        })
+        .on_window_event(|window, event| {
+            if let WindowEvent::Resized(_) = event
+                && matches!(window.is_minimized(), Ok(true))
+                && let Some(state) = window.try_state::<AppState>()
+            {
+                state.lock_if_minimize_enabled(window.app_handle());
+            }
+        })
+        .run(tauri::generate_context!())
+        .expect("error while running Finnca desktop application");
+}
+
+#[cfg(test)]
+mod tests {
+    use std::fs;
+    use std::path::Path;
+
+    use specta_typescript::Typescript;
+
+    use super::specta_builder;
+
+    #[test]
+    fn export_typescript_bindings() -> Result<(), Box<dyn std::error::Error>> {
+        let out_path = Path::new("../src/lib/bindings.ts");
+        specta_builder().export(Typescript::default(), out_path)?;
+
+        assert!(out_path.is_file(), "bindings.ts should exist after export");
+        let generated = fs::read_to_string(out_path)?;
+
+        for expected in [
+            "listVaults",
+            "createVault",
+            "registerExistingVault",
+            "unlockVault",
+            "lockVault",
+            "switchVault",
+            "deleteVault",
+            "rekeyVault",
+            "heartbeatActivity",
+            "auditVaultIntegrity",
+            "listCurrencies",
+            "getSettings",
+            "updateSettings",
+            "vaultLocked",
+            "sessionTimeoutWarning",
+            "ledgerMutated",
+        ] {
+            assert!(
+                generated.contains(expected),
+                "expected '{expected}' in generated bindings.ts"
+            );
+        }
+
+        Ok(())
+    }
+}

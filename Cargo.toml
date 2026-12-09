@@ -3,6 +3,7 @@ resolver = "2"
 members = [
     "crates/finnca-core",
     "crates/finnca-vault",
+    "apps/desktop/src-tauri",
 ]
 
 [workspace.package]
@@ -29,3 +30,8 @@ zeroize = { version = "1.8", features = ["derive"] }
 rand = "0.8"
 tokio = { version = "1", features = ["rt-multi-thread", "sync", "time", "macros"] }
 tempfile = "3"
+tauri = { version = "2.13", features = ["specta"] }
+tauri-build = "2"
+tauri-plugin-dialog = "2"
+tauri-specta = { version = "=2.0.0-rc.30", features = ["derive", "typescript"] }
+specta-typescript = "0.0.16"

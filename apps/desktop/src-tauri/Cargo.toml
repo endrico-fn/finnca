@@ -1,0 +1,31 @@
+[package]
+name = "finnca-desktop"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[lints]
+workspace = true
+
+[lib]
+name = "finnca_desktop_lib"
+
+[build-dependencies]
+tauri-build.workspace = true
+
+[dependencies]
+finnca-core = { path = "../../../crates/finnca-core" }
+finnca-vault = { path = "../../../crates/finnca-vault" }
+serde.workspace = true
+serde_json.workspace = true
+specta.workspace = true
+specta-typescript.workspace = true
+tauri.workspace = true
+tauri-plugin-dialog.workspace = true
+tauri-specta.workspace = true
+tokio.workspace = true
+zeroize.workspace = true
+
+[dev-dependencies]
+tauri = { version = "2.13", features = ["specta", "test"] }
+tempfile.workspace = true
