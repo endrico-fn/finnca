@@ -169,8 +169,9 @@ impl VaultManager {
         let file_name = build_vault_filename(&vault_name, vault_uuid);
         let file_path = target_dir.join(file_name);
 
-        let mut cleanup = VaultFileCleanupGuard::new(&file_path);
+        let mut cleanup = VaultFileCleanupGuard::disarmed(&file_path);
         let mut vault_conn = VaultConnection::create_new(&file_path, &password, self.kdf_params)?;
+        cleanup.arm();
         apply_migrations(vault_conn.conn_mut())?;
 
         let now_iso = Utc::now().to_rfc3339();
@@ -431,25 +432,44 @@ impl VaultManager {
         let tmp_path = sibling_rekey_temp_path(&vault_path);
         remove_vault_files(&tmp_path)?;
 
-        let mut tmp_cleanup = VaultFileCleanupGuard::new(&tmp_path);
+        let mut tmp_cleanup = VaultFileCleanupGuard::disarmed(&tmp_path);
         {
             let active = self.active_vault.as_ref().ok_or(FinncaError::VaultLocked)?;
             active
                 .conn
                 .export_rekeyed(&tmp_path, new_password, self.kdf_params)?;
+            tmp_cleanup.arm();
+            active
+                .conn
+                .conn()
+                .execute_batch("PRAGMA wal_checkpoint(TRUNCATE);")
+                .map_err(|err| FinncaError::StorageError {
+                    message: format!(
+                        "failed to checkpoint active vault WAL before rekey swap: {err}"
+                    ),
+                })?;
         }
         remove_sidecar_files(&tmp_path)?;
 
         self.lock_vault();
-        remove_sidecar_files(&vault_path)?;
 
-        fs::rename(&tmp_path, &vault_path).map_err(|err| FinncaError::StorageError {
-            message: format!(
-                "failed to replace vault {} with rekeyed file: {err}",
-                vault_path.display()
-            ),
-        })?;
+        if let Err(rename_err) = fs::rename(&tmp_path, &vault_path) {
+            drop(tmp_cleanup);
+            if let Ok(restored) = VaultConnection::open_existing(&vault_path, current_password) {
+                self.active_vault = Some(ActiveVault {
+                    id: vault_id,
+                    conn: restored,
+                });
+            }
+            return Err(FinncaError::StorageError {
+                message: format!(
+                    "failed to replace vault {} with rekeyed file: {rename_err}",
+                    vault_path.display()
+                ),
+            });
+        }
         tmp_cleanup.disarm();
+        remove_sidecar_files(&vault_path)?;
 
         let reopened = VaultConnection::open_existing(&vault_path, new_password)?;
         self.active_vault = Some(ActiveVault {
@@ -776,8 +796,15 @@ struct VaultFileCleanupGuard<'a> {
 }
 
 impl<'a> VaultFileCleanupGuard<'a> {
-    const fn new(path: &'a Path) -> Self {
-        Self { path, active: true }
+    const fn disarmed(path: &'a Path) -> Self {
+        Self {
+            path,
+            active: false,
+        }
+    }
+
+    const fn arm(&mut self) {
+        self.active = true;
     }
 
     const fn disarm(&mut self) {
@@ -790,5 +817,34 @@ impl Drop for VaultFileCleanupGuard<'_> {
         if self.active {
             let _ = remove_vault_files(self.path);
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::fs;
+
+    use tempfile::tempdir;
+
+    use super::VaultFileCleanupGuard;
+
+    #[test]
+    fn disarmed_cleanup_guard_preserves_existing_file() -> Result<(), Box<dyn std::error::Error>> {
+        let dir = tempdir()?;
+        let existing = dir.path().join("preexisting.finnca");
+        fs::write(&existing, b"keep-me")?;
+
+        {
+            let guard = VaultFileCleanupGuard::disarmed(&existing);
+            drop(guard);
+        }
+        assert!(existing.is_file());
+
+        {
+            let mut guard = VaultFileCleanupGuard::disarmed(&existing);
+            guard.arm();
+        }
+        assert!(!existing.exists());
+        Ok(())
     }
 }

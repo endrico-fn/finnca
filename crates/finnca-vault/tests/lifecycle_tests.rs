@@ -266,6 +266,15 @@ fn rekey_and_register_existing_portable_vault() -> Result<(), Box<dyn std::error
 
     manager_a.rekey_active_vault(password_a, password_b, password_b)?;
     assert!(manager_a.is_unlocked());
+    assert_eq!(
+        manager_a.active_vault_id(),
+        Some(session_a.vault_id.as_str())
+    );
+    assert!(!Path::new(&format!("{}.rekey.tmp", session_a.file_path)).exists());
+    let rekeyed_report = manager_a.audit_integrity()?;
+    assert!(rekeyed_report.cipher_ok);
+    assert!(rekeyed_report.sqlite_ok);
+    assert_eq!(manager_a.get_settings()?, custom_settings);
     manager_a.lock_vault();
 
     assert!(matches!(
