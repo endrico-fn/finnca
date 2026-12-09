@@ -1,9 +1,23 @@
-//! Encrypted `SQLCipher` vault persistence, key derivation, and repository layer for Finnca.
+//! Encrypted `SQLCipher` vault persistence, key derivation, and lifecycle repository layer for Finnca.
 
 pub mod crypto;
 pub mod db;
+pub mod manager;
+pub mod registry;
+pub mod session;
+pub mod settings;
 
 use finnca_core::CrateInfo;
+
+pub use crypto::KdfParams;
+pub use db::{CURRENT_SCHEMA_VERSION, IntegrityReport, VaultConnection, apply_migrations};
+pub use manager::{CreateVaultInput, VaultManager, VaultSessionInfo};
+pub use registry::{VaultRegistry, VaultSummary};
+pub use session::SessionWatchdog;
+pub use settings::{
+    AccountingPolicy, AnimationLevel, EntryMode, UiDensity, VaultSettings, load_settings,
+    save_settings,
+};
 
 /// Returns the underlying `SQLite` library version string compiled into `rusqlite`.
 #[must_use]
