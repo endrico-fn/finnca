@@ -1,0 +1,18 @@
+# Rust
+target/
+
+# Node / Frontend
+node_modules/
+dist/
+
+# Tauri
+apps/desktop/src-tauri/gen/
+
+# OS
+.DS_Store
+Thumbs.db
+
+# Finnca encrypted vault files
+*.finnca
+*.finnca-wal
+*.finnca-shm

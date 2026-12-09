@@ -1,0 +1,12 @@
+[package]
+name = "finnca-vault"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+finnca-core = { path = "../finnca-core" }
+rusqlite.workspace = true
