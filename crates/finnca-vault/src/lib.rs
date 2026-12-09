@@ -1,5 +1,8 @@
 //! Encrypted `SQLCipher` vault persistence, key derivation, and repository layer for Finnca.
 
+pub mod crypto;
+pub mod db;
+
 use finnca_core::CrateInfo;
 
 /// Returns the underlying `SQLite` library version string compiled into `rusqlite`.
@@ -25,7 +28,7 @@ mod tests {
         assert_ne!(sqlite_version(), "");
 
         let conn = Connection::open_in_memory()?;
-        conn.pragma_update(None, "key", "smoke-test-key")?;
+        conn.execute_batch("PRAGMA key = 'smoke-test-key';")?;
         let cipher_version: String =
             conn.pragma_query_value(None, "cipher_version", |row| row.get(0))?;
         assert_ne!(cipher_version, "");
