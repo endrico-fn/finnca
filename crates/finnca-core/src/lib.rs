@@ -1,5 +1,20 @@
 //! Domain types, double-entry accounting invariants, and pure business logic for Finnca.
 
+pub mod accounts;
+pub mod currency;
+pub mod error;
+pub mod expression;
+
+pub use accounts::{
+    AccountPath, AccountType, StarterAccountSpec, StarterTemplate, starter_accounts,
+};
+pub use currency::{
+    CurrencyDef, allocate_minor, find_iso4217, format_minor_to_decimal, iso4217_catalog,
+    parse_decimal_to_minor, validate_custom_exponent,
+};
+pub use error::FinncaError;
+pub use expression::evaluate_expression;
+
 use serde::Serialize;
 use specta::Type;
 
