@@ -38,6 +38,9 @@ import { useUiStore } from "@/stores/uiStore";
 import { AccountCreateModal } from "./AccountCreateModal";
 import { AccountInspectorDrawer } from "./AccountInspectorDrawer";
 import {
+  type BalanceSortValue,
+  compareBalanceSortValues,
+  computeSortableBalanceValue,
   formatBaseEquivalent,
   getAccountTypeMeta,
   USER_ACCOUNT_TYPES,
@@ -67,21 +70,6 @@ const accountsTableFeatures = tableFeatures({
 });
 
 const columnHelper = createColumnHelper<typeof accountsTableFeatures, AccountListItem>();
-
-function computeSortableBalanceValue(account: AccountListItem, baseCurrency: string): number {
-  if (account.balances.length === 0) {
-    return 0;
-  }
-  return account.balances.reduce((total, balance) => {
-    if (balance.baseEquivalentMinor !== null && balance.baseEquivalentMinor !== undefined) {
-      return total + balance.baseEquivalentMinor;
-    }
-    if (balance.currencyCode === baseCurrency) {
-      return total + balance.amountMinor;
-    }
-    return total + balance.amountMinor;
-  }, 0);
-}
 
 /**
  * Flat searchable, sortable, virtualized Chart of Accounts directory with zero tree UI.
@@ -208,10 +196,14 @@ export function AccountsPage({ baseCurrency: propBaseCurrency, onOpenEntry }: Ac
             );
           },
         }),
-        columnHelper.accessor((row) => computeSortableBalanceValue(row, baseCurrency), {
+        columnHelper.accessor((row) => computeSortableBalanceValue(row.balances, baseCurrency), {
           id: "balance",
           header: "Balance",
-          sortFn: "basic",
+          sortFn: (rowA, rowB, columnId) =>
+            compareBalanceSortValues(
+              rowA.getValue(columnId) as BalanceSortValue,
+              rowB.getValue(columnId) as BalanceSortValue,
+            ),
           meta: { align: "right" },
           cell: (info) => {
             const account = info.row.original;

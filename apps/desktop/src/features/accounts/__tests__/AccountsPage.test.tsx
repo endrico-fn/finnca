@@ -2,7 +2,11 @@ import { QueryClientProvider } from "@tanstack/react-query";
 import { act, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { AccountsPage } from "@/features/accounts";
+import { ACCOUNTS_QUERY_KEY, AccountsPage } from "@/features/accounts";
+import {
+  compareBalanceSortValues,
+  computeSortableBalanceValue,
+} from "@/features/accounts/accountMeta";
 import {
   type AccountDetail_Serialize,
   type AccountListItem_Serialize,
@@ -572,5 +576,189 @@ describe("AccountsPage Flat Path Directory", () => {
     expect(within(drawer).getByLabelText(/account path/i)).toBeDisabled();
     expect(within(drawer).getByRole("button", { name: "Save Changes" })).toBeDisabled();
     expect(within(drawer).getByRole("button", { name: "Archive Account" })).toBeDisabled();
+  });
+
+  it("sorts_rows_when_clicking_account_path_and_balance_column_headers", async () => {
+    const user = userEvent.setup();
+    const unconvertibleEuroAccount: AccountListItem_Serialize = {
+      id: "acc-eur-unconverted",
+      path: "Assets:Bank:EuroVault",
+      accountType: "Asset",
+      currencyCode: "EUR",
+      description: "Euro account without FX snapshot",
+      isSystem: false,
+      isArchived: false,
+      createdAt: "2026-01-04T00:00:00Z",
+      balances: [
+        {
+          currencyCode: "EUR",
+          symbol: "€",
+          exponent: 2,
+          amountMinor: 50_000,
+          baseEquivalentMinor: null,
+        },
+      ],
+      postingCount: 1,
+      lastActivityDate: "2026-03-03",
+    };
+
+    vi.spyOn(commands, "listAccounts").mockResolvedValue({
+      status: "ok",
+      data: [...SAMPLE_ACCOUNTS, unconvertibleEuroAccount],
+    });
+
+    const { container } = renderAccountsPage();
+
+    await waitFor(() => {
+      expect(container.querySelector('[title="Assets:Bank:BCA"]')).toBeInTheDocument();
+    });
+
+    const getRenderedPathsInOrder = () =>
+      Array.from(container.querySelectorAll("tbody tr")).map(
+        (row) => row.querySelector("[title]")?.getAttribute("title") ?? "",
+      );
+
+    const pathHeader = screen.getByRole("columnheader", { name: /account path/i });
+    const balanceHeader = screen.getByRole("columnheader", { name: /balance/i });
+
+    expect(pathHeader).toHaveAttribute("aria-sort", "ascending");
+    expect(balanceHeader).toHaveAttribute("aria-sort", "none");
+    expect(getRenderedPathsInOrder()).toEqual([
+      "Assets:Bank:BCA",
+      "Assets:Bank:EuroVault",
+      "Assets:Bank:Wise:USD",
+      "Expenses:Business:Cloud",
+    ]);
+
+    await user.click(within(pathHeader).getByRole("button"));
+    expect(pathHeader).toHaveAttribute("aria-sort", "descending");
+    expect(getRenderedPathsInOrder()).toEqual([
+      "Expenses:Business:Cloud",
+      "Assets:Bank:Wise:USD",
+      "Assets:Bank:EuroVault",
+      "Assets:Bank:BCA",
+    ]);
+
+    await user.click(within(balanceHeader).getByRole("button"));
+    expect(balanceHeader).toHaveAttribute("aria-sort", "descending");
+    expect(pathHeader).toHaveAttribute("aria-sort", "none");
+    expect(getRenderedPathsInOrder()).toEqual([
+      "Assets:Bank:EuroVault",
+      "Assets:Bank:Wise:USD",
+      "Assets:Bank:BCA",
+      "Expenses:Business:Cloud",
+    ]);
+
+    await user.click(within(balanceHeader).getByRole("button"));
+    expect(balanceHeader).toHaveAttribute("aria-sort", "ascending");
+    expect(getRenderedPathsInOrder()).toEqual([
+      "Expenses:Business:Cloud",
+      "Assets:Bank:BCA",
+      "Assets:Bank:Wise:USD",
+      "Assets:Bank:EuroVault",
+    ]);
+
+    // Verify scale-safe separation between base/converted and unconvertible major-unit values
+    const eurKey = computeSortableBalanceValue(unconvertibleEuroAccount.balances, "IDR");
+    const jpySmallKey = computeSortableBalanceValue(
+      [
+        {
+          currencyCode: "JPY",
+          symbol: "¥",
+          exponent: 0,
+          amountMinor: 200,
+          baseEquivalentMinor: null,
+        },
+      ],
+      "IDR",
+    );
+    expect(compareBalanceSortValues(jpySmallKey, eurKey)).toBeLessThan(0);
+  });
+
+  it("preserves_inspector_edits_and_error_during_background_refetch", async () => {
+    const user = userEvent.setup();
+    let currentAccounts = SAMPLE_ACCOUNTS;
+    vi.spyOn(commands, "listAccounts").mockImplementation(async () => ({
+      status: "ok",
+      data: currentAccounts,
+    }));
+
+    let resolveInitialDetail:
+      | ((value: { status: "ok"; data: AccountDetail_Serialize }) => void)
+      | null = null;
+    const initialDetailPromise = new Promise<{ status: "ok"; data: AccountDetail_Serialize }>(
+      (resolve) => {
+        resolveInitialDetail = resolve;
+      },
+    );
+
+    const getDetailSpy = vi
+      .spyOn(commands, "getAccountDetail")
+      .mockImplementationOnce(() => initialDetailPromise)
+      .mockResolvedValue({
+        status: "ok",
+        data: {
+          account: {
+            ...(SAMPLE_ACCOUNTS[0] as AccountListItem_Serialize),
+            postingCount: 15,
+            description: "Server-updated description",
+          },
+          recentPostings: [],
+        },
+      });
+
+    const { container } = renderAccountsPage();
+
+    await waitFor(() => {
+      expect(container.querySelector('[title="Assets:Bank:BCA"]')).toBeInTheDocument();
+    });
+
+    await user.click(container.querySelector('[title="Assets:Bank:BCA"]') as HTMLElement);
+
+    const drawer = await screen.findByRole("complementary");
+    const pathInput = within(drawer).getByLabelText(/account path/i);
+
+    await user.clear(pathInput);
+    await user.type(pathInput, "Expenses:WrongRoot");
+    await user.click(within(drawer).getByRole("button", { name: "Save Changes" }));
+
+    expect(within(drawer).getByText('Root segment must remain "Assets".')).toBeInTheDocument();
+
+    await act(async () => {
+      resolveInitialDetail?.({
+        status: "ok",
+        data: {
+          account: {
+            ...(SAMPLE_ACCOUNTS[0] as AccountListItem_Serialize),
+            postingCount: 13,
+          },
+          recentPostings: [],
+        },
+      });
+      await Promise.resolve();
+    });
+
+    expect((pathInput as HTMLInputElement).value).toBe("Expenses:WrongRoot");
+    expect(within(drawer).getByText('Root segment must remain "Assets".')).toBeInTheDocument();
+
+    currentAccounts = [
+      {
+        ...(SAMPLE_ACCOUNTS[0] as AccountListItem_Serialize),
+        postingCount: 15,
+        description: "Server-updated description",
+      },
+      ...SAMPLE_ACCOUNTS.slice(1),
+    ];
+
+    await act(async () => {
+      await queryClient.invalidateQueries({ queryKey: ACCOUNTS_QUERY_KEY });
+    });
+
+    await waitFor(() => {
+      expect(getDetailSpy).toHaveBeenCalledTimes(2);
+    });
+
+    expect((pathInput as HTMLInputElement).value).toBe("Expenses:WrongRoot");
+    expect(within(drawer).getByText('Root segment must remain "Assets".')).toBeInTheDocument();
   });
 });

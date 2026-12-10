@@ -209,6 +209,75 @@ export function getTodayIsoDate(): string {
   return new Date().toISOString().slice(0, 10);
 }
 
+export interface BalanceSortValue {
+  hasBaseComparable: boolean;
+  baseMinorTotal: number;
+  unconvertedMajorTotal: number;
+  currencyTiebreaker: string;
+}
+
+/**
+ * Computes a scale-safe sort key for multi-currency account balance sorting.
+ * Only balances in `baseCurrency` or with a known `baseEquivalentMinor` contribute
+ * to `baseMinorTotal`; unconvertible foreign balances are normalized to major units.
+ */
+export function computeSortableBalanceValue(
+  balances: readonly CurrencyBalance[],
+  baseCurrency: string,
+): BalanceSortValue {
+  if (balances.length === 0) {
+    return {
+      hasBaseComparable: true,
+      baseMinorTotal: 0,
+      unconvertedMajorTotal: 0,
+      currencyTiebreaker: "",
+    };
+  }
+
+  let hasBaseComparable = false;
+  let baseMinorTotal = 0;
+  let unconvertedMajorTotal = 0;
+  const unconvertedCodes: string[] = [];
+
+  for (const balance of balances) {
+    if (balance.baseEquivalentMinor !== null && balance.baseEquivalentMinor !== undefined) {
+      hasBaseComparable = true;
+      baseMinorTotal += balance.baseEquivalentMinor;
+    } else if (balance.currencyCode === baseCurrency) {
+      hasBaseComparable = true;
+      baseMinorTotal += balance.amountMinor;
+    } else {
+      const safeExponent = Math.max(0, Math.min(8, Math.trunc(balance.exponent)));
+      unconvertedMajorTotal += balance.amountMinor / 10 ** safeExponent;
+      unconvertedCodes.push(balance.currencyCode);
+    }
+  }
+
+  return {
+    hasBaseComparable,
+    baseMinorTotal,
+    unconvertedMajorTotal,
+    currencyTiebreaker: unconvertedCodes.sort().join(","),
+  };
+}
+
+/**
+ * Total-order comparator for `BalanceSortValue` keeping base/converted balances
+ * separate from unconvertible foreign-only balances.
+ */
+export function compareBalanceSortValues(a: BalanceSortValue, b: BalanceSortValue): number {
+  if (a.hasBaseComparable !== b.hasBaseComparable) {
+    return a.hasBaseComparable ? -1 : 1;
+  }
+  if (a.baseMinorTotal !== b.baseMinorTotal) {
+    return a.baseMinorTotal < b.baseMinorTotal ? -1 : 1;
+  }
+  if (a.unconvertedMajorTotal !== b.unconvertedMajorTotal) {
+    return a.unconvertedMajorTotal < b.unconvertedMajorTotal ? -1 : 1;
+  }
+  return a.currencyTiebreaker.localeCompare(b.currencyTiebreaker);
+}
+
 /**
  * Formats a foreign balance's base-currency equivalent when available and distinct from base.
  */

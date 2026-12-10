@@ -1,6 +1,6 @@
 import { useQuery } from "@tanstack/react-query";
 import { Archive, ArchiveRestore, ArrowUpRight, Lock, Save } from "lucide-react";
-import { type FormEvent, useEffect, useMemo, useState } from "react";
+import { type FormEvent, useEffect, useMemo, useRef, useState } from "react";
 import {
   AccountPathDisplay,
   Badge,
@@ -165,14 +165,52 @@ export function AccountInspectorDrawer({
   const [isSaving, setIsSaving] = useState(false);
   const [isArchiving, setIsArchiving] = useState(false);
 
+  const lastSyncedRef = useRef<{ id: string; path: string; description: string } | null>(null);
+  const hasLocalDraftRef = useRef(false);
+
+  const syncedAccountId = account?.id ?? null;
+  const syncedAccountPath = account?.path ?? null;
+  const syncedAccountDescription = account?.description ?? null;
+
   useEffect(() => {
-    if (!account) {
+    if (
+      syncedAccountId === null ||
+      syncedAccountPath === null ||
+      syncedAccountDescription === null
+    ) {
+      lastSyncedRef.current = null;
+      hasLocalDraftRef.current = false;
       return;
     }
-    setEditPath(account.path);
-    setEditDescription(account.description);
-    setEditError(null);
-  }, [account]);
+
+    const prev = lastSyncedRef.current;
+    if (!prev || prev.id !== syncedAccountId) {
+      lastSyncedRef.current = {
+        id: syncedAccountId,
+        path: syncedAccountPath,
+        description: syncedAccountDescription,
+      };
+      hasLocalDraftRef.current = false;
+      setEditPath(syncedAccountPath);
+      setEditDescription(syncedAccountDescription);
+      setEditError(null);
+      return;
+    }
+
+    if (
+      !hasLocalDraftRef.current &&
+      (prev.path !== syncedAccountPath || prev.description !== syncedAccountDescription)
+    ) {
+      lastSyncedRef.current = {
+        id: syncedAccountId,
+        path: syncedAccountPath,
+        description: syncedAccountDescription,
+      };
+      setEditPath(syncedAccountPath);
+      setEditDescription(syncedAccountDescription);
+      setEditError(null);
+    }
+  }, [syncedAccountId, syncedAccountPath, syncedAccountDescription]);
 
   const typeMeta = account ? getAccountTypeMeta(account.accountType) : null;
   const isDirty = useMemo(() => {
@@ -211,6 +249,15 @@ export function AccountInspectorDrawer({
         return;
       }
 
+      lastSyncedRef.current = {
+        id: result.data.id,
+        path: result.data.path,
+        description: result.data.description,
+      };
+      hasLocalDraftRef.current = false;
+      setEditPath(result.data.path);
+      setEditDescription(result.data.description);
+
       await queryClient.invalidateQueries({ queryKey: ACCOUNTS_QUERY_KEY });
       pushToast({
         tone: "positive",
@@ -238,6 +285,15 @@ export function AccountInspectorDrawer({
         setEditError(formatFinncaError(result.error));
         return;
       }
+
+      lastSyncedRef.current = {
+        id: result.data.id,
+        path: result.data.path,
+        description: result.data.description,
+      };
+      hasLocalDraftRef.current = false;
+      setEditPath(result.data.path);
+      setEditDescription(result.data.description);
 
       await queryClient.invalidateQueries({ queryKey: ACCOUNTS_QUERY_KEY });
       pushToast({
@@ -393,6 +449,7 @@ export function AccountInspectorDrawer({
                   inputSize="sm"
                   value={editPath}
                   onChange={(event) => {
+                    hasLocalDraftRef.current = true;
                     setEditPath(event.target.value);
                     setEditError(null);
                   }}
@@ -407,6 +464,7 @@ export function AccountInspectorDrawer({
                   inputSize="sm"
                   value={editDescription}
                   onChange={(event) => {
+                    hasLocalDraftRef.current = true;
                     setEditDescription(event.target.value);
                     setEditError(null);
                   }}
