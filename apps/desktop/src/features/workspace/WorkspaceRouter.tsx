@@ -4,7 +4,6 @@ import {
   BookOpen,
   Coins,
   FolderCog,
-  FolderTree,
   LayoutDashboard,
   type LucideIcon,
   Search,
@@ -14,6 +13,7 @@ import {
 } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Badge, Button, Input, Panel, PanelBody, PanelHeader, Status } from "@/components/ui";
+import { AccountsPage } from "@/features/accounts";
 import { type AccountingPolicy, commands } from "@/lib/bindings";
 import { CURRENCIES_QUERY_KEY, fetchCurrenciesFromIpc } from "@/lib/currencies";
 import { formatCountdown, formatFinncaError } from "@/lib/format";
@@ -30,7 +30,10 @@ interface RouteMeta {
   icon: LucideIcon;
 }
 
-const ROUTE_METADATA: Record<Exclude<AppRoute, "settings" | "currencies">, RouteMeta> = {
+const ROUTE_METADATA: Record<
+  Exclude<AppRoute, "settings" | "currencies" | "accounts">,
+  RouteMeta
+> = {
   overview: {
     tag: "WORKBENCH // OVERVIEW",
     title: "Overview",
@@ -48,15 +51,6 @@ const ROUTE_METADATA: Record<Exclude<AppRoute, "settings" | "currencies">, Route
     emptyBody:
       "Every transaction in Finnca requires balanced debit and credit postings in minor integer units. Journal entry creation and filtering mount here in the ledger engine.",
     icon: BookOpen,
-  },
-  accounts: {
-    tag: "WORKBENCH // ACCOUNTS",
-    title: "Accounts",
-    description: "Hierarchical colon-delimited chart of accounts across five canonical roots.",
-    emptyHeading: "Chart of Accounts Ready",
-    emptyBody:
-      "Active accounts seeded for this vault are stored inside SQLCipher with exact minor-unit currency constraints across Assets, Liabilities, Equity, Income, and Expenses.",
-    icon: FolderTree,
   },
   reports: {
     tag: "WORKBENCH // REPORTS",
@@ -295,6 +289,10 @@ export function WorkspaceRouter() {
         onOpenSettings={() => setActiveRoute("settings")}
       />
     );
+  }
+
+  if (activeRoute === "accounts") {
+    return <AccountsPage key={session.vaultId} baseCurrency={resolvedBaseCurrency} />;
   }
 
   const meta = ROUTE_METADATA[activeRoute];
