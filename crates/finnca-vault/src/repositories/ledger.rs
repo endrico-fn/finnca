@@ -508,19 +508,13 @@ pub(crate) fn create_quick_entry_in_tx(
     let from_account = load_quick_account_ref(tx, &from_account_id)?;
     let to_account = load_quick_account_ref(tx, &to_account_id)?;
 
-    let raw_source_ccy = from_account
-        .currency_code
-        .as_deref()
-        .or_else(|| normalize_optional(currency_code.as_deref()))
-        .or(to_account.currency_code.as_deref())
-        .unwrap_or(&settings.base_currency);
-    let source_meta = lookup_currency(tx, raw_source_ccy)?;
-
-    let raw_target_ccy = to_account
-        .currency_code
-        .as_deref()
-        .unwrap_or(&source_meta.code);
-    let target_meta = lookup_currency(tx, raw_target_ccy)?;
+    let (source_meta, target_meta) = resolve_quick_currencies(
+        tx,
+        &from_account,
+        &to_account,
+        currency_code.as_deref(),
+        &settings.base_currency,
+    )?;
 
     let compiled = compile_quick_entry(QuickCompileInput {
         from_account,
@@ -535,10 +529,93 @@ pub(crate) fn create_quick_entry_in_tx(
         memo: String::new(),
     })?;
 
+    persist_compiled_quick_entry_in_tx(
+        tx,
+        &compiled,
+        &PersistQuickEntryMeta {
+            entry_date: &entry_date,
+            description: &description,
+            payee: &payee,
+            tags: &tags,
+            save_as_draft,
+            reference_no: reference_no.as_deref(),
+            idempotency_key: norm_idempotency.as_deref(),
+        },
+    )
+}
+
+pub(crate) struct PersistQuickEntryMeta<'a> {
+    pub(crate) entry_date: &'a str,
+    pub(crate) description: &'a str,
+    pub(crate) payee: &'a str,
+    pub(crate) tags: &'a [String],
+    pub(crate) save_as_draft: bool,
+    pub(crate) reference_no: Option<&'a str>,
+    pub(crate) idempotency_key: Option<&'a str>,
+}
+
+pub(crate) fn resolve_quick_currencies(
+    conn: &Connection,
+    from_account: &QuickAccountRef,
+    to_account: &QuickAccountRef,
+    explicit_currency: Option<&str>,
+    base_currency: &str,
+) -> Result<(super::CurrencyMeta, super::CurrencyMeta), FinncaError> {
+    let explicit_meta = match normalize_optional(explicit_currency) {
+        Some(code) => Some(lookup_currency(conn, code)?),
+        None => None,
+    };
+
+    if let (Some(acct_ccy), Some(explicit)) = (
+        from_account.currency_code.as_deref(),
+        explicit_meta.as_ref(),
+    ) && acct_ccy != explicit.code
+    {
+        return Err(FinncaError::CurrencyMismatch {
+            account_path: from_account.path.clone(),
+            expected: acct_ccy.to_string(),
+            actual: explicit.code.clone(),
+        });
+    }
+
+    let source_meta = match explicit_meta {
+        Some(meta) if from_account.currency_code.is_none() => meta,
+        _ => {
+            let raw_source_ccy = from_account
+                .currency_code
+                .as_deref()
+                .or(to_account.currency_code.as_deref())
+                .unwrap_or(base_currency);
+            lookup_currency(conn, raw_source_ccy)?
+        }
+    };
+
+    let raw_target_ccy = to_account
+        .currency_code
+        .as_deref()
+        .unwrap_or(&source_meta.code);
+    let target_meta = lookup_currency(conn, raw_target_ccy)?;
+
+    Ok((source_meta, target_meta))
+}
+
+pub(crate) fn persist_compiled_quick_entry_in_tx(
+    tx: &Transaction<'_>,
+    compiled: &finnca_core::CompiledJournal,
+    meta: &PersistQuickEntryMeta<'_>,
+) -> Result<String, FinncaError> {
+    let settings = load_settings(tx)?;
+    let strict_audit = settings.accounting_policy == AccountingPolicy::StrictAudit;
+    ensure_date_unlocked(
+        meta.entry_date,
+        settings.lock_before_date.as_deref(),
+        strict_audit,
+    )?;
+
     let entry_id = Uuid::now_v7().to_string();
-    let fx_rate_id = insert_quick_fx_rate(tx, compiled.fx_rate.as_ref(), &entry_date)?;
+    let fx_rate_id = insert_quick_fx_rate(tx, compiled.fx_rate.as_ref(), meta.entry_date)?;
     let now_iso = Utc::now().to_rfc3339();
-    let status = if save_as_draft {
+    let status = if meta.save_as_draft {
         JournalStatus::Draft
     } else {
         JournalStatus::Posted
@@ -548,20 +625,20 @@ pub(crate) fn create_quick_entry_in_tx(
         tx,
         &NewEntryHeader {
             id: &entry_id,
-            entry_date: &entry_date,
-            description: description.trim(),
-            payee: payee.trim(),
+            entry_date: meta.entry_date,
+            description: meta.description.trim(),
+            payee: meta.payee.trim(),
             status,
             entry_mode: EntryMode::Quick,
-            reference_no: normalize_optional(reference_no.as_deref()).unwrap_or(""),
+            reference_no: normalize_optional(meta.reference_no).unwrap_or(""),
             reversal_of_id: None,
-            idempotency_key: norm_idempotency.as_deref(),
+            idempotency_key: meta.idempotency_key,
             timestamp: &now_iso,
         },
     )?;
 
     insert_quick_postings(tx, &entry_id, &compiled.postings, fx_rate_id.as_deref())?;
-    sync_entry_tags(tx, &entry_id, &tags)?;
+    sync_entry_tags(tx, &entry_id, meta.tags)?;
     verify_entry_balanced_in_db(tx, &entry_id)?;
 
     Ok(entry_id)
@@ -1223,7 +1300,7 @@ fn lookup_entry_id_by_idempotency_key(
     .map_err(|err| map_sqlite_error("failed to check entry idempotency key", &err))
 }
 
-fn load_quick_account_ref(
+pub(crate) fn load_quick_account_ref(
     conn: &Connection,
     account_id: &str,
 ) -> Result<QuickAccountRef, FinncaError> {

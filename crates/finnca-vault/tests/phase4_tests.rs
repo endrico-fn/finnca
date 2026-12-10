@@ -21,7 +21,7 @@ use finnca_vault::repositories::reconciliation::{
     ReconciliationSession,
 };
 use finnca_vault::repositories::rules::{AutomationRuleItem, RuleMatchField, UpsertRuleInput};
-use finnca_vault::{CreateVaultInput, VaultManager};
+use finnca_vault::{AccountingPolicy, CreateVaultInput, VaultManager};
 use tempfile::tempdir;
 
 fn assert_specta_type<T: specta::Type>() {}
@@ -845,6 +845,99 @@ fn verify_beancount_import_roundtrip() -> Result<(), Box<dyn std::error::Error>>
     assert!(bc_import.warnings.iter().any(|w| w.contains("pad")));
     assert!(bc_import.warnings.iter().any(|w| w.contains("lot")));
     assert!(bc_manager.audit_integrity()?.trial_balance_ok);
+    Ok(())
+}
+
+#[test]
+fn import_and_scheduled_posting_reject_currency_mismatch_and_locked_period()
+-> Result<(), Box<dyn std::error::Error>> {
+    let dir = tempdir()?;
+    let mut manager = setup_empty_vault(dir.path(), "Validation Vault", "USD")?;
+    let checking = create_acct(
+        &mut manager,
+        "Assets:Bank:Checking",
+        Some("USD"),
+        None,
+        None,
+    )?;
+    let uncat_exp = create_acct(&mut manager, "Expenses:Uncategorized", None, None, None)?;
+    let uncat_inc = create_acct(&mut manager, "Income:Uncategorized", None, None, None)?;
+
+    let write_ofx = |name: &str,
+                     currency: &str,
+                     fitid: &str|
+     -> std::io::Result<std::path::PathBuf> {
+        let path = dir.path().join(name);
+        fs::write(
+            &path,
+            format!(
+                "OFXHEADER:100\nDATA:OFXSGML\n<OFX><BANKMSGSRSV1><STMTTRNRS><STMTRS><CURDEF>{currency}\n\
+                 <BANKTRANLIST>\n\
+                 <STMTTRN><TRNTYPE>DEBIT<DTPOSTED>20260310120000<TRNAMT>-24.50<FITID>{fitid}<NAME>Whole Foods</STMTTRN>\n\
+                 </BANKTRANLIST></STMTRS></STMTTRNRS></BANKMSGSRSV1></OFX>\n"
+            ),
+        )?;
+        Ok(path)
+    };
+
+    let execute = |manager: &mut VaultManager, path: &std::path::Path| {
+        manager.execute_import(
+            &ExecuteImportInput {
+                format: ImportFormat::Ofx,
+                file_path: path.to_string_lossy().into_owned(),
+                source_account_id: checking.clone(),
+                fallback_expense_account_id: uncat_exp.clone(),
+                fallback_income_account_id: uncat_inc.clone(),
+                csv_mapping: None,
+                skip_duplicates: false,
+                apply_rules: false,
+            },
+            |_| {},
+        )
+    };
+
+    // OFX declares EUR while the source account is pinned to USD.
+    let eur_ofx = write_ofx("eur-statement.ofx", "EUR", "EUR-001")?;
+    assert!(matches!(
+        execute(&mut manager, &eur_ofx),
+        Err(FinncaError::CurrencyMismatch { .. })
+    ));
+
+    let mut strict = manager.get_settings()?;
+    strict.accounting_policy = AccountingPolicy::StrictAudit;
+    strict.lock_before_date = Some("2026-04-01".to_string());
+    manager.update_settings(strict)?;
+
+    let usd_ofx = write_ofx("usd-statement.ofx", "USD", "USD-001")?;
+    assert!(matches!(
+        execute(&mut manager, &usd_ofx),
+        Err(FinncaError::LockedPeriod { .. })
+    ));
+
+    // Scheduled templates keep currency validation until post time.
+    let sched = manager.upsert_scheduled(UpsertScheduledInput {
+        id: None,
+        title: "Euro rent".to_string(),
+        frequency: RecurrenceFrequency::Monthly,
+        next_due_date: "2026-05-01".to_string(),
+        template: ScheduledEntryTemplate {
+            kind: QuickEntryKind::Expense,
+            description: "Euro rent".to_string(),
+            payee: String::new(),
+            from_account_id: checking,
+            to_account_id: uncat_exp,
+            amount_expression: "10.00".to_string(),
+            currency_code: Some("EUR".to_string()),
+            tags: Vec::new(),
+        },
+        auto_post: false,
+        is_active: true,
+    })?;
+    assert!(matches!(
+        manager.post_scheduled_now(&sched.id, None),
+        Err(FinncaError::CurrencyMismatch { .. })
+    ));
+
     Ok(())
 }
 
