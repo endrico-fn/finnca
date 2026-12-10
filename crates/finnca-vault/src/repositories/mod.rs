@@ -83,13 +83,48 @@ pub fn verify_entry_balanced_in_db(conn: &Connection, entry_id: &str) -> Result<
     Ok(())
 }
 
-/// Ensures `Equity:Opening-Balances` exists in `accounts` and returns its account identifier.
+/// Ensures `Equity:Opening-Balances` exists and is unarchived, returning its account identifier.
 ///
 /// # Errors
 ///
-/// Returns [`FinncaError::StorageError`] if querying or inserting into `accounts` fails.
+/// Returns [`FinncaError::AccountArchived`] if `Equity:Opening-Balances` exists and is archived,
+/// or [`FinncaError::StorageError`] if querying or inserting into `accounts` fails.
 pub fn ensure_opening_balances_account(tx: &Transaction<'_>) -> Result<String, FinncaError> {
-    if let Some(existing_id) = find_account_id_by_canonical(tx, OPENING_BALANCES_CANONICAL)? {
+    ensure_opening_balances_account_for_currency(tx, None)
+}
+
+pub(crate) fn ensure_opening_balances_account_for_currency(
+    tx: &Transaction<'_>,
+    currency_code: Option<&str>,
+) -> Result<String, FinncaError> {
+    let existing_opt: Option<(String, String, Option<String>, i64)> = tx
+        .query_row(
+            "SELECT id, path, currency_code, is_archived
+             FROM accounts
+             WHERE canonical_path = ?1",
+            params![OPENING_BALANCES_CANONICAL],
+            |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?)),
+        )
+        .optional()
+        .map_err(|err| {
+            map_sqlite_error("failed to look up Equity:Opening-Balances account", &err)
+        })?;
+
+    if let Some((existing_id, existing_path, pinned_ccy, is_archived)) = existing_opt {
+        if is_archived != 0 {
+            return Err(FinncaError::AccountArchived {
+                path: existing_path,
+            });
+        }
+        if let (Some(expected), Some(actual)) = (pinned_ccy.as_deref(), currency_code)
+            && expected != actual
+        {
+            return Err(FinncaError::CurrencyMismatch {
+                account_path: existing_path,
+                expected: expected.to_string(),
+                actual: actual.to_string(),
+            });
+        }
         return Ok(existing_id);
     }
 

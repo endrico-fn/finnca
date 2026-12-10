@@ -15,7 +15,7 @@ use crate::settings::{AccountingPolicy, load_settings};
 
 use super::{
     CurrencyMeta, OPENING_BALANCES_CANONICAL, account_type_from_str, account_type_to_str,
-    convert_minor_using_latest_fx, ensure_opening_balances_account, lookup_currency,
+    convert_minor_using_latest_fx, ensure_opening_balances_account_for_currency, lookup_currency,
     map_sqlite_error, verify_entry_balanced_in_db,
 };
 
@@ -364,8 +364,10 @@ pub fn get_account_detail(
 /// Returns:
 /// - [`FinncaError::InvalidAccountPath`] if `path` is malformed, uses `Trading:*`, or attempts to
 ///   post an opening balance on `Equity:Opening-Balances` itself,
-/// - [`FinncaError::CurrencyMismatch`] if `Asset`/`Liability` omits `currency_code` or the opening
-///   currency mismatches a pinned account currency,
+/// - [`FinncaError::CurrencyMismatch`] if `Asset`/`Liability` omits `currency_code`, the opening
+///   currency mismatches a pinned account currency, or `Equity:Opening-Balances` is pinned to an
+///   incompatible currency,
+/// - [`FinncaError::AccountArchived`] if `Equity:Opening-Balances` already exists and is archived,
 /// - [`FinncaError::CurrencyNotFound`] if a currency code does not exist in `currencies`,
 /// - [`FinncaError::DuplicateAccountPath`] if `canonical_path` already exists,
 /// - [`FinncaError::InvalidExpression`] / [`FinncaError::InvalidAmount`] on bad opening balance expressions,
@@ -468,13 +470,15 @@ pub fn create_account(
         if let Some(expr) = opening_expr {
             post_opening_balance(
                 &tx,
-                &account_id,
-                &parsed_path,
-                resolved_ccy.as_deref(),
-                expr,
-                opening_balance_date.as_deref(),
-                opening_balance_currency.as_deref(),
-                &now_iso,
+                &OpeningBalanceParams {
+                    account_id: &account_id,
+                    account_path: &parsed_path,
+                    account_currency: resolved_ccy.as_deref(),
+                    expr,
+                    opening_balance_date: opening_balance_date.as_deref(),
+                    opening_balance_currency: opening_balance_currency.as_deref(),
+                    now_iso: &now_iso,
+                },
             )?;
         }
 
@@ -597,27 +601,31 @@ pub fn archive_account(
     load_account_item(conn, account_id)
 }
 
-#[allow(clippy::too_many_arguments)]
+struct OpeningBalanceParams<'a> {
+    account_id: &'a str,
+    account_path: &'a AccountPath,
+    account_currency: Option<&'a str>,
+    expr: &'a str,
+    opening_balance_date: Option<&'a str>,
+    opening_balance_currency: Option<&'a str>,
+    now_iso: &'a str,
+}
+
 fn post_opening_balance(
     tx: &Transaction<'_>,
-    account_id: &str,
-    account_path: &AccountPath,
-    account_currency: Option<&str>,
-    expr: &str,
-    opening_balance_date: Option<&str>,
-    opening_balance_currency: Option<&str>,
-    now_iso: &str,
+    ob: &OpeningBalanceParams<'_>,
 ) -> Result<(), FinncaError> {
     let settings = load_settings(tx)?;
     let ob_meta = resolve_opening_currency(
         tx,
-        account_path,
-        account_currency,
-        opening_balance_currency,
+        ob.account_path,
+        ob.account_currency,
+        ob.opening_balance_currency,
         &settings.base_currency,
     )?;
 
-    let entry_date = opening_balance_date
+    let entry_date = ob
+        .opening_balance_date
         .map(str::trim)
         .filter(|s| !s.is_empty())
         .map_or_else(|| Utc::now().format("%Y-%m-%d").to_string(), str::to_string);
@@ -627,23 +635,23 @@ fn post_opening_balance(
         settings.accounting_policy == AccountingPolicy::StrictAudit,
     )?;
 
-    let evaluated = evaluate_expression(expr)?;
+    let evaluated = evaluate_expression(ob.expr)?;
     let opening_minor = parse_decimal_to_minor(&evaluated.to_string(), ob_meta.exponent)?;
     if opening_minor == 0 {
         return Ok(());
     }
 
-    let account_amount = match account_path.account_type() {
+    let account_amount = match ob.account_path.account_type() {
         AccountType::Asset | AccountType::Expense => opening_minor,
         AccountType::Liability | AccountType::Equity | AccountType::Income => opening_minor
             .checked_neg()
             .ok_or_else(|| FinncaError::InvalidAmount {
-                input: expr.to_string(),
+                input: ob.expr.to_string(),
                 reason: "opening balance overflows signed 64-bit minor units".to_string(),
             })?,
         AccountType::Trading => {
             return Err(FinncaError::InvalidAccountPath {
-                path: account_path.as_str().to_string(),
+                path: ob.account_path.as_str().to_string(),
                 reason: "Trading accounts cannot carry user opening balances".to_string(),
             });
         }
@@ -651,11 +659,11 @@ fn post_opening_balance(
     let equity_amount = account_amount
         .checked_neg()
         .ok_or_else(|| FinncaError::InvalidAmount {
-            input: expr.to_string(),
+            input: ob.expr.to_string(),
             reason: "opening balance overflows signed 64-bit minor units".to_string(),
         })?;
 
-    let equity_account_id = ensure_opening_balances_account(tx)?;
+    let equity_account_id = ensure_opening_balances_account_for_currency(tx, Some(&ob_meta.code))?;
     let entry_id = Uuid::now_v7().to_string();
 
     tx.execute(
@@ -667,7 +675,7 @@ fn post_opening_balance(
             entry_date,
             "Opening balance",
             JournalStatus::Posted.as_str(),
-            now_iso,
+            ob.now_iso,
         ],
     )
     .map_err(|err| map_sqlite_error("failed to insert opening balance journal entry", &err))?;
@@ -681,7 +689,7 @@ fn post_opening_balance(
         .map_err(|err| map_sqlite_error("failed to prepare opening balance posting insert", &err))?;
 
     for (sort_order, (target_account_id, amount_minor)) in [
-        (account_id, account_amount),
+        (ob.account_id, account_amount),
         (equity_account_id.as_str(), equity_amount),
     ]
     .into_iter()

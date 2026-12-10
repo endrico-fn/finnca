@@ -708,3 +708,90 @@ fn verify_entry_balanced_and_fx_conversion_edge_cases() -> Result<(), Box<dyn st
 
     Ok(())
 }
+
+#[test]
+fn create_account_opening_balance_rejects_archived_or_pinned_equity()
+-> Result<(), Box<dyn std::error::Error>> {
+    let dir_pinned = tempdir()?;
+    let mut manager_pinned = setup_empty_vault(dir_pinned.path(), "USD")?;
+    let conn_pinned = manager_pinned.active_connection_mut()?.conn_mut();
+
+    let _pinned_eq = create_account(
+        conn_pinned,
+        account_input(
+            "Equity:Opening-Balances",
+            Some("USD"),
+            "Pinned USD opening balances",
+        ),
+    )?;
+    assert!(matches!(
+        create_account(
+            conn_pinned,
+            opening_input(
+                "Assets:Bank:BCA",
+                Some("IDR"),
+                "BCA IDR",
+                "500000",
+                "2026-02-10",
+                None
+            )
+        ),
+        Err(FinncaError::CurrencyMismatch { .. })
+    ));
+    let pinned_accounts = list_accounts(conn_pinned, &AccountFilter::default())?;
+    assert!(!pinned_accounts.iter().any(|a| a.path == "Assets:Bank:BCA"));
+
+    let compatible_usd = create_account(
+        conn_pinned,
+        opening_input(
+            "Assets:Bank:Wise",
+            Some("USD"),
+            "Wise USD",
+            "100.00",
+            "2026-02-10",
+            None,
+        ),
+    )?;
+    assert_eq!(compatible_usd.balances[0].amount_minor, 10_000);
+
+    let dir_archived = tempdir()?;
+    let mut manager_archived = setup_empty_vault(dir_archived.path(), "USD")?;
+    let conn_archived = manager_archived.active_connection_mut()?.conn_mut();
+
+    let eq = create_account(
+        conn_archived,
+        account_input("Equity:Opening-Balances", None, "Opening balances"),
+    )?;
+    let _archived_eq = archive_account(conn_archived, &eq.id, true)?;
+
+    {
+        let tx = conn_archived.transaction_with_behavior(TransactionBehavior::Immediate)?;
+        assert!(matches!(
+            ensure_opening_balances_account(&tx),
+            Err(FinncaError::AccountArchived { .. })
+        ));
+    }
+
+    assert!(matches!(
+        create_account(
+            conn_archived,
+            opening_input(
+                "Assets:Bank:BCA",
+                Some("IDR"),
+                "BCA IDR",
+                "500000",
+                "2026-02-10",
+                None
+            )
+        ),
+        Err(FinncaError::AccountArchived { .. })
+    ));
+    let archived_accounts = list_accounts(conn_archived, &make_filter(None, None, true, false))?;
+    assert!(
+        !archived_accounts
+            .iter()
+            .any(|a| a.path == "Assets:Bank:BCA")
+    );
+
+    Ok(())
+}
