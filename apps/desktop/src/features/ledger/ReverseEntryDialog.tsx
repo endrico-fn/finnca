@@ -1,0 +1,205 @@
+import { RotateCcw } from "lucide-react";
+import { type FormEvent, useEffect, useState } from "react";
+import {
+  Badge,
+  Button,
+  Dialog,
+  DialogBody,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+  FieldError,
+  FieldLabel,
+  Input,
+} from "@/components/ui";
+import { getTodayIsoDate, isValidIsoDate } from "@/features/accounts/accountMeta";
+import { ACCOUNTS_QUERY_KEY } from "@/features/accounts/queryKeys";
+import { commands, type LedgerEntryDetail } from "@/lib/bindings";
+import { formatFinncaError } from "@/lib/format";
+import { queryClient } from "@/lib/queryClient";
+import { useUiStore } from "@/stores/uiStore";
+import { LEDGER_QUERY_KEY, ledgerEntryQueryKey } from "./queryKeys";
+
+export interface ReverseEntryDialogProps {
+  entry: LedgerEntryDetail | null;
+  open: boolean;
+  onOpenChange: (open: boolean) => void;
+  onReversed?: (reversalEntry: LedgerEntryDetail) => void;
+}
+
+/**
+ * Modal confirmation dialog for creating a linked zero-sum storno reversal
+ * offsetting an immutable posted journal entry.
+ */
+export function ReverseEntryDialog({
+  entry,
+  open,
+  onOpenChange,
+  onReversed,
+}: ReverseEntryDialogProps) {
+  const pushToast = useUiStore((state) => state.pushToast);
+
+  const [reversalDate, setReversalDate] = useState(getTodayIsoDate);
+  const [description, setDescription] = useState("");
+  const [error, setError] = useState<string | null>(null);
+  const [isSubmitting, setIsSubmitting] = useState(false);
+
+  const entryId = entry?.id ?? null;
+
+  useEffect(() => {
+    if (!open || !entryId) {
+      return;
+    }
+    setReversalDate(getTodayIsoDate());
+    setDescription("");
+    setError(null);
+    setIsSubmitting(false);
+  }, [open, entryId]);
+
+  if (!entry) {
+    return null;
+  }
+
+  const originalSummary = entry.description.trim() || entry.payee.trim() || entry.id;
+  const descriptionPlaceholder = `Reversal of: ${originalSummary}`;
+
+  const handleSubmit = async (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    const trimmedDate = reversalDate.trim();
+    if (!isValidIsoDate(trimmedDate)) {
+      setError("Reversal date must be a valid YYYY-MM-DD calendar date.");
+      return;
+    }
+
+    setError(null);
+    setIsSubmitting(true);
+    try {
+      const trimmedDescription = description.trim();
+      const result = await commands.reverseEntry({
+        entryId: entry.id,
+        reversalDate: trimmedDate,
+        description: trimmedDescription.length > 0 ? trimmedDescription : null,
+      });
+
+      if (result.status === "error") {
+        setError(formatFinncaError(result.error));
+        return;
+      }
+
+      await Promise.all([
+        queryClient.invalidateQueries({ queryKey: LEDGER_QUERY_KEY }),
+        queryClient.invalidateQueries({ queryKey: ACCOUNTS_QUERY_KEY }),
+        queryClient.invalidateQueries({ queryKey: ledgerEntryQueryKey(entry.id) }),
+      ]);
+
+      pushToast({
+        tone: "positive",
+        title: "Storno reversal posted",
+        description: result.data.description,
+      });
+
+      onReversed?.(result.data);
+      onOpenChange(false);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Failed to reverse journal entry.");
+    } finally {
+      setIsSubmitting(false);
+    }
+  };
+
+  return (
+    <Dialog open={open} onOpenChange={onOpenChange}>
+      <DialogContent size="md">
+        <DialogHeader>
+          <DialogTitle>Reverse Journal Entry (Storno)</DialogTitle>
+          <DialogDescription>
+            Creates a linked mirror entry with negated postings and marks the original entry as
+            Reversed without altering audit history.
+          </DialogDescription>
+        </DialogHeader>
+
+        <form onSubmit={(event) => void handleSubmit(event)} noValidate>
+          <DialogBody className="space-y-4">
+            <div className="rounded-sm border border-hairline bg-canvas px-3 py-2.5 text-xs">
+              <div className="flex items-center justify-between gap-2">
+                <span className="font-mono text-[10px] uppercase tracking-wider text-ink-muted">
+                  Original Entry
+                </span>
+                <div className="flex items-center gap-1.5">
+                  <Badge tone="neutral" mono size="xs">
+                    {entry.entryDate}
+                  </Badge>
+                  <Badge tone="neutral" mono size="xs">
+                    {entry.postings.length} postings
+                  </Badge>
+                </div>
+              </div>
+              <p className="mt-1 truncate font-medium text-ink">{originalSummary}</p>
+              {entry.payee.trim().length > 0 && entry.payee.trim() !== originalSummary && (
+                <p className="mt-0.5 truncate text-[11px] text-ink-muted">Payee: {entry.payee}</p>
+              )}
+            </div>
+
+            <div className="space-y-1.5">
+              <FieldLabel htmlFor="reverse-entry-date" required hint="YYYY-MM-DD">
+                Reversal Date
+              </FieldLabel>
+              <Input
+                id="reverse-entry-date"
+                mono
+                value={reversalDate}
+                onChange={(event) => {
+                  setReversalDate(event.target.value);
+                  setError(null);
+                }}
+                placeholder="YYYY-MM-DD"
+                disabled={isSubmitting}
+              />
+            </div>
+
+            <div className="space-y-1.5">
+              <FieldLabel htmlFor="reverse-entry-description" hint="Optional">
+                Description
+              </FieldLabel>
+              <Input
+                id="reverse-entry-description"
+                value={description}
+                onChange={(event) => {
+                  setDescription(event.target.value);
+                  setError(null);
+                }}
+                placeholder={descriptionPlaceholder}
+                disabled={isSubmitting}
+              />
+            </div>
+
+            <FieldError>{error}</FieldError>
+          </DialogBody>
+
+          <DialogFooter>
+            <Button
+              type="button"
+              variant="secondary"
+              size="sm"
+              onClick={() => onOpenChange(false)}
+              disabled={isSubmitting}
+            >
+              Cancel
+            </Button>
+            <Button
+              type="submit"
+              variant="danger"
+              size="sm"
+              leftIcon={<RotateCcw className="h-3.5 w-3.5" />}
+              loading={isSubmitting}
+            >
+              Confirm Reversal
+            </Button>
+          </DialogFooter>
+        </form>
+      </DialogContent>
+    </Dialog>
+  );
+}

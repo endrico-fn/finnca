@@ -1,7 +1,6 @@
 import { useQuery } from "@tanstack/react-query";
 import {
   BarChart3,
-  BookOpen,
   Coins,
   FolderCog,
   LayoutDashboard,
@@ -14,6 +13,7 @@ import {
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Badge, Button, Input, Panel, PanelBody, PanelHeader, Status } from "@/components/ui";
 import { AccountsPage } from "@/features/accounts";
+import { LedgerPage } from "@/features/ledger";
 import { type AccountingPolicy, commands } from "@/lib/bindings";
 import { CURRENCIES_QUERY_KEY, fetchCurrenciesFromIpc } from "@/lib/currencies";
 import { formatCountdown, formatFinncaError } from "@/lib/format";
@@ -31,7 +31,7 @@ interface RouteMeta {
 }
 
 const ROUTE_METADATA: Record<
-  Exclude<AppRoute, "settings" | "currencies" | "accounts">,
+  Exclude<AppRoute, "settings" | "currencies" | "accounts" | "ledger">,
   RouteMeta
 > = {
   overview: {
@@ -42,15 +42,6 @@ const ROUTE_METADATA: Record<
     emptyBody:
       "This vault is unlocked and balanced with zero posted journal anomalies. Journal posting workflows and financial summaries will populate here directly from verified double-entry records.",
     icon: LayoutDashboard,
-  },
-  ledger: {
-    tag: "WORKBENCH // LEDGER",
-    title: "Ledger",
-    description: "Double-entry journal stream enforcing zero-sum postings per currency.",
-    emptyHeading: "No Journal Postings Recorded",
-    emptyBody:
-      "Every transaction in Finnca requires balanced debit and credit postings in minor integer units. Journal entry creation and filtering mount here in the ledger engine.",
-    icon: BookOpen,
   },
   reports: {
     tag: "WORKBENCH // REPORTS",
@@ -242,6 +233,7 @@ export function WorkspaceRouter() {
   const session = useSessionStore((state) => state.session);
 
   const syncedVaultIdRef = useRef<string | null>(null);
+  const [pendingLedgerEntryId, setPendingLedgerEntryId] = useState<string | null>(null);
 
   const settingsQuery = useQuery({
     queryKey: ["vault-settings", session?.vaultId] as const,
@@ -292,7 +284,26 @@ export function WorkspaceRouter() {
   }
 
   if (activeRoute === "accounts") {
-    return <AccountsPage key={session.vaultId} baseCurrency={resolvedBaseCurrency} />;
+    return (
+      <AccountsPage
+        key={session.vaultId}
+        baseCurrency={resolvedBaseCurrency}
+        onOpenEntry={(entryId) => {
+          setPendingLedgerEntryId(entryId);
+          setActiveRoute("ledger");
+        }}
+      />
+    );
+  }
+
+  if (activeRoute === "ledger") {
+    return (
+      <LedgerPage
+        key={session.vaultId}
+        baseCurrency={resolvedBaseCurrency}
+        initialEntryId={pendingLedgerEntryId}
+      />
+    );
   }
 
   const meta = ROUTE_METADATA[activeRoute];
