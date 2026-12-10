@@ -86,6 +86,48 @@ pub enum FinncaError {
         /// Error detail message.
         message: String,
     },
+    /// Journal entry date falls before the configured closed-period lock date.
+    #[error("Period is locked: entry date {entry_date} is before lock date {lock_before_date}")]
+    LockedPeriod {
+        /// Attempted journal entry date (`YYYY-MM-DD`).
+        entry_date: String,
+        /// Configured closed-period cutoff date (`YYYY-MM-DD`).
+        lock_before_date: String,
+    },
+    /// Referenced account identifier could not be located.
+    #[error("Account not found: {id}")]
+    AccountNotFound {
+        /// Missing account identifier.
+        id: String,
+    },
+    /// Referenced journal entry identifier could not be located.
+    #[error("Journal entry not found: {id}")]
+    EntryNotFound {
+        /// Missing journal entry identifier.
+        id: String,
+    },
+    /// Posting or operation currency does not match the account's currency constraint.
+    #[error("Currency mismatch on account '{account_path}': expected {expected}, got {actual}")]
+    CurrencyMismatch {
+        /// Account path whose currency rule was violated.
+        account_path: String,
+        /// Expected currency code or constraint description.
+        expected: String,
+        /// Actual currency code or state provided.
+        actual: String,
+    },
+    /// Cross-currency exchange rate is missing, malformed, or non-positive.
+    #[error("Invalid FX rate: {reason}")]
+    InvalidFxRate {
+        /// Human-readable FX validation failure reason.
+        reason: String,
+    },
+    /// Operation targeted an archived account.
+    #[error("Account is archived: {path}")]
+    AccountArchived {
+        /// Path of the archived account.
+        path: String,
+    },
 }
 
 #[cfg(test)]
@@ -108,6 +150,52 @@ mod tests {
         assert_eq!(
             unbalanced.to_string(),
             "Unbalanced journal for currency USD: delta -250"
+        );
+
+        let locked_period = FinncaError::LockedPeriod {
+            entry_date: "2026-01-15".to_string(),
+            lock_before_date: "2026-02-01".to_string(),
+        };
+        assert_eq!(
+            locked_period.to_string(),
+            "Period is locked: entry date 2026-01-15 is before lock date 2026-02-01"
+        );
+        assert_eq!(
+            FinncaError::AccountNotFound {
+                id: "acc-1".to_string()
+            }
+            .to_string(),
+            "Account not found: acc-1"
+        );
+        assert_eq!(
+            FinncaError::EntryNotFound {
+                id: "ent-1".to_string()
+            }
+            .to_string(),
+            "Journal entry not found: ent-1"
+        );
+        assert_eq!(
+            FinncaError::CurrencyMismatch {
+                account_path: "Assets:Cash".to_string(),
+                expected: "USD".to_string(),
+                actual: "IDR".to_string(),
+            }
+            .to_string(),
+            "Currency mismatch on account 'Assets:Cash': expected USD, got IDR"
+        );
+        assert_eq!(
+            FinncaError::InvalidFxRate {
+                reason: "rate must be positive".to_string(),
+            }
+            .to_string(),
+            "Invalid FX rate: rate must be positive"
+        );
+        assert_eq!(
+            FinncaError::AccountArchived {
+                path: "Assets:OldBank".to_string(),
+            }
+            .to_string(),
+            "Account is archived: Assets:OldBank"
         );
     }
 }

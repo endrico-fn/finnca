@@ -1,10 +1,17 @@
 //! Domain types, double-entry accounting invariants, and pure business logic for Finnca.
 
+pub mod accounting;
 pub mod accounts;
 pub mod currency;
 pub mod error;
 pub mod expression;
 
+pub use accounting::{
+    CompiledJournal, CompiledPosting, FxRateDraft, FxRateType, JournalStatus, PostingDraft,
+    QuickAccountRef, QuickCompileInput, QuickEntryKind, ReconcileState, ReversedPosting,
+    StoredPostingRef, build_storno_reversal, compile_quick_entry, ensure_date_unlocked,
+    ensure_entry_mutable, validate_iso_date, validate_split_postings,
+};
 pub use accounts::{
     AccountPath, AccountType, StarterAccountSpec, StarterTemplate, starter_accounts,
 };
