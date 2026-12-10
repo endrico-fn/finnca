@@ -582,4 +582,196 @@ describe("VaultGate, Auth Flows, VaultManagerModal & Settings", () => {
     expect(useSessionStore.getState().session).toBeNull();
     expect(screen.getByRole("heading", { name: "Create Encrypted Vault" })).toBeInTheDocument();
   });
+
+  it("unlock_resets_privacy_mode_when_vault_privacy_default_is_false", async () => {
+    const user = userEvent.setup();
+    stubTauriEventListeners();
+
+    useUiStore.setState({ privacyMode: true });
+    queryClient.setQueryData(["pre-unlock-cache"], { stale: true });
+
+    vi.spyOn(commands, "listVaults").mockResolvedValue({ status: "ok", data: [ACTIVE_VAULT] });
+    vi.spyOn(commands, "unlockVault").mockResolvedValue({
+      status: "ok",
+      data: {
+        vaultId: ACTIVE_VAULT.id,
+        vaultName: ACTIVE_VAULT.name,
+        filePath: ACTIVE_VAULT.filePath,
+        baseCurrency: "USD",
+        timeoutSeconds: 900,
+        accountCount: 6,
+      },
+    });
+    vi.spyOn(commands, "getSettings").mockResolvedValue({
+      status: "ok",
+      data: makeSettings({ privacyModeDefault: false }),
+    });
+
+    render(<App />);
+
+    await user.type(await screen.findByLabelText(/Master Password/i), "valid-master-passphrase");
+    await user.click(screen.getByRole("button", { name: "Unlock Vault" }));
+
+    await waitFor(() => {
+      expect(screen.getByText("AES-256 UNLOCKED")).toBeInTheDocument();
+      expect(useUiStore.getState().privacyMode).toBe(false);
+    });
+
+    expect(queryClient.getQueryData(["pre-unlock-cache"])).toBeUndefined();
+    expect(screen.queryByText("PRIVACY ON")).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Toggle privacy mode" })).toHaveAttribute(
+      "aria-pressed",
+      "false",
+    );
+  });
+
+  it("vault_manager_back_to_vault_list_clears_import_password", async () => {
+    const user = userEvent.setup();
+    vi.spyOn(commands, "listVaults").mockResolvedValue({ status: "ok", data: [ACTIVE_VAULT] });
+
+    useSessionStore.setState({
+      status: "locked",
+      vaults: [ACTIVE_VAULT],
+      activeVaultId: ACTIVE_VAULT.id,
+      session: null,
+      warningSeconds: null,
+      lockReason: null,
+    });
+    useUiStore.setState({ vaultManagerOpen: true });
+
+    render(
+      <QueryClientProvider client={queryClient}>
+        <VaultManagerModal />
+      </QueryClientProvider>,
+    );
+
+    await user.click(screen.getByRole("button", { name: "Open Existing .finnca" }));
+
+    const importPasswordInput = screen.getByLabelText(/Master Password/i);
+    await user.type(importPasswordInput, "ephemeral-import-secret");
+    expect(importPasswordInput).toHaveValue("ephemeral-import-secret");
+
+    await user.click(screen.getByRole("button", { name: "Back to Vault List" }));
+    expect(screen.getByRole("button", { name: "Open Existing .finnca" })).toBeInTheDocument();
+
+    await user.click(screen.getByRole("button", { name: "Open Existing .finnca" }));
+    expect(screen.getByLabelText(/Master Password/i)).toHaveValue("");
+  });
+
+  it("direct_vault_switch_while_unlocked_remounts_settings_view_without_stale_draft", async () => {
+    const user = userEvent.setup();
+    stubTauriEventListeners();
+
+    const importedVaultSummary: VaultSummary_Serialize = {
+      id: "vault-imported",
+      name: "Archive",
+      filePath: "/tmp/archive.finnca",
+      createdAt: "2026-01-12T00:00:00Z",
+      lastOpenedAt: "2026-01-12T00:00:00Z",
+      isActive: true,
+      fileExists: true,
+    };
+
+    let currentVaults: VaultSummary_Serialize[] = [ACTIVE_VAULT];
+    vi.spyOn(commands, "listVaults").mockImplementation(async () => ({
+      status: "ok",
+      data: currentVaults,
+    }));
+    vi.spyOn(commands, "listCurrencies").mockResolvedValue({
+      status: "ok",
+      data: TEST_CURRENCIES,
+    });
+    vi.spyOn(commands, "unlockVault").mockResolvedValue({
+      status: "ok",
+      data: {
+        vaultId: ACTIVE_VAULT.id,
+        vaultName: ACTIVE_VAULT.name,
+        filePath: ACTIVE_VAULT.filePath,
+        baseCurrency: "USD",
+        timeoutSeconds: 900,
+        accountCount: 6,
+      },
+    });
+    vi.spyOn(commands, "registerExistingVault").mockImplementation(async () => {
+      currentVaults = [{ ...ACTIVE_VAULT, isActive: false }, importedVaultSummary];
+      return {
+        status: "ok",
+        data: {
+          vaultId: importedVaultSummary.id,
+          vaultName: importedVaultSummary.name,
+          filePath: importedVaultSummary.filePath,
+          baseCurrency: "EUR",
+          timeoutSeconds: 300,
+          accountCount: 6,
+        },
+      };
+    });
+
+    const personalSettings = makeSettings({
+      baseCurrency: "USD",
+      accountingPolicy: "FlexiblePersonal",
+      timeoutSeconds: 900,
+      privacyModeDefault: true,
+      lockBeforeDate: null,
+    });
+    const importedSettings = makeSettings({
+      baseCurrency: "EUR",
+      accountingPolicy: "FlexiblePersonal",
+      timeoutSeconds: 300,
+      privacyModeDefault: false,
+      lockBeforeDate: null,
+    });
+
+    vi.spyOn(commands, "getSettings").mockImplementation(async () => {
+      const currentVaultId = useSessionStore.getState().session?.vaultId;
+      return {
+        status: "ok",
+        data: currentVaultId === importedVaultSummary.id ? importedSettings : personalSettings,
+      };
+    });
+
+    render(<App />);
+
+    await user.type(await screen.findByLabelText(/Master Password/i), "valid-master-passphrase");
+    await user.click(screen.getByRole("button", { name: "Unlock Vault" }));
+
+    await waitFor(() => {
+      expect(screen.getByText("AES-256 UNLOCKED")).toBeInTheDocument();
+      expect(screen.getByText("PRIVACY ON")).toBeInTheDocument();
+    });
+
+    await user.click(screen.getByRole("button", { name: "Settings" }));
+    await waitFor(() => {
+      expect(screen.getByRole("heading", { name: "Settings" })).toBeInTheDocument();
+      expect(screen.getByRole("radio", { name: /Flexible Personal/i })).toBeChecked();
+    });
+
+    await user.click(screen.getByRole("radio", { name: /Strict Audit/i }));
+    await user.type(screen.getByLabelText(/Closed-Period Cutoff Date/i), "2025-12-31");
+    expect(screen.getByText("Unsaved configuration changes pending")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Reset" })).toBeInTheDocument();
+
+    await user.click(screen.getByRole("button", { name: "Manage vaults" }));
+    await user.click(screen.getByRole("button", { name: "Open Existing .finnca" }));
+
+    await user.type(screen.getByLabelText(/Vault File Path/i), "/tmp/archive.finnca");
+    await user.type(screen.getByLabelText(/Display Name/i), "Archive");
+    await user.type(screen.getByLabelText(/Master Password/i), "archive-passphrase-1");
+    await user.click(screen.getByRole("button", { name: "Open & Unlock Vault" }));
+
+    await waitFor(() => {
+      expect(screen.getByText("BASE: EUR")).toBeInTheDocument();
+      expect(screen.getByText("TIMEOUT: 05:00")).toBeInTheDocument();
+      expect(
+        screen.getByRole("combobox", { name: "Primary Reporting Currency" }),
+      ).toHaveTextContent("EUR");
+      expect(screen.getByRole("radio", { name: /Flexible Personal/i })).toBeChecked();
+    });
+
+    expect(screen.getByLabelText(/Closed-Period Cutoff Date/i)).toHaveValue("");
+    expect(screen.getByText("All vault settings synced")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Reset" })).not.toBeInTheDocument();
+    expect(useUiStore.getState().privacyMode).toBe(false);
+    expect(screen.queryByText("PRIVACY ON")).not.toBeInTheDocument();
+  });
 });

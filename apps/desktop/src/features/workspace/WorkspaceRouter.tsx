@@ -272,9 +272,7 @@ export function WorkspaceRouter() {
     applyMotionPreference(settingsQuery.data.animationLevel);
     if (syncedVaultIdRef.current !== session.vaultId) {
       syncedVaultIdRef.current = session.vaultId;
-      if (settingsQuery.data.privacyModeDefault) {
-        setPrivacyMode(true);
-      }
+      setPrivacyMode(settingsQuery.data.privacyModeDefault);
     }
   }, [session, setPrivacyMode, settingsQuery.data]);
 
@@ -283,7 +281,7 @@ export function WorkspaceRouter() {
   }
 
   if (activeRoute === "settings") {
-    return <SettingsView />;
+    return <SettingsView key={session.vaultId} />;
   }
 
   const resolvedBaseCurrency = settingsQuery.data?.baseCurrency ?? session.baseCurrency;
@@ -292,6 +290,7 @@ export function WorkspaceRouter() {
   if (activeRoute === "currencies") {
     return (
       <CurrenciesWorkbench
+        key={session.vaultId}
         baseCurrency={resolvedBaseCurrency}
         onOpenSettings={() => setActiveRoute("settings")}
       />

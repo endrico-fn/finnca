@@ -393,6 +393,7 @@ export function VaultManagerModal({ initialView = "list", onCloseReset }: VaultM
                 size="sm"
                 leftIcon={<ArrowLeft className="h-3.5 w-3.5" />}
                 onClick={() => {
+                  setImportPassword("");
                   setImportError(null);
                   setView("list");
                 }}

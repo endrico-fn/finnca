@@ -21,6 +21,7 @@ import {
   toCurrencyComboboxOptions,
 } from "@/lib/currencies";
 import { formatFinncaError } from "@/lib/format";
+import { queryClient } from "@/lib/queryClient";
 import { useSessionStore } from "@/stores/sessionStore";
 import { useUiStore } from "@/stores/uiStore";
 import { PasswordInput, PasswordStrengthMeter } from "./PasswordInput";
@@ -141,6 +142,7 @@ export function RegisterVault({ onOpenExistingVault, className }: RegisterVaultP
 
       setPassword("");
       setConfirmPassword("");
+      queryClient.clear();
       setUnlocked(result.data, updatedVaults);
     } catch (error) {
       setFormError(

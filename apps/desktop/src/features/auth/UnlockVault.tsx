@@ -13,6 +13,7 @@ import {
 import { commands, type VaultSummary_Serialize } from "@/lib/bindings";
 import { cn } from "@/lib/cn";
 import { formatFinncaError } from "@/lib/format";
+import { queryClient } from "@/lib/queryClient";
 import { useSessionStore } from "@/stores/sessionStore";
 import { useUiStore } from "@/stores/uiStore";
 import { PasswordInput } from "./PasswordInput";
@@ -104,6 +105,7 @@ export function UnlockVault({ className }: UnlockVaultProps) {
       }
 
       setPassword("");
+      queryClient.clear();
       setUnlocked(result.data, updatedVaults);
     } catch (error) {
       setErrorMessage(error instanceof Error ? error.message : "Failed to unlock vault.");
