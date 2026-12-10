@@ -38,6 +38,9 @@ async function safeListen<T>(
 ): Promise<void> {
   try {
     const unlisten = await subscribe((event) => {
+      if (isDisposed()) {
+        return;
+      }
       onPayload(event.payload);
     });
     if (isDisposed()) {
@@ -57,7 +60,7 @@ async function safeListen<T>(
  */
 export function useSessionBridge(): void {
   const status = useSessionStore((state) => state.status);
-  const lastHeartbeatAtRef = useRef<number>(0);
+  const lastHeartbeatAtRef = useRef<number | null>(null);
 
   useEffect(() => {
     let disposed = false;
@@ -104,12 +107,14 @@ export function useSessionBridge(): void {
 
   useEffect(() => {
     if (status !== "unlocked") {
+      lastHeartbeatAtRef.current = null;
       return;
     }
 
     const recordActivity = () => {
       const now = Date.now();
-      if (now - lastHeartbeatAtRef.current < ACTIVITY_HEARTBEAT_THROTTLE_MS) {
+      const lastHeartbeatAt = lastHeartbeatAtRef.current;
+      if (lastHeartbeatAt !== null && now - lastHeartbeatAt < ACTIVITY_HEARTBEAT_THROTTLE_MS) {
         return;
       }
       lastHeartbeatAtRef.current = now;
@@ -129,6 +134,7 @@ export function useSessionBridge(): void {
     window.addEventListener("focus", recordActivity, { passive: true });
 
     return () => {
+      lastHeartbeatAtRef.current = null;
       window.removeEventListener("pointerdown", recordActivity);
       window.removeEventListener("keydown", recordActivity);
       window.removeEventListener("focus", recordActivity);

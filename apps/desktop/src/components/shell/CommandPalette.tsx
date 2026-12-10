@@ -22,6 +22,7 @@ import { performManualLock } from "@/hooks/useSessionBridge";
 import { commands } from "@/lib/bindings";
 import { cn } from "@/lib/cn";
 import { formatFinncaError } from "@/lib/format";
+import { useSessionStore } from "@/stores/sessionStore";
 import { useUiStore } from "@/stores/uiStore";
 import { SHELL_NAV_ITEMS } from "./navigation";
 
@@ -43,6 +44,9 @@ async function runVaultIntegrityAudit(): Promise<void> {
   const pushToast = useUiStore.getState().pushToast;
   try {
     const result = await commands.auditVaultIntegrity();
+    if (useSessionStore.getState().status !== "unlocked") {
+      return;
+    }
     if (result.status === "error") {
       pushToast({
         tone: "negative",
@@ -63,6 +67,9 @@ async function runVaultIntegrityAudit(): Promise<void> {
           : `SQLCipher ${report.cipherVersion} HMAC and SQLite B-tree checks passed.`,
     });
   } catch {
+    if (useSessionStore.getState().status !== "unlocked") {
+      return;
+    }
     pushToast({
       tone: "negative",
       title: "Integrity audit unavailable",
@@ -222,6 +229,11 @@ export function CommandPalette({ onLock }: CommandPaletteProps) {
   );
 
   const handleKeyDown = (event: KeyboardEvent<HTMLInputElement>) => {
+    if (event.key === "Tab") {
+      event.preventDefault();
+      return;
+    }
+
     if (filteredItems.length === 0) {
       if (event.key === "Escape") {
         event.preventDefault();
@@ -349,6 +361,7 @@ export function CommandPalette({ onLock }: CommandPaletteProps) {
                             }
                           }}
                           type="button"
+                          tabIndex={-1}
                           role="option"
                           aria-selected={isActive}
                           onMouseEnter={() => setHighlightedId(item.id)}

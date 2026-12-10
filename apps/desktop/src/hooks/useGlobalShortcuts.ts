@@ -103,10 +103,13 @@ export function useGlobalShortcuts(options?: UseGlobalShortcutsOptions): void {
         }
       }
 
+      const uiState = useUiStore.getState();
       if (
         hasPrimaryMod ||
         event.altKey ||
         event.shiftKey ||
+        uiState.commandPaletteOpen ||
+        uiState.vaultManagerOpen ||
         isEditableElement(event.target) ||
         isEditableElement(document.activeElement)
       ) {

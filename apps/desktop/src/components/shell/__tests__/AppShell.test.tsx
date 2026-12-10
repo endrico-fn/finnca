@@ -137,6 +137,15 @@ describe("Utilitarian App Shell", () => {
     fireEvent.keyDown(window, { key: "k", ctrlKey: true });
     expect(useUiStore.getState().commandPaletteOpen).toBe(true);
 
+    // G chord is suppressed while Command Palette is open
+    fireEvent.keyDown(window, { key: "g" });
+    fireEvent.keyDown(window, { key: "a" });
+    expect(useUiStore.getState().activeRoute).toBe("overview");
+
+    // Closing Command Palette re-enables G navigation chords
+    fireEvent.keyDown(window, { key: "k", ctrlKey: true });
+    expect(useUiStore.getState().commandPaletteOpen).toBe(false);
+
     fireEvent.keyDown(window, { key: "P", ctrlKey: true, shiftKey: true });
     expect(useUiStore.getState().privacyMode).toBe(true);
 
@@ -161,11 +170,63 @@ describe("Utilitarian App Shell", () => {
     render(<CommandPalette />);
 
     const searchInput = screen.getByRole("combobox", { name: "Command search" });
+    await waitFor(() => {
+      expect(searchInput).toHaveFocus();
+    });
+
+    // Tab stays trapped on the combobox input and option buttons carry tabIndex={-1}
+    const firstOption = screen.getAllByRole("option")[0];
+    expect(firstOption).toHaveAttribute("tabindex", "-1");
+    await user.tab();
+    expect(searchInput).toHaveFocus();
+
     await user.type(searchInput, "Accounts");
     await user.keyboard("{Enter}");
 
     expect(useUiStore.getState().activeRoute).toBe("accounts");
     expect(useUiStore.getState().commandPaletteOpen).toBe(false);
+  });
+
+  it("command_palette_suppresses_integrity_audit_toast_if_vault_locks_mid_flight", async () => {
+    const user = userEvent.setup();
+    let resolveAudit:
+      | ((value: {
+          status: "ok";
+          data: { cipherOk: boolean; sqliteOk: boolean; cipherVersion: string; details: string[] };
+        }) => void)
+      | undefined;
+
+    vi.spyOn(commands, "auditVaultIntegrity").mockImplementation(
+      () =>
+        new Promise((resolve) => {
+          resolveAudit = resolve;
+        }),
+    );
+
+    useUiStore.getState().setCommandPaletteOpen(true);
+    render(<CommandPalette />);
+
+    const searchInput = screen.getByRole("combobox", { name: "Command search" });
+    await user.type(searchInput, "Integrity Audit");
+    await user.keyboard("{Enter}");
+
+    await waitFor(() => {
+      expect(resolveAudit).toBeDefined();
+    });
+
+    act(() => {
+      useSessionStore.getState().clearSensitiveState("Timeout");
+      useUiStore.getState().resetTransientUi();
+    });
+
+    await act(async () => {
+      resolveAudit?.({
+        status: "ok",
+        data: { cipherOk: true, sqliteOk: true, cipherVersion: "4.6.1", details: [] },
+      });
+    });
+
+    expect(useUiStore.getState().toasts).toHaveLength(0);
   });
 
   it("command_palette_runs_integrity_audit_and_pushes_toast", async () => {
@@ -294,6 +355,70 @@ describe("Utilitarian App Shell", () => {
     nowSpy.mockReturnValue(16_000);
     fireEvent.keyDown(window, { key: "Enter" });
     expect(heartbeatSpy).toHaveBeenCalledTimes(2);
+
+    // Locking and re-unlocking within 5s resets throttle so first activity fires immediately
+    act(() => {
+      useSessionStore.getState().clearSensitiveState("Manual");
+    });
+    act(() => {
+      useSessionStore.getState().setUnlocked(UNLOCKED_SESSION);
+    });
+    nowSpy.mockReturnValue(17_000);
+    fireEvent.pointerDown(window);
+    expect(heartbeatSpy).toHaveBeenCalledTimes(3);
+  });
+
+  it("session_bridge_ignores_events_received_after_unmount_race", async () => {
+    let capturedCallback: ((event: { payload: VaultLocked }) => void) | undefined;
+    let resolveListen: ((unlisten: () => void) => void) | undefined;
+    const unlistenSpy = vi.fn();
+
+    vi.spyOn(events.vaultLocked, "listen").mockImplementation(
+      (cb) =>
+        new Promise((resolve) => {
+          capturedCallback = cb as (event: { payload: VaultLocked }) => void;
+          resolveListen = resolve;
+        }),
+    );
+    vi.spyOn(events.sessionTimeoutWarning, "listen").mockResolvedValue(() => {});
+    vi.spyOn(events.ledgerMutated, "listen").mockResolvedValue(() => {});
+
+    const { unmount } = render(
+      <AppShell>
+        <div data-testid="workspace-active">Active</div>
+      </AppShell>,
+    );
+
+    unmount();
+
+    await act(async () => {
+      resolveListen?.(unlistenSpy);
+    });
+    expect(unlistenSpy).toHaveBeenCalledTimes(1);
+
+    act(() => {
+      capturedCallback?.({ payload: { reason: "Timeout" } });
+    });
+    expect(useSessionStore.getState().status).toBe("unlocked");
+  });
+
+  it("session_bridge_sends_first_heartbeat_at_epoch_zero", () => {
+    vi.spyOn(events.vaultLocked, "listen").mockResolvedValue(() => {});
+    vi.spyOn(events.sessionTimeoutWarning, "listen").mockResolvedValue(() => {});
+    vi.spyOn(events.ledgerMutated, "listen").mockResolvedValue(() => {});
+    const heartbeatSpy = vi
+      .spyOn(commands, "heartbeatActivity")
+      .mockResolvedValue({ status: "ok", data: null });
+    vi.spyOn(Date, "now").mockReturnValue(0);
+
+    render(
+      <AppShell>
+        <div>Epoch zero</div>
+      </AppShell>,
+    );
+
+    fireEvent.pointerDown(window);
+    expect(heartbeatSpy).toHaveBeenCalledTimes(1);
   });
 
   it("statusline_shows_privacy_and_unbalanced_indicators_and_lock_curtain_renders_custom_unlock_slot", () => {
