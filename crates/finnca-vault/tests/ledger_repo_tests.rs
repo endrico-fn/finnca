@@ -533,6 +533,44 @@ fn storno_reversal_links_mirror_entry_and_forbids_double_reversal()
         Err(FinncaError::ImmutableEntry { .. })
     ));
 
+    assert_reversal_immutable_under_flexible_personal(
+        &mut manager,
+        &reversal.id,
+        &bank_usd,
+        &expense,
+    )?;
+    Ok(())
+}
+
+fn assert_reversal_immutable_under_flexible_personal(
+    manager: &mut VaultManager,
+    reversal_id: &str,
+    bank_usd: &str,
+    expense: &str,
+) -> Result<(), Box<dyn std::error::Error>> {
+    assert_eq!(
+        manager.get_settings()?.accounting_policy,
+        AccountingPolicy::FlexiblePersonal
+    );
+    assert!(matches!(
+        manager.update_entry(UpdateEntryInput {
+            id: reversal_id.to_string(),
+            entry_date: "2026-02-11".to_string(),
+            description: "Mutated reversal".to_string(),
+            payee: String::new(),
+            reference_no: String::new(),
+            lines: vec![
+                split_line(bank_usd, "USD", None, Some("20.00"), ""),
+                split_line(expense, "USD", Some("20.00"), None, ""),
+            ],
+            tags: Vec::new(),
+        }),
+        Err(FinncaError::ImmutableEntry { .. })
+    ));
+    assert!(matches!(
+        manager.delete_entry(reversal_id),
+        Err(FinncaError::ImmutableEntry { .. })
+    ));
     Ok(())
 }
 

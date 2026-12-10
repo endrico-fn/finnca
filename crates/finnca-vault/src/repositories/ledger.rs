@@ -472,82 +472,80 @@ pub fn create_quick_entry(
     } = input;
 
     let norm_idempotency = normalize_optional(idempotency_key.as_deref()).map(str::to_string);
-    if let Some(ref key) = norm_idempotency
-        && let Some(existing_id) = lookup_entry_id_by_idempotency_key(conn, key)?
-    {
-        return get_entry(conn, &existing_id);
-    }
-
-    let settings = load_settings(conn)?;
-    let strict_audit = settings.accounting_policy == AccountingPolicy::StrictAudit;
-    ensure_date_unlocked(
-        &entry_date,
-        settings.lock_before_date.as_deref(),
-        strict_audit,
-    )?;
-
-    let from_account = load_quick_account_ref(conn, &from_account_id)?;
-    let to_account = load_quick_account_ref(conn, &to_account_id)?;
-
-    let raw_source_ccy = from_account
-        .currency_code
-        .as_deref()
-        .or_else(|| normalize_optional(currency_code.as_deref()))
-        .or(to_account.currency_code.as_deref())
-        .unwrap_or(&settings.base_currency);
-    let source_meta = lookup_currency(conn, raw_source_ccy)?;
-
-    let raw_target_ccy = to_account
-        .currency_code
-        .as_deref()
-        .unwrap_or(&source_meta.code);
-    let target_meta = lookup_currency(conn, raw_target_ccy)?;
-
-    let compiled = compile_quick_entry(QuickCompileInput {
-        from_account,
-        to_account,
-        amount_expression,
-        source_currency: source_meta.code,
-        source_exponent: source_meta.exponent,
-        target_currency: target_meta.code,
-        target_exponent: target_meta.exponent,
-        target_amount_expression,
-        fx_rate_decimal,
-        memo: String::new(),
-    })?;
-
     let entry_id = Uuid::now_v7().to_string();
-    let now_iso = Utc::now().to_rfc3339();
-    let status = if save_as_draft {
-        JournalStatus::Draft
-    } else {
-        JournalStatus::Posted
-    };
 
     {
         let tx = conn
             .transaction_with_behavior(TransactionBehavior::Immediate)
             .map_err(|err| map_sqlite_error("failed to start quick entry transaction", &err))?;
 
-        let fx_rate_id = insert_quick_fx_rate(&tx, compiled.fx_rate.as_ref(), &entry_date)?;
+        if let Some(ref key) = norm_idempotency
+            && let Some(existing_id) = lookup_entry_id_by_idempotency_key(&tx, key)?
+        {
+            return get_entry(&tx, &existing_id);
+        }
 
-        tx.execute(
-            "INSERT INTO journal_entries
-                (id, entry_date, description, payee, status, entry_mode, reference_no, reversal_of_id, idempotency_key, created_at, updated_at)
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, NULL, ?8, ?9, ?9)",
-            params![
-                entry_id,
-                entry_date,
-                description.trim(),
-                payee.trim(),
-                status.as_str(),
-                EntryMode::Quick.as_str(),
-                normalize_optional(reference_no.as_deref()).unwrap_or(""),
-                norm_idempotency.as_deref(),
-                now_iso,
-            ],
-        )
-        .map_err(|err| map_sqlite_error("failed to insert quick journal entry", &err))?;
+        let settings = load_settings(&tx)?;
+        let strict_audit = settings.accounting_policy == AccountingPolicy::StrictAudit;
+        ensure_date_unlocked(
+            &entry_date,
+            settings.lock_before_date.as_deref(),
+            strict_audit,
+        )?;
+
+        let from_account = load_quick_account_ref(&tx, &from_account_id)?;
+        let to_account = load_quick_account_ref(&tx, &to_account_id)?;
+
+        let raw_source_ccy = from_account
+            .currency_code
+            .as_deref()
+            .or_else(|| normalize_optional(currency_code.as_deref()))
+            .or(to_account.currency_code.as_deref())
+            .unwrap_or(&settings.base_currency);
+        let source_meta = lookup_currency(&tx, raw_source_ccy)?;
+
+        let raw_target_ccy = to_account
+            .currency_code
+            .as_deref()
+            .unwrap_or(&source_meta.code);
+        let target_meta = lookup_currency(&tx, raw_target_ccy)?;
+
+        let compiled = compile_quick_entry(QuickCompileInput {
+            from_account,
+            to_account,
+            amount_expression,
+            source_currency: source_meta.code,
+            source_exponent: source_meta.exponent,
+            target_currency: target_meta.code,
+            target_exponent: target_meta.exponent,
+            target_amount_expression,
+            fx_rate_decimal,
+            memo: String::new(),
+        })?;
+
+        let fx_rate_id = insert_quick_fx_rate(&tx, compiled.fx_rate.as_ref(), &entry_date)?;
+        let now_iso = Utc::now().to_rfc3339();
+        let status = if save_as_draft {
+            JournalStatus::Draft
+        } else {
+            JournalStatus::Posted
+        };
+
+        insert_journal_entry_header(
+            &tx,
+            &NewEntryHeader {
+                id: &entry_id,
+                entry_date: &entry_date,
+                description: description.trim(),
+                payee: payee.trim(),
+                status,
+                entry_mode: EntryMode::Quick,
+                reference_no: normalize_optional(reference_no.as_deref()).unwrap_or(""),
+                reversal_of_id: None,
+                idempotency_key: norm_idempotency.as_deref(),
+                timestamp: &now_iso,
+            },
+        )?;
 
         insert_quick_postings(&tx, &entry_id, &compiled.postings, fx_rate_id.as_deref())?;
         sync_entry_tags(&tx, &entry_id, &tags)?;
@@ -585,51 +583,50 @@ pub fn create_split_entry(
     } = input;
 
     let norm_idempotency = normalize_optional(idempotency_key.as_deref()).map(str::to_string);
-    if let Some(ref key) = norm_idempotency
-        && let Some(existing_id) = lookup_entry_id_by_idempotency_key(conn, key)?
-    {
-        return get_entry(conn, &existing_id);
-    }
-
-    let settings = load_settings(conn)?;
-    let strict_audit = settings.accounting_policy == AccountingPolicy::StrictAudit;
-    ensure_date_unlocked(
-        &entry_date,
-        settings.lock_before_date.as_deref(),
-        strict_audit,
-    )?;
-
-    let drafts = resolve_split_lines(conn, &lines)?;
     let entry_id = Uuid::now_v7().to_string();
-    let now_iso = Utc::now().to_rfc3339();
-    let status = if save_as_draft {
-        JournalStatus::Draft
-    } else {
-        JournalStatus::Posted
-    };
 
     {
         let tx = conn
             .transaction_with_behavior(TransactionBehavior::Immediate)
             .map_err(|err| map_sqlite_error("failed to start split entry transaction", &err))?;
 
-        tx.execute(
-            "INSERT INTO journal_entries
-                (id, entry_date, description, payee, status, entry_mode, reference_no, reversal_of_id, idempotency_key, created_at, updated_at)
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, NULL, ?8, ?9, ?9)",
-            params![
-                entry_id,
-                entry_date,
-                description.trim(),
-                payee.trim(),
-                status.as_str(),
-                EntryMode::Split.as_str(),
-                normalize_optional(reference_no.as_deref()).unwrap_or(""),
-                norm_idempotency.as_deref(),
-                now_iso,
-            ],
-        )
-        .map_err(|err| map_sqlite_error("failed to insert split journal entry", &err))?;
+        if let Some(ref key) = norm_idempotency
+            && let Some(existing_id) = lookup_entry_id_by_idempotency_key(&tx, key)?
+        {
+            return get_entry(&tx, &existing_id);
+        }
+
+        let settings = load_settings(&tx)?;
+        let strict_audit = settings.accounting_policy == AccountingPolicy::StrictAudit;
+        ensure_date_unlocked(
+            &entry_date,
+            settings.lock_before_date.as_deref(),
+            strict_audit,
+        )?;
+
+        let drafts = resolve_split_lines(&tx, &lines)?;
+        let now_iso = Utc::now().to_rfc3339();
+        let status = if save_as_draft {
+            JournalStatus::Draft
+        } else {
+            JournalStatus::Posted
+        };
+
+        insert_journal_entry_header(
+            &tx,
+            &NewEntryHeader {
+                id: &entry_id,
+                entry_date: &entry_date,
+                description: description.trim(),
+                payee: payee.trim(),
+                status,
+                entry_mode: EntryMode::Split,
+                reference_no: normalize_optional(reference_no.as_deref()).unwrap_or(""),
+                reversal_of_id: None,
+                idempotency_key: norm_idempotency.as_deref(),
+                timestamp: &now_iso,
+            },
+        )?;
 
         insert_split_postings(&tx, &entry_id, &drafts)?;
         sync_entry_tags(&tx, &entry_id, &tags)?;
@@ -673,8 +670,7 @@ pub fn update_entry(
         let strict_audit = settings.accounting_policy == AccountingPolicy::StrictAudit;
 
         let existing = load_entry_header(&tx, &id)?;
-        let has_reconciled = entry_has_reconciled_postings(&tx, &id)?;
-        ensure_entry_mutable(existing.status, has_reconciled, strict_audit, &id)?;
+        ensure_header_mutable(&tx, &existing, strict_audit)?;
         ensure_date_unlocked(
             &existing.entry_date,
             settings.lock_before_date.as_deref(),
@@ -784,23 +780,21 @@ pub fn reverse_entry(
         );
 
         let now_iso = Utc::now().to_rfc3339();
-        tx.execute(
-            "INSERT INTO journal_entries
-                (id, entry_date, description, payee, status, entry_mode, reference_no, reversal_of_id, idempotency_key, created_at, updated_at)
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, NULL, ?9, ?9)",
-            params![
-                reversal_id,
-                reversal_date,
-                reversal_desc,
-                original.payee,
-                JournalStatus::Posted.as_str(),
-                original.entry_mode.as_str(),
-                original.reference_no,
-                entry_id,
-                now_iso,
-            ],
-        )
-        .map_err(|err| map_sqlite_error("failed to insert storno reversal entry", &err))?;
+        insert_journal_entry_header(
+            &tx,
+            &NewEntryHeader {
+                id: &reversal_id,
+                entry_date: &reversal_date,
+                description: &reversal_desc,
+                payee: &original.payee,
+                status: JournalStatus::Posted,
+                entry_mode: original.entry_mode,
+                reference_no: &original.reference_no,
+                reversal_of_id: Some(&entry_id),
+                idempotency_key: None,
+                timestamp: &now_iso,
+            },
+        )?;
 
         let mut stmt = tx
             .prepare(
@@ -986,8 +980,7 @@ pub fn delete_entry(conn: &mut Connection, entry_id: &str) -> Result<Vec<String>
     let strict_audit = settings.accounting_policy == AccountingPolicy::StrictAudit;
 
     let existing = load_entry_header(&tx, entry_id)?;
-    let has_reconciled = entry_has_reconciled_postings(&tx, entry_id)?;
-    ensure_entry_mutable(existing.status, has_reconciled, strict_audit, entry_id)?;
+    ensure_header_mutable(&tx, &existing, strict_audit)?;
 
     let affected_accounts = query_entry_account_ids(&tx, entry_id)?;
 
@@ -1343,6 +1336,58 @@ fn parse_positive_expression_minor(
         });
     }
     Ok(minor)
+}
+
+struct NewEntryHeader<'a> {
+    id: &'a str,
+    entry_date: &'a str,
+    description: &'a str,
+    payee: &'a str,
+    status: JournalStatus,
+    entry_mode: EntryMode,
+    reference_no: &'a str,
+    reversal_of_id: Option<&'a str>,
+    idempotency_key: Option<&'a str>,
+    timestamp: &'a str,
+}
+
+fn insert_journal_entry_header(
+    tx: &Transaction<'_>,
+    header: &NewEntryHeader<'_>,
+) -> Result<(), FinncaError> {
+    tx.execute(
+        "INSERT INTO journal_entries
+            (id, entry_date, description, payee, status, entry_mode, reference_no, reversal_of_id, idempotency_key, created_at, updated_at)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?10)",
+        params![
+            header.id,
+            header.entry_date,
+            header.description,
+            header.payee,
+            header.status.as_str(),
+            header.entry_mode.as_str(),
+            header.reference_no,
+            header.reversal_of_id,
+            header.idempotency_key,
+            header.timestamp,
+        ],
+    )
+    .map_err(|err| map_sqlite_error("failed to insert journal entry header", &err))?;
+    Ok(())
+}
+
+fn ensure_header_mutable(
+    tx: &Transaction<'_>,
+    existing: &EntryHeaderRow,
+    strict_audit: bool,
+) -> Result<(), FinncaError> {
+    if existing.reversal_of_id.is_some() {
+        return Err(FinncaError::ImmutableEntry {
+            entry_id: existing.id.clone(),
+        });
+    }
+    let has_reconciled = entry_has_reconciled_postings(tx, &existing.id)?;
+    ensure_entry_mutable(existing.status, has_reconciled, strict_audit, &existing.id)
 }
 
 fn insert_quick_fx_rate(
