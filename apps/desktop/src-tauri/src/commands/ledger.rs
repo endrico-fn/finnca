@@ -1,7 +1,5 @@
 //! Double-entry ledger, tag catalog, reconciliation, and amount expression IPC handlers.
 
-use std::collections::HashSet;
-
 use finnca_core::{
     FinncaError, ReconcileState, evaluate_expression, format_minor_to_decimal,
     parse_decimal_to_minor,
@@ -15,7 +13,7 @@ use tauri::{AppHandle, State};
 
 use crate::state::AppState;
 
-use super::emit_ledger_mutated;
+use super::{collect_unique_accounts, emit_ledger_mutated};
 
 /// Evaluated arithmetic amount expression formatted for a currency's minor-unit exponent.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, specta::Type)]
@@ -25,21 +23,6 @@ pub struct EvaluatedExpression {
     pub formatted: String,
     /// Exact signed minor-unit integer equivalent of the evaluated expression.
     pub amount_minor: i64,
-}
-
-fn collect_unique_accounts<'a>(
-    entries: impl IntoIterator<Item = &'a LedgerEntryDetail>,
-) -> Vec<String> {
-    let mut seen = HashSet::new();
-    let mut accounts = Vec::new();
-    for entry in entries {
-        for posting in &entry.postings {
-            if seen.insert(posting.account_id.clone()) {
-                accounts.push(posting.account_id.clone());
-            }
-        }
-    }
-    accounts
 }
 
 fn evaluate_amount_expression_sync(
@@ -280,11 +263,11 @@ mod tests {
     use tauri_specta::{Builder, Event, collect_events};
     use tempfile::tempdir;
 
-    use crate::commands::emit_ledger_mutated;
+    use crate::commands::{collect_unique_accounts, emit_ledger_mutated};
     use crate::events::{LedgerMutated, SessionTimeoutWarning, VaultLocked};
     use crate::state::AppState;
 
-    use super::{EvaluatedExpression, collect_unique_accounts, evaluate_amount_expression_sync};
+    use super::{EvaluatedExpression, evaluate_amount_expression_sync};
 
     fn make_posting(account_id: &str) -> PostingDetail {
         PostingDetail {

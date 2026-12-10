@@ -21,8 +21,8 @@ use crate::settings::{AccountingPolicy, EntryMode, load_settings};
 
 use super::tags::{TagItem, load_tags_for_entries, load_tags_for_entry, sync_entry_tags};
 use super::{
-    account_type_from_str, ensure_trading_fx_account, lookup_currency, map_sqlite_error,
-    verify_entry_balanced_in_db,
+    account_type_from_str, ensure_trading_fx_account, escape_like_pattern, lookup_currency,
+    map_sqlite_error, normalize_optional, verify_entry_balanced_in_db,
 };
 
 const DEFAULT_QUERY_LIMIT: u32 = 100;
@@ -454,6 +454,25 @@ pub fn create_quick_entry(
     conn: &mut Connection,
     input: CreateQuickEntryInput,
 ) -> Result<LedgerEntryDetail, FinncaError> {
+    let entry_id = {
+        let tx = conn
+            .transaction_with_behavior(TransactionBehavior::Immediate)
+            .map_err(|err| map_sqlite_error("failed to start quick entry transaction", &err))?;
+
+        let entry_id = create_quick_entry_in_tx(&tx, input)?;
+
+        tx.commit()
+            .map_err(|err| map_sqlite_error("failed to commit quick entry transaction", &err))?;
+        entry_id
+    };
+
+    get_entry(conn, &entry_id)
+}
+
+pub(crate) fn create_quick_entry_in_tx(
+    tx: &Transaction<'_>,
+    input: CreateQuickEntryInput,
+) -> Result<String, FinncaError> {
     let CreateQuickEntryInput {
         kind: _,
         entry_date,
@@ -472,90 +491,80 @@ pub fn create_quick_entry(
     } = input;
 
     let norm_idempotency = normalize_optional(idempotency_key.as_deref()).map(str::to_string);
-    let entry_id = Uuid::now_v7().to_string();
-
+    if let Some(ref key) = norm_idempotency
+        && let Some(existing_id) = lookup_entry_id_by_idempotency_key(tx, key)?
     {
-        let tx = conn
-            .transaction_with_behavior(TransactionBehavior::Immediate)
-            .map_err(|err| map_sqlite_error("failed to start quick entry transaction", &err))?;
-
-        if let Some(ref key) = norm_idempotency
-            && let Some(existing_id) = lookup_entry_id_by_idempotency_key(&tx, key)?
-        {
-            return get_entry(&tx, &existing_id);
-        }
-
-        let settings = load_settings(&tx)?;
-        let strict_audit = settings.accounting_policy == AccountingPolicy::StrictAudit;
-        ensure_date_unlocked(
-            &entry_date,
-            settings.lock_before_date.as_deref(),
-            strict_audit,
-        )?;
-
-        let from_account = load_quick_account_ref(&tx, &from_account_id)?;
-        let to_account = load_quick_account_ref(&tx, &to_account_id)?;
-
-        let raw_source_ccy = from_account
-            .currency_code
-            .as_deref()
-            .or_else(|| normalize_optional(currency_code.as_deref()))
-            .or(to_account.currency_code.as_deref())
-            .unwrap_or(&settings.base_currency);
-        let source_meta = lookup_currency(&tx, raw_source_ccy)?;
-
-        let raw_target_ccy = to_account
-            .currency_code
-            .as_deref()
-            .unwrap_or(&source_meta.code);
-        let target_meta = lookup_currency(&tx, raw_target_ccy)?;
-
-        let compiled = compile_quick_entry(QuickCompileInput {
-            from_account,
-            to_account,
-            amount_expression,
-            source_currency: source_meta.code,
-            source_exponent: source_meta.exponent,
-            target_currency: target_meta.code,
-            target_exponent: target_meta.exponent,
-            target_amount_expression,
-            fx_rate_decimal,
-            memo: String::new(),
-        })?;
-
-        let fx_rate_id = insert_quick_fx_rate(&tx, compiled.fx_rate.as_ref(), &entry_date)?;
-        let now_iso = Utc::now().to_rfc3339();
-        let status = if save_as_draft {
-            JournalStatus::Draft
-        } else {
-            JournalStatus::Posted
-        };
-
-        insert_journal_entry_header(
-            &tx,
-            &NewEntryHeader {
-                id: &entry_id,
-                entry_date: &entry_date,
-                description: description.trim(),
-                payee: payee.trim(),
-                status,
-                entry_mode: EntryMode::Quick,
-                reference_no: normalize_optional(reference_no.as_deref()).unwrap_or(""),
-                reversal_of_id: None,
-                idempotency_key: norm_idempotency.as_deref(),
-                timestamp: &now_iso,
-            },
-        )?;
-
-        insert_quick_postings(&tx, &entry_id, &compiled.postings, fx_rate_id.as_deref())?;
-        sync_entry_tags(&tx, &entry_id, &tags)?;
-        verify_entry_balanced_in_db(&tx, &entry_id)?;
-
-        tx.commit()
-            .map_err(|err| map_sqlite_error("failed to commit quick entry transaction", &err))?;
+        return Ok(existing_id);
     }
 
-    get_entry(conn, &entry_id)
+    let settings = load_settings(tx)?;
+    let strict_audit = settings.accounting_policy == AccountingPolicy::StrictAudit;
+    ensure_date_unlocked(
+        &entry_date,
+        settings.lock_before_date.as_deref(),
+        strict_audit,
+    )?;
+
+    let from_account = load_quick_account_ref(tx, &from_account_id)?;
+    let to_account = load_quick_account_ref(tx, &to_account_id)?;
+
+    let raw_source_ccy = from_account
+        .currency_code
+        .as_deref()
+        .or_else(|| normalize_optional(currency_code.as_deref()))
+        .or(to_account.currency_code.as_deref())
+        .unwrap_or(&settings.base_currency);
+    let source_meta = lookup_currency(tx, raw_source_ccy)?;
+
+    let raw_target_ccy = to_account
+        .currency_code
+        .as_deref()
+        .unwrap_or(&source_meta.code);
+    let target_meta = lookup_currency(tx, raw_target_ccy)?;
+
+    let compiled = compile_quick_entry(QuickCompileInput {
+        from_account,
+        to_account,
+        amount_expression,
+        source_currency: source_meta.code,
+        source_exponent: source_meta.exponent,
+        target_currency: target_meta.code,
+        target_exponent: target_meta.exponent,
+        target_amount_expression,
+        fx_rate_decimal,
+        memo: String::new(),
+    })?;
+
+    let entry_id = Uuid::now_v7().to_string();
+    let fx_rate_id = insert_quick_fx_rate(tx, compiled.fx_rate.as_ref(), &entry_date)?;
+    let now_iso = Utc::now().to_rfc3339();
+    let status = if save_as_draft {
+        JournalStatus::Draft
+    } else {
+        JournalStatus::Posted
+    };
+
+    insert_journal_entry_header(
+        tx,
+        &NewEntryHeader {
+            id: &entry_id,
+            entry_date: &entry_date,
+            description: description.trim(),
+            payee: payee.trim(),
+            status,
+            entry_mode: EntryMode::Quick,
+            reference_no: normalize_optional(reference_no.as_deref()).unwrap_or(""),
+            reversal_of_id: None,
+            idempotency_key: norm_idempotency.as_deref(),
+            timestamp: &now_iso,
+        },
+    )?;
+
+    insert_quick_postings(tx, &entry_id, &compiled.postings, fx_rate_id.as_deref())?;
+    sync_entry_tags(tx, &entry_id, &tags)?;
+    verify_entry_balanced_in_db(tx, &entry_id)?;
+
+    Ok(entry_id)
 }
 
 /// Atomically creates a multi-line split journal entry validated for per-currency zero-sum.
@@ -571,6 +580,25 @@ pub fn create_split_entry(
     conn: &mut Connection,
     input: CreateSplitEntryInput,
 ) -> Result<LedgerEntryDetail, FinncaError> {
+    let entry_id = {
+        let tx = conn
+            .transaction_with_behavior(TransactionBehavior::Immediate)
+            .map_err(|err| map_sqlite_error("failed to start split entry transaction", &err))?;
+
+        let entry_id = create_split_entry_in_tx(&tx, input)?;
+
+        tx.commit()
+            .map_err(|err| map_sqlite_error("failed to commit split entry transaction", &err))?;
+        entry_id
+    };
+
+    get_entry(conn, &entry_id)
+}
+
+pub(crate) fn create_split_entry_in_tx(
+    tx: &Transaction<'_>,
+    input: CreateSplitEntryInput,
+) -> Result<String, FinncaError> {
     let CreateSplitEntryInput {
         entry_date,
         description,
@@ -583,60 +611,50 @@ pub fn create_split_entry(
     } = input;
 
     let norm_idempotency = normalize_optional(idempotency_key.as_deref()).map(str::to_string);
-    let entry_id = Uuid::now_v7().to_string();
-
+    if let Some(ref key) = norm_idempotency
+        && let Some(existing_id) = lookup_entry_id_by_idempotency_key(tx, key)?
     {
-        let tx = conn
-            .transaction_with_behavior(TransactionBehavior::Immediate)
-            .map_err(|err| map_sqlite_error("failed to start split entry transaction", &err))?;
-
-        if let Some(ref key) = norm_idempotency
-            && let Some(existing_id) = lookup_entry_id_by_idempotency_key(&tx, key)?
-        {
-            return get_entry(&tx, &existing_id);
-        }
-
-        let settings = load_settings(&tx)?;
-        let strict_audit = settings.accounting_policy == AccountingPolicy::StrictAudit;
-        ensure_date_unlocked(
-            &entry_date,
-            settings.lock_before_date.as_deref(),
-            strict_audit,
-        )?;
-
-        let drafts = resolve_split_lines(&tx, &lines)?;
-        let now_iso = Utc::now().to_rfc3339();
-        let status = if save_as_draft {
-            JournalStatus::Draft
-        } else {
-            JournalStatus::Posted
-        };
-
-        insert_journal_entry_header(
-            &tx,
-            &NewEntryHeader {
-                id: &entry_id,
-                entry_date: &entry_date,
-                description: description.trim(),
-                payee: payee.trim(),
-                status,
-                entry_mode: EntryMode::Split,
-                reference_no: normalize_optional(reference_no.as_deref()).unwrap_or(""),
-                reversal_of_id: None,
-                idempotency_key: norm_idempotency.as_deref(),
-                timestamp: &now_iso,
-            },
-        )?;
-
-        insert_split_postings(&tx, &entry_id, &drafts)?;
-        sync_entry_tags(&tx, &entry_id, &tags)?;
-        verify_entry_balanced_in_db(&tx, &entry_id)?;
-
-        tx.commit()
-            .map_err(|err| map_sqlite_error("failed to commit split entry transaction", &err))?;
+        return Ok(existing_id);
     }
 
-    get_entry(conn, &entry_id)
+    let settings = load_settings(tx)?;
+    let strict_audit = settings.accounting_policy == AccountingPolicy::StrictAudit;
+    ensure_date_unlocked(
+        &entry_date,
+        settings.lock_before_date.as_deref(),
+        strict_audit,
+    )?;
+
+    let drafts = resolve_split_lines(tx, &lines)?;
+    let entry_id = Uuid::now_v7().to_string();
+    let now_iso = Utc::now().to_rfc3339();
+    let status = if save_as_draft {
+        JournalStatus::Draft
+    } else {
+        JournalStatus::Posted
+    };
+
+    insert_journal_entry_header(
+        tx,
+        &NewEntryHeader {
+            id: &entry_id,
+            entry_date: &entry_date,
+            description: description.trim(),
+            payee: payee.trim(),
+            status,
+            entry_mode: EntryMode::Split,
+            reference_no: normalize_optional(reference_no.as_deref()).unwrap_or(""),
+            reversal_of_id: None,
+            idempotency_key: norm_idempotency.as_deref(),
+            timestamp: &now_iso,
+        },
+    )?;
+
+    insert_split_postings(tx, &entry_id, &drafts)?;
+    sync_entry_tags(tx, &entry_id, &tags)?;
+    verify_entry_balanced_in_db(tx, &entry_id)?;
+
+    Ok(entry_id)
 }
 
 /// Atomically updates an editable journal entry's metadata, postings, and tags.
@@ -996,21 +1014,6 @@ pub fn delete_entry(conn: &mut Connection, entry_id: &str) -> Result<Vec<String>
         .map_err(|err| map_sqlite_error("failed to commit delete_entry transaction", &err))?;
 
     Ok(affected_accounts)
-}
-
-fn normalize_optional(raw: Option<&str>) -> Option<&str> {
-    raw.map(str::trim).filter(|s| !s.is_empty())
-}
-
-fn escape_like_pattern(raw: &str) -> String {
-    let mut out = String::with_capacity(raw.len());
-    for ch in raw.chars() {
-        if matches!(ch, '\\' | '%' | '_') {
-            out.push('\\');
-        }
-        out.push(ch);
-    }
-    out
 }
 
 fn build_query_where(filter: &LedgerQueryFilter) -> (String, Vec<SqlValue>) {

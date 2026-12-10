@@ -11,7 +11,9 @@ workspace = true
 finnca-core = { path = "../finnca-core" }
 argon2.workspace = true
 chrono.workspace = true
+csv.workspace = true
 rand.workspace = true
+regex.workspace = true
 rusqlite.workspace = true
 rust_decimal.workspace = true
 serde.workspace = true

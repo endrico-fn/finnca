@@ -3,6 +3,7 @@
 pub mod crypto;
 pub mod db;
 pub mod manager;
+pub mod portability;
 pub mod registry;
 pub mod repositories;
 pub mod session;
@@ -13,6 +14,11 @@ use finnca_core::CrateInfo;
 pub use crypto::KdfParams;
 pub use db::{CURRENT_SCHEMA_VERSION, IntegrityReport, VaultConnection, apply_migrations};
 pub use manager::{CreateVaultInput, VaultManager, VaultSessionInfo};
+pub use portability::{
+    BackupSummary, CsvColumnMapping, ExecuteImportInput, ExportFormat, ExportProgress,
+    ExportSummary, ImportFormat, ImportPreviewResult, ImportPreviewRow, ImportProgress,
+    ImportSummary, PreviewImportInput,
+};
 pub use registry::{VaultRegistry, VaultSummary};
 pub use repositories::CurrencyMeta;
 pub use repositories::accounts::{
@@ -28,12 +34,21 @@ pub use repositories::ledger::{
     LedgerEntryRow, LedgerQueryFilter, LedgerQueryPage, PostingDetail, ReverseEntryInput,
     SplitLineInput, UpdateEntryInput,
 };
+pub use repositories::planning::{
+    BudgetPeriod, BudgetProgressItem, BudgetStatus, RecurrenceFrequency, ScheduledEntryItem,
+    ScheduledEntryTemplate, UpsertBudgetInput, UpsertScheduledInput,
+};
+pub use repositories::reconciliation::{
+    CompleteReconciliationInput, ReconciliationCandidatePosting, ReconciliationRecord,
+    ReconciliationSession,
+};
 pub use repositories::reports::{
     AccountLiquidityItem, BalanceSheetReport, CashFlowStatementReport, CashflowPoint,
     CashflowSeries, DailySpendPoint, IncomeStatementReport, NetWorthPoint, NetWorthSeries,
     OverviewMetrics, PathBreakdownItem, StatementLine, TimeRange, TrialBalanceCurrencyTotal,
     TrialBalanceReport, TrialBalanceRow, VisualAnalyticsReport,
 };
+pub use repositories::rules::{AutomationRuleItem, RuleMatchField, UpsertRuleInput};
 pub use repositories::tags::TagItem;
 pub use session::SessionWatchdog;
 pub use settings::{
