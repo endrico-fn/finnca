@@ -4,7 +4,7 @@ import { Check, ChevronDown, ChevronsUpDown, Search, X } from "lucide-react";
 import {
   type ComponentPropsWithRef,
   type KeyboardEvent,
-  useEffect,
+  useId,
   useMemo,
   useRef,
   useState,
@@ -156,6 +156,67 @@ export interface ComboboxProps {
   contentClassName?: string;
 }
 
+function filterComboboxOptions(options: ComboboxOption[], query: string): ComboboxOption[] {
+  const normalized = query.trim().toLowerCase();
+  if (!normalized) {
+    return options;
+  }
+  return options.filter((option) => {
+    if (option.value.toLowerCase().includes(normalized)) return true;
+    if (option.label.toLowerCase().includes(normalized)) return true;
+    if (option.badge?.toLowerCase().includes(normalized)) return true;
+    if (option.description?.toLowerCase().includes(normalized)) return true;
+    return option.keywords?.some((kw) => kw.toLowerCase().includes(normalized)) ?? false;
+  });
+}
+
+function findFirstEnabledIndex(options: ComboboxOption[]): number {
+  return options.findIndex((option) => !option.disabled);
+}
+
+function findLastEnabledIndex(options: ComboboxOption[]): number {
+  for (let i = options.length - 1; i >= 0; i -= 1) {
+    if (!options[i]?.disabled) {
+      return i;
+    }
+  }
+  return -1;
+}
+
+function findNextEnabledIndex(
+  options: ComboboxOption[],
+  currentIndex: number,
+  direction: 1 | -1,
+): number {
+  if (options.length === 0) {
+    return -1;
+  }
+
+  const start =
+    currentIndex >= 0 && currentIndex < options.length ? currentIndex : direction === 1 ? -1 : 0;
+
+  for (let step = 1; step <= options.length; step += 1) {
+    const candidate = (start + direction * step + options.length) % options.length;
+    if (!options[candidate]?.disabled) {
+      return candidate;
+    }
+  }
+
+  return -1;
+}
+
+function findInitialHighlightedIndex(options: ComboboxOption[], selectedValue?: string): number {
+  if (selectedValue !== undefined) {
+    const selectedIdx = options.findIndex(
+      (option) => option.value === selectedValue && !option.disabled,
+    );
+    if (selectedIdx >= 0) {
+      return selectedIdx;
+    }
+  }
+  return findFirstEnabledIndex(options);
+}
+
 /**
  * Searchable popover combobox tailored for ISO-4217 currencies and long account catalogs.
  */
@@ -175,50 +236,65 @@ export function Combobox({
 }: ComboboxProps) {
   const [open, setOpen] = useState(false);
   const [query, setQuery] = useState("");
-  const [highlightedIndex, setHighlightedIndex] = useState(0);
+  const [highlightedIndex, setHighlightedIndex] = useState(-1);
   const searchInputRef = useRef<HTMLInputElement>(null);
+  const optionRefs = useRef<Map<string, HTMLButtonElement>>(new Map());
+  const instanceId = useId();
+  const listboxId = `${instanceId}-listbox`;
+
+  const getOptionId = (index: number): string => `${instanceId}-option-${index}`;
 
   const selectedOption = useMemo(
     () => options.find((option) => option.value === value),
     [options, value],
   );
 
-  const filteredOptions = useMemo(() => {
-    const normalized = query.trim().toLowerCase();
-    if (!normalized) {
-      return options;
-    }
-    return options.filter((option) => {
-      if (option.value.toLowerCase().includes(normalized)) return true;
-      if (option.label.toLowerCase().includes(normalized)) return true;
-      if (option.badge?.toLowerCase().includes(normalized)) return true;
-      if (option.description?.toLowerCase().includes(normalized)) return true;
-      return option.keywords?.some((kw) => kw.toLowerCase().includes(normalized)) ?? false;
-    });
-  }, [options, query]);
+  const filteredOptions = useMemo(() => filterComboboxOptions(options, query), [options, query]);
 
-  useEffect(() => {
-    if (!open) {
+  const activeIndex =
+    highlightedIndex >= 0 &&
+    highlightedIndex < filteredOptions.length &&
+    !filteredOptions[highlightedIndex]?.disabled
+      ? highlightedIndex
+      : -1;
+
+  const activeDescendantId = open && activeIndex >= 0 ? getOptionId(activeIndex) : undefined;
+
+  const handleOpenChange = (nextOpen: boolean) => {
+    if (nextOpen && !open) {
+      setHighlightedIndex(findInitialHighlightedIndex(filteredOptions, value));
+    } else if (!nextOpen && open) {
       setQuery("");
-      setHighlightedIndex(0);
-      return;
+      setHighlightedIndex(-1);
     }
-    const selectedIdx = filteredOptions.findIndex(
-      (option) => option.value === value && !option.disabled,
-    );
-    setHighlightedIndex(Math.max(selectedIdx, 0));
-  }, [open, filteredOptions, value]);
+    setOpen(nextOpen);
+  };
+
+  const updateQuery = (nextQuery: string) => {
+    setQuery(nextQuery);
+    const nextFiltered = filterComboboxOptions(options, nextQuery);
+    setHighlightedIndex(findFirstEnabledIndex(nextFiltered));
+  };
+
+  const moveHighlight = (nextIndex: number) => {
+    setHighlightedIndex(nextIndex);
+    const targetOption = nextIndex >= 0 ? filteredOptions[nextIndex] : undefined;
+    if (targetOption) {
+      optionRefs.current.get(targetOption.value)?.scrollIntoView?.({ block: "nearest" });
+    }
+  };
 
   const selectOption = (option: ComboboxOption) => {
     if (option.disabled) return;
     onValueChange(option.value);
-    setOpen(false);
+    handleOpenChange(false);
   };
 
   const handleSearchKeyDown = (event: KeyboardEvent<HTMLInputElement>) => {
     if (filteredOptions.length === 0) {
       if (event.key === "Escape") {
-        setOpen(false);
+        event.preventDefault();
+        handleOpenChange(false);
       }
       return;
     }
@@ -226,27 +302,27 @@ export function Combobox({
     switch (event.key) {
       case "ArrowDown": {
         event.preventDefault();
-        setHighlightedIndex((prev) => (prev + 1) % filteredOptions.length);
+        moveHighlight(findNextEnabledIndex(filteredOptions, activeIndex, 1));
         break;
       }
       case "ArrowUp": {
         event.preventDefault();
-        setHighlightedIndex((prev) => (prev <= 0 ? filteredOptions.length - 1 : prev - 1));
+        moveHighlight(findNextEnabledIndex(filteredOptions, activeIndex, -1));
         break;
       }
       case "Home": {
         event.preventDefault();
-        setHighlightedIndex(0);
+        moveHighlight(findFirstEnabledIndex(filteredOptions));
         break;
       }
       case "End": {
         event.preventDefault();
-        setHighlightedIndex(filteredOptions.length - 1);
+        moveHighlight(findLastEnabledIndex(filteredOptions));
         break;
       }
       case "Enter": {
         event.preventDefault();
-        const activeOption = filteredOptions[highlightedIndex];
+        const activeOption = activeIndex >= 0 ? filteredOptions[activeIndex] : undefined;
         if (activeOption) {
           selectOption(activeOption);
         }
@@ -254,7 +330,7 @@ export function Combobox({
       }
       case "Escape": {
         event.preventDefault();
-        setOpen(false);
+        handleOpenChange(false);
         break;
       }
       default:
@@ -263,13 +339,16 @@ export function Combobox({
   };
 
   return (
-    <PopoverPrimitive.Root open={open} onOpenChange={setOpen}>
+    <PopoverPrimitive.Root open={open} onOpenChange={handleOpenChange}>
       <PopoverPrimitive.Trigger asChild>
         <button
           id={id}
           type="button"
           role="combobox"
           aria-expanded={open}
+          aria-haspopup="listbox"
+          aria-controls={open ? listboxId : undefined}
+          aria-activedescendant={activeDescendantId}
           aria-label={ariaLabel}
           aria-invalid={invalid || undefined}
           disabled={disabled}
@@ -305,6 +384,10 @@ export function Combobox({
           onOpenAutoFocus={(event) => {
             event.preventDefault();
             searchInputRef.current?.focus();
+            const initialOption = activeIndex >= 0 ? filteredOptions[activeIndex] : undefined;
+            if (initialOption) {
+              optionRefs.current.get(initialOption.value)?.scrollIntoView?.({ block: "nearest" });
+            }
           }}
           className={cn(
             "z-50 w-[var(--radix-popover-trigger-width)] min-w-[240px] rounded-md border border-hairline-strong bg-elevated text-ink shadow-popover focus:outline-none",
@@ -316,11 +399,13 @@ export function Combobox({
             <input
               ref={searchInputRef}
               type="text"
+              role="combobox"
+              aria-expanded={open}
+              aria-autocomplete="list"
+              aria-controls={listboxId}
+              aria-activedescendant={activeDescendantId}
               value={query}
-              onChange={(event) => {
-                setQuery(event.target.value);
-                setHighlightedIndex(0);
-              }}
+              onChange={(event) => updateQuery(event.target.value)}
               onKeyDown={handleSearchKeyDown}
               placeholder={searchPlaceholder}
               aria-label={searchPlaceholder}
@@ -331,8 +416,7 @@ export function Combobox({
                 type="button"
                 aria-label="Clear filter"
                 onClick={() => {
-                  setQuery("");
-                  setHighlightedIndex(0);
+                  updateQuery("");
                   searchInputRef.current?.focus();
                 }}
                 className="inline-flex h-4 w-4 shrink-0 items-center justify-center rounded-xs text-ink-muted hover:text-ink"
@@ -342,21 +426,33 @@ export function Combobox({
             )}
           </div>
 
-          <div role="listbox" className="max-h-60 overflow-y-auto p-1">
+          <div id={listboxId} role="listbox" className="max-h-60 overflow-y-auto p-1">
             {filteredOptions.length === 0 ? (
               <div className="px-2.5 py-4 text-center text-xs text-ink-muted">{emptyMessage}</div>
             ) : (
               filteredOptions.map((option, index) => {
                 const isSelected = option.value === value;
-                const isHighlighted = index === highlightedIndex;
+                const isHighlighted = index === activeIndex;
                 return (
                   <button
                     key={option.value}
+                    ref={(node) => {
+                      if (node) {
+                        optionRefs.current.set(option.value, node);
+                      } else {
+                        optionRefs.current.delete(option.value);
+                      }
+                    }}
+                    id={getOptionId(index)}
                     type="button"
                     role="option"
                     aria-selected={isSelected}
                     disabled={option.disabled}
-                    onMouseEnter={() => setHighlightedIndex(index)}
+                    onMouseEnter={() => {
+                      if (!option.disabled) {
+                        setHighlightedIndex(index);
+                      }
+                    }}
                     onClick={() => selectOption(option)}
                     className={cn(
                       "flex w-full items-center justify-between gap-2 rounded-xs px-2 py-1.5 text-left text-xs transition-colors duration-75 cursor-pointer",

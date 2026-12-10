@@ -146,6 +146,94 @@ describe("UI primitives and uiStore", () => {
     expect(onValueChange).toHaveBeenCalledWith("USD");
   });
 
+  it("supports keyboard navigation skipping disabled items, scrollIntoView, ARIA wiring, and fresh options stability", async () => {
+    const user = userEvent.setup();
+    const onValueChange = vi.fn();
+    const scrollIntoViewMock = vi.fn();
+    const originalScrollIntoView = HTMLElement.prototype.scrollIntoView;
+    HTMLElement.prototype.scrollIntoView = scrollIntoViewMock;
+
+    try {
+      const makeOptions = () => [
+        { value: "IDR", badge: "IDR", label: "Indonesian Rupiah" },
+        { value: "XXX", badge: "XXX", label: "Disabled Currency", disabled: true },
+        { value: "USD", badge: "USD", label: "US Dollar" },
+        { value: "EUR", badge: "EUR", label: "Euro" },
+        { value: "ZZZ", badge: "ZZZ", label: "Disabled Tail", disabled: true },
+      ];
+
+      const { rerender } = render(
+        <Combobox
+          ariaLabel="Currency picker"
+          value="IDR"
+          onValueChange={onValueChange}
+          options={makeOptions()}
+        />,
+      );
+
+      const trigger = screen.getByRole("combobox", { name: "Currency picker" });
+      await user.click(trigger);
+
+      const listbox = screen.getByRole("listbox");
+      const searchInput = screen.getByRole("combobox", { name: "Filter by code or name..." });
+      expect(trigger).toHaveAttribute("aria-controls", listbox.id);
+      expect(searchInput).toHaveAttribute("aria-controls", listbox.id);
+
+      const idrOption = screen.getByRole("option", { name: /Indonesian Rupiah/ });
+      expect(searchInput).toHaveAttribute("aria-activedescendant", idrOption.id);
+
+      // ArrowDown skips disabled "XXX" and highlights "USD" while scrolling it into view
+      await user.keyboard("{ArrowDown}");
+      const usdOption = screen.getByRole("option", { name: /US Dollar/ });
+      expect(searchInput).toHaveAttribute("aria-activedescendant", usdOption.id);
+      expect(scrollIntoViewMock).toHaveBeenCalledWith({ block: "nearest" });
+
+      // Passing a fresh options array reference must NOT reset highlightedIndex back to IDR
+      rerender(
+        <Combobox
+          ariaLabel="Currency picker"
+          value="IDR"
+          onValueChange={onValueChange}
+          options={makeOptions()}
+        />,
+      );
+      expect(searchInput).toHaveAttribute("aria-activedescendant", usdOption.id);
+
+      // End skips trailing disabled "ZZZ" and lands on "EUR"
+      await user.keyboard("{End}");
+      const eurOption = screen.getByRole("option", { name: /Euro/ });
+      expect(searchInput).toHaveAttribute("aria-activedescendant", eurOption.id);
+
+      // Home jumps back to "IDR"
+      await user.keyboard("{Home}");
+      expect(searchInput).toHaveAttribute("aria-activedescendant", idrOption.id);
+
+      // ArrowUp wraps around skipping trailing disabled "ZZZ" onto "EUR"
+      await user.keyboard("{ArrowUp}");
+      expect(searchInput).toHaveAttribute("aria-activedescendant", eurOption.id);
+
+      // Typing filters to matching options and highlights the first non-disabled match
+      await user.type(searchInput, "disabled");
+      expect(searchInput).not.toHaveAttribute("aria-activedescendant");
+
+      await user.clear(searchInput);
+      await user.type(searchInput, "dollar");
+      const filteredUsd = screen.getByRole("option", { name: /US Dollar/ });
+      expect(searchInput).toHaveAttribute("aria-activedescendant", filteredUsd.id);
+
+      // Enter selects the highlighted option and closes + clears query
+      await user.keyboard("{Enter}");
+      expect(onValueChange).toHaveBeenCalledWith("USD");
+      expect(screen.queryByRole("listbox")).not.toBeInTheDocument();
+
+      // Reopening starts with an empty filter query
+      await user.click(trigger);
+      expect(screen.getByRole("option", { name: /Indonesian Rupiah/ })).toBeInTheDocument();
+    } finally {
+      HTMLElement.prototype.scrollIntoView = originalScrollIntoView;
+    }
+  });
+
   it("renders Dialog and Tooltip with shortcut pills", () => {
     render(
       <TooltipProvider>
