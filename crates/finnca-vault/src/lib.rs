@@ -4,6 +4,7 @@ pub mod crypto;
 pub mod db;
 pub mod manager;
 pub mod registry;
+pub mod repositories;
 pub mod session;
 pub mod settings;
 

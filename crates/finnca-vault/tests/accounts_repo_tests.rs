@@ -1,0 +1,710 @@
+use finnca_core::{AccountType, FinncaError, JournalStatus, ReconcileState, StarterTemplate};
+use finnca_vault::crypto::KdfParams;
+use finnca_vault::repositories::accounts::{
+    AccountDetail, AccountFilter, AccountListItem, AccountPostingSummary, CreateAccountInput,
+    CurrencyBalance, UpdateAccountInput, archive_account, create_account, get_account_detail,
+    list_accounts, update_account,
+};
+use finnca_vault::repositories::{
+    CurrencyMeta, convert_minor_using_latest_fx, ensure_opening_balances_account,
+    ensure_trading_fx_account, lookup_currency, verify_entry_balanced_in_db,
+};
+use finnca_vault::{AccountingPolicy, CreateVaultInput, VaultManager};
+use rusqlite::{Connection, TransactionBehavior, params};
+use tempfile::tempdir;
+use uuid::Uuid;
+
+fn assert_specta_type<T: specta::Type>() {}
+
+fn setup_empty_vault(
+    dir: &std::path::Path,
+    base_currency: &str,
+) -> Result<VaultManager, Box<dyn std::error::Error>> {
+    let mut manager =
+        VaultManager::with_kdf_params(dir.to_path_buf(), KdfParams::fast_for_tests())?;
+    manager.create_vault(CreateVaultInput {
+        name: "Ledger Test Vault".to_string(),
+        password: "strong-test-password".to_string(),
+        confirm_password: "strong-test-password".to_string(),
+        base_currency: base_currency.to_string(),
+        template: StarterTemplate::EmptyLedger,
+        custom_dir: None,
+    })?;
+    Ok(manager)
+}
+
+fn account_input(path: &str, currency_code: Option<&str>, description: &str) -> CreateAccountInput {
+    CreateAccountInput {
+        path: path.to_string(),
+        currency_code: currency_code.map(str::to_string),
+        description: description.to_string(),
+        opening_balance_expression: None,
+        opening_balance_date: None,
+        opening_balance_currency: None,
+    }
+}
+
+fn opening_input(
+    path: &str,
+    currency_code: Option<&str>,
+    description: &str,
+    expr: &str,
+    date: &str,
+    ob_currency: Option<&str>,
+) -> CreateAccountInput {
+    CreateAccountInput {
+        path: path.to_string(),
+        currency_code: currency_code.map(str::to_string),
+        description: description.to_string(),
+        opening_balance_expression: Some(expr.to_string()),
+        opening_balance_date: Some(date.to_string()),
+        opening_balance_currency: ob_currency.map(str::to_string),
+    }
+}
+
+fn insert_posted_entry(
+    conn: &Connection,
+    date: &str,
+    description: &str,
+    postings: &[(&str, &str, i64, &str, &str)],
+) -> Result<String, Box<dyn std::error::Error>> {
+    let entry_id = Uuid::now_v7().to_string();
+    conn.execute(
+        "INSERT INTO journal_entries (id, entry_date, description, payee, status, entry_mode, reference_no, created_at, updated_at)
+         VALUES (?1, ?2, ?3, '', 'Posted', 'Quick', '', '2026-01-20T00:00:00Z', '2026-01-20T00:00:00Z')",
+        params![entry_id, date, description],
+    )?;
+    for (idx, (account_id, currency, amount_minor, memo, reconcile)) in postings.iter().enumerate()
+    {
+        let order = i64::try_from(idx)?;
+        conn.execute(
+            "INSERT INTO postings (id, entry_id, account_id, currency_code, amount_minor, memo, reconcile_state, sort_order)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)",
+            params![
+                Uuid::now_v7().to_string(),
+                entry_id,
+                account_id,
+                currency,
+                amount_minor,
+                memo,
+                reconcile,
+                order,
+            ],
+        )?;
+    }
+    Ok(entry_id)
+}
+
+#[test]
+fn create_account_enforces_currency_semantics() -> Result<(), Box<dyn std::error::Error>> {
+    assert_specta_type::<CurrencyMeta>();
+    assert_specta_type::<CurrencyBalance>();
+    assert_specta_type::<AccountListItem>();
+    assert_specta_type::<AccountFilter>();
+    assert_specta_type::<CreateAccountInput>();
+    assert_specta_type::<UpdateAccountInput>();
+    assert_specta_type::<AccountPostingSummary>();
+    assert_specta_type::<AccountDetail>();
+
+    let dir = tempdir()?;
+    let mut manager = setup_empty_vault(dir.path(), "USD")?;
+    let conn = manager.active_connection_mut()?.conn_mut();
+
+    assert!(matches!(
+        create_account(conn, account_input("Assets:Cash", None, "Cash")),
+        Err(FinncaError::CurrencyMismatch { .. })
+    ));
+    assert!(matches!(
+        create_account(conn, account_input("Liabilities:Card", Some("   "), "Card")),
+        Err(FinncaError::CurrencyMismatch { .. })
+    ));
+    assert!(matches!(
+        create_account(conn, account_input("Assets:Crypto", Some("ZZZ"), "Bad ccy")),
+        Err(FinncaError::CurrencyNotFound { .. })
+    ));
+    assert!(matches!(
+        create_account(
+            conn,
+            account_input("Trading:FX:USD", Some("USD"), "Should fail")
+        ),
+        Err(FinncaError::InvalidAccountPath { .. })
+    ));
+
+    let income = create_account(conn, account_input("Income:Salary", None, "Salary"))?;
+    assert_eq!(income.account_type, AccountType::Income);
+    assert_eq!(income.currency_code, None);
+    assert_eq!(income.balances, []);
+
+    let expense = create_account(conn, account_input("Expenses:Food", None, "Food"))?;
+    assert_eq!(expense.account_type, AccountType::Expense);
+    assert_eq!(expense.currency_code, None);
+
+    let pinned_expense = create_account(
+        conn,
+        account_input("Expenses:Software", Some("usd"), "Subscriptions"),
+    )?;
+    assert_eq!(pinned_expense.currency_code.as_deref(), Some("USD"));
+    assert_eq!(
+        pinned_expense.balances,
+        vec![CurrencyBalance {
+            currency_code: "USD".to_string(),
+            symbol: "$".to_string(),
+            exponent: 2,
+            amount_minor: 0,
+            base_equivalent_minor: Some(0),
+        }]
+    );
+
+    let equity = create_account(conn, account_input("Equity:Retained", None, "Retained"))?;
+    assert_eq!(equity.account_type, AccountType::Equity);
+
+    let bca = create_account(
+        conn,
+        account_input("Assets:Bank:bca", Some("idr"), "Bank Central Asia"),
+    )?;
+    assert_eq!(bca.path, "Assets:Bank:bca");
+    assert_eq!(bca.currency_code.as_deref(), Some("IDR"));
+    assert_eq!(
+        bca.balances,
+        vec![CurrencyBalance {
+            currency_code: "IDR".to_string(),
+            symbol: "Rp".to_string(),
+            exponent: 0,
+            amount_minor: 0,
+            base_equivalent_minor: None,
+        }]
+    );
+
+    assert!(matches!(
+        create_account(
+            conn,
+            account_input("Assets:Bank:BCA", Some("IDR"), "Duplicate")
+        ),
+        Err(FinncaError::DuplicateAccountPath { .. })
+    ));
+    Ok(())
+}
+
+#[test]
+fn create_account_with_opening_balance_auto_provisions_equity_contra()
+-> Result<(), Box<dyn std::error::Error>> {
+    let dir = tempdir()?;
+    let mut manager = setup_empty_vault(dir.path(), "USD")?;
+
+    let wise = create_account(
+        manager.active_connection_mut()?.conn_mut(),
+        opening_input(
+            "Assets:Bank:Wise",
+            Some("USD"),
+            "Wise USD",
+            "250.00 + 250.00",
+            "2026-01-15",
+            None,
+        ),
+    )?;
+    assert_eq!(wise.posting_count, 1);
+    assert_eq!(wise.last_activity_date.as_deref(), Some("2026-01-15"));
+    assert_eq!(wise.balances[0].amount_minor, 50_000);
+    assert_eq!(wise.balances[0].base_equivalent_minor, Some(50_000));
+
+    let card = create_account(
+        manager.active_connection_mut()?.conn_mut(),
+        opening_input(
+            "Liabilities:Card",
+            Some("USD"),
+            "Credit card",
+            "200.00",
+            "2026-01-16",
+            None,
+        ),
+    )?;
+    assert_eq!(card.balances[0].amount_minor, -20_000);
+
+    {
+        let conn = manager.active_connection()?.conn();
+        let accounts = list_accounts(conn, &AccountFilter::default())?;
+        assert_eq!(accounts.len(), 3);
+        let eq = accounts
+            .iter()
+            .find(|acc| acc.path == "Equity:Opening-Balances")
+            .ok_or("missing auto-provisioned Equity:Opening-Balances")?;
+        assert!(!eq.is_system);
+        assert_eq!(eq.account_type, AccountType::Equity);
+        assert_eq!(eq.currency_code, None);
+        assert_eq!(eq.posting_count, 2);
+        assert_eq!(eq.last_activity_date.as_deref(), Some("2026-01-16"));
+        assert_eq!(eq.balances[0].amount_minor, -30_000);
+
+        let entry_id: String = conn.query_row(
+            "SELECT entry_id FROM postings WHERE account_id = ?1 LIMIT 1",
+            params![wise.id],
+            |row| row.get(0),
+        )?;
+        verify_entry_balanced_in_db(conn, &entry_id)?;
+    }
+
+    let zero_ob = create_account(
+        manager.active_connection_mut()?.conn_mut(),
+        opening_input(
+            "Assets:PettyCash",
+            Some("USD"),
+            "Zero OB",
+            "100 - 100",
+            "2026-01-20",
+            None,
+        ),
+    )?;
+    assert_eq!(zero_ob.posting_count, 0);
+    assert_eq!(zero_ob.balances[0].amount_minor, 0);
+
+    let mut strict = manager.get_settings()?;
+    strict.accounting_policy = AccountingPolicy::StrictAudit;
+    strict.lock_before_date = Some("2026-02-01".to_string());
+    manager.update_settings(strict)?;
+
+    let conn = manager.active_connection_mut()?.conn_mut();
+    assert!(matches!(
+        create_account(
+            conn,
+            opening_input(
+                "Assets:Backdated",
+                Some("USD"),
+                "Locked",
+                "100.00",
+                "2026-01-15",
+                None
+            )
+        ),
+        Err(FinncaError::LockedPeriod { .. })
+    ));
+    let accounts_after = list_accounts(conn, &AccountFilter::default())?;
+    assert!(
+        !accounts_after
+            .iter()
+            .any(|acc| acc.path == "Assets:Backdated")
+    );
+    Ok(())
+}
+
+#[test]
+fn create_account_opening_balance_guards_and_multi_currency()
+-> Result<(), Box<dyn std::error::Error>> {
+    let dir = tempdir()?;
+    let mut manager = setup_empty_vault(dir.path(), "USD")?;
+    let conn = manager.active_connection_mut()?.conn_mut();
+
+    assert!(matches!(
+        create_account(
+            conn,
+            opening_input(
+                "Equity:Opening-Balances",
+                None,
+                "Self OB",
+                "100.00",
+                "2026-02-10",
+                None
+            )
+        ),
+        Err(FinncaError::InvalidAccountPath { .. })
+    ));
+    assert!(matches!(
+        create_account(
+            conn,
+            opening_input(
+                "Assets:EuroChecking",
+                Some("EUR"),
+                "Mismatch",
+                "100.00",
+                "2026-02-10",
+                Some("USD")
+            )
+        ),
+        Err(FinncaError::CurrencyMismatch { .. })
+    ));
+
+    let accounts_after = list_accounts(conn, &AccountFilter::default())?;
+    assert!(
+        !accounts_after
+            .iter()
+            .any(|acc| acc.path == "Assets:EuroChecking")
+    );
+
+    let multi_ccy_equity = create_account(
+        conn,
+        opening_input(
+            "Equity:OwnerCapital",
+            None,
+            "Owner capital",
+            "250.00",
+            "2026-02-10",
+            Some("EUR"),
+        ),
+    )?;
+    assert_eq!(multi_ccy_equity.balances[0].currency_code, "EUR");
+    assert_eq!(multi_ccy_equity.balances[0].amount_minor, -25_000);
+    Ok(())
+}
+
+fn insert_draft_entry(
+    conn: &Connection,
+    debit_acct: &str,
+    credit_acct: &str,
+) -> Result<(), Box<dyn std::error::Error>> {
+    let draft_id = Uuid::now_v7().to_string();
+    conn.execute(
+        "INSERT INTO journal_entries (id, entry_date, description, payee, status, entry_mode, reference_no, created_at, updated_at)
+         VALUES (?1, '2026-02-05', 'Draft hosting', 'AWS', 'Draft', 'Quick', '', '2026-02-05T00:00:00Z', '2026-02-05T00:00:00Z')",
+        params![draft_id],
+    )?;
+    conn.execute(
+        "INSERT INTO postings (id, entry_id, account_id, currency_code, amount_minor, memo, reconcile_state, sort_order)
+         VALUES (?1, ?2, ?3, 'USD', 5000, 'Draft debit', 'Uncleared', 0)",
+        params![Uuid::now_v7().to_string(), draft_id, debit_acct],
+    )?;
+    conn.execute(
+        "INSERT INTO postings (id, entry_id, account_id, currency_code, amount_minor, memo, reconcile_state, sort_order)
+         VALUES (?1, ?2, ?3, 'USD', -5000, 'Draft credit', 'Uncleared', 1)",
+        params![Uuid::now_v7().to_string(), draft_id, credit_acct],
+    )?;
+    Ok(())
+}
+
+fn make_filter(
+    account_type: Option<AccountType>,
+    search: Option<&str>,
+    include_archived: bool,
+    include_system: bool,
+) -> AccountFilter {
+    AccountFilter {
+        account_type,
+        search: search.map(str::to_string),
+        include_archived,
+        include_system,
+    }
+}
+
+#[test]
+fn list_accounts_filters_archived_system_type_and_flat_path_search()
+-> Result<(), Box<dyn std::error::Error>> {
+    let dir = tempdir()?;
+    let mut manager = setup_empty_vault(dir.path(), "USD")?;
+    let conn = manager.active_connection_mut()?.conn_mut();
+
+    let cash = create_account(
+        conn,
+        opening_input(
+            "Assets:Cash",
+            Some("USD"),
+            "Wallet",
+            "100.00",
+            "2026-01-10",
+            None,
+        ),
+    )?;
+    let _archived_cash = archive_account(conn, &cash.id, true)?;
+    let bca = create_account(
+        conn,
+        opening_input(
+            "Assets:Bank:BCA",
+            Some("IDR"),
+            "Rupiah checking",
+            "1585000",
+            "2026-01-12",
+            None,
+        ),
+    )?;
+    let mufg = create_account(
+        conn,
+        opening_input(
+            "Assets:Bank:MUFG",
+            Some("JPY"),
+            "Tokyo savings",
+            "1000",
+            "2026-01-12",
+            None,
+        ),
+    )?;
+    let cloud = create_account(
+        conn,
+        account_input("Expenses:Cloud", None, "AWS and server hosting"),
+    )?;
+
+    let trading_usd_id = {
+        let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
+        assert!(matches!(
+            ensure_trading_fx_account(&tx, "ZZZ"),
+            Err(FinncaError::CurrencyNotFound { .. })
+        ));
+        let id_first = ensure_trading_fx_account(&tx, "usd")?;
+        assert_eq!(id_first, ensure_trading_fx_account(&tx, "USD")?);
+        assert_ne!(ensure_opening_balances_account(&tx)?, "");
+        tx.commit()?;
+        id_first
+    };
+
+    conn.execute(
+        "INSERT INTO fx_rates (id, from_currency, to_currency, rate_decimal, rate_type, observed_at, source)
+         VALUES (?1, 'USD', 'IDR', '15850', 'Spot', '2026-02-01', 'manual')",
+        params![Uuid::now_v7().to_string()],
+    )?;
+    insert_draft_entry(conn, &cloud.id, &cash.id)?;
+
+    let default_list = list_accounts(conn, &AccountFilter::default())?;
+    assert!(default_list.iter().all(|a| !a.is_archived && !a.is_system));
+    assert!(
+        !default_list
+            .iter()
+            .any(|a| a.id == cash.id || a.id == trading_usd_id)
+    );
+
+    let bca_item = default_list
+        .iter()
+        .find(|a| a.id == bca.id)
+        .ok_or("BCA missing")?;
+    assert_eq!(bca_item.balances[0].amount_minor, 1_585_000);
+    assert_eq!(bca_item.balances[0].base_equivalent_minor, Some(10_000));
+    let mufg_item = default_list
+        .iter()
+        .find(|a| a.id == mufg.id)
+        .ok_or("MUFG missing")?;
+    assert_eq!(mufg_item.balances[0].base_equivalent_minor, None);
+    let cloud_item = default_list
+        .iter()
+        .find(|a| a.id == cloud.id)
+        .ok_or("Cloud missing")?;
+    assert_eq!(cloud_item.balances, []);
+    assert_eq!(cloud_item.posting_count, 0);
+
+    let with_archived = list_accounts(conn, &make_filter(None, None, true, false))?;
+    assert!(with_archived.iter().any(|a| a.id == cash.id));
+    let with_system = list_accounts(conn, &make_filter(None, None, false, true))?;
+    assert!(with_system.iter().any(|a| a.id == trading_usd_id));
+    let assets_only = list_accounts(
+        conn,
+        &make_filter(Some(AccountType::Asset), None, false, false),
+    )?;
+    assert_eq!(assets_only.len(), 2);
+
+    let by_path = list_accounts(conn, &make_filter(None, Some("bca"), false, false))?;
+    assert_eq!(by_path.len(), 1);
+    assert_eq!(by_path[0].id, bca.id);
+    let by_desc = list_accounts(conn, &make_filter(None, Some("HOSTING"), false, false))?;
+    assert_eq!(by_desc.len(), 1);
+    assert_eq!(by_desc[0].id, cloud.id);
+    Ok(())
+}
+
+fn update_input(id: &str, path: &str, description: &str) -> UpdateAccountInput {
+    UpdateAccountInput {
+        id: id.to_string(),
+        path: path.to_string(),
+        description: description.to_string(),
+    }
+}
+
+#[test]
+fn update_and_archive_account_guards_system_and_root_type() -> Result<(), Box<dyn std::error::Error>>
+{
+    let dir = tempdir()?;
+    let mut manager = setup_empty_vault(dir.path(), "USD")?;
+    let conn = manager.active_connection_mut()?.conn_mut();
+
+    let checking = create_account(
+        conn,
+        opening_input(
+            "Assets:Bank:bca",
+            Some("USD"),
+            "Old desc",
+            "300.00",
+            "2026-01-05",
+            None,
+        ),
+    )?;
+    let _savings = create_account(
+        conn,
+        account_input("Assets:Savings", Some("USD"), "Savings"),
+    )?;
+
+    let case_renamed = update_account(
+        conn,
+        update_input(&checking.id, "Assets:Bank:BCA", "Updated BCA checking"),
+    )?;
+    assert_eq!(case_renamed.path, "Assets:Bank:BCA");
+    assert_eq!(case_renamed.description, "Updated BCA checking");
+
+    assert!(matches!(
+        update_account(
+            conn,
+            update_input(&checking.id, "Expenses:Bank:BCA", "Invalid root")
+        ),
+        Err(FinncaError::InvalidAccountPath { .. })
+    ));
+    assert!(matches!(
+        update_account(
+            conn,
+            update_input(&checking.id, "Assets:savings", "Collision")
+        ),
+        Err(FinncaError::DuplicateAccountPath { .. })
+    ));
+    assert!(matches!(
+        update_account(
+            conn,
+            update_input("non-existent-id", "Assets:Missing", "None")
+        ),
+        Err(FinncaError::AccountNotFound { .. })
+    ));
+
+    let (trading_id, eq_id) = {
+        let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
+        let trading = ensure_trading_fx_account(&tx, "USD")?;
+        let equity = ensure_opening_balances_account(&tx)?;
+        tx.commit()?;
+        (trading, equity)
+    };
+    assert!(matches!(
+        update_account(conn, update_input(&trading_id, "Trading:FX:USD2", "Nope")),
+        Err(FinncaError::InvalidAccountPath { .. })
+    ));
+    assert!(matches!(
+        archive_account(conn, &trading_id, true),
+        Err(FinncaError::InvalidAccountPath { .. })
+    ));
+
+    assert!(archive_account(conn, &checking.id, true)?.is_archived);
+    assert!(!archive_account(conn, &checking.id, false)?.is_archived);
+
+    let e1 = insert_posted_entry(
+        conn,
+        "2026-01-10",
+        "Deposit 1",
+        &[
+            (&checking.id, "USD", 5_000, "Deposit 1", "Cleared"),
+            (&eq_id, "USD", -5_000, "Deposit 1", "Uncleared"),
+        ],
+    )?;
+    verify_entry_balanced_in_db(conn, &e1)?;
+    let e2 = insert_posted_entry(
+        conn,
+        "2026-01-20",
+        "Fee 2",
+        &[
+            (&checking.id, "USD", -2_500, "Fee 2", "Cleared"),
+            (&eq_id, "USD", 2_500, "Fee 2", "Uncleared"),
+        ],
+    )?;
+    verify_entry_balanced_in_db(conn, &e2)?;
+
+    let detail = get_account_detail(conn, &checking.id, 2)?;
+    assert_eq!(detail.account.id, checking.id);
+    assert_eq!(detail.account.posting_count, 3);
+    assert_eq!(detail.account.balances[0].amount_minor, 32_500);
+    assert_eq!(detail.recent_postings.len(), 2);
+    assert_eq!(detail.recent_postings[0].entry_date, "2026-01-20");
+    assert_eq!(detail.recent_postings[0].status, JournalStatus::Posted);
+    assert_eq!(
+        detail.recent_postings[0].reconcile_state,
+        ReconcileState::Cleared
+    );
+    assert_eq!(detail.recent_postings[0].amount_minor, -2_500);
+    assert_eq!(detail.recent_postings[1].entry_date, "2026-01-10");
+    assert!(matches!(
+        get_account_detail(conn, "does-not-exist", 50),
+        Err(FinncaError::AccountNotFound { .. })
+    ));
+    Ok(())
+}
+
+#[test]
+fn verify_entry_balanced_and_fx_conversion_edge_cases() -> Result<(), Box<dyn std::error::Error>> {
+    let dir = tempdir()?;
+    let mut manager = setup_empty_vault(dir.path(), "USD")?;
+    let conn = manager.active_connection_mut()?.conn_mut();
+
+    let usd_acct = create_account(conn, account_input("Assets:USD", Some("USD"), "USD"))?;
+    let idr_acct = create_account(conn, account_input("Assets:IDR", Some("IDR"), "IDR"))?;
+    let (fx_usd, fx_idr) = {
+        let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
+        let u = ensure_trading_fx_account(&tx, "USD")?;
+        let i = ensure_trading_fx_account(&tx, "IDR")?;
+        tx.commit()?;
+        (u, i)
+    };
+
+    let selinger_id = insert_posted_entry(
+        conn,
+        "2026-02-01",
+        "FX wire",
+        &[
+            (&usd_acct.id, "USD", -10_000, "Wire out", "Uncleared"),
+            (&fx_usd, "USD", 10_000, "FX clear", "Uncleared"),
+            (&fx_idr, "IDR", -1_585_000, "FX clear", "Uncleared"),
+            (&idr_acct.id, "IDR", 1_585_000, "Wire in", "Uncleared"),
+        ],
+    )?;
+    verify_entry_balanced_in_db(conn, &selinger_id)?;
+
+    let bad_entry_id = Uuid::now_v7().to_string();
+    conn.execute(
+        "INSERT INTO journal_entries (id, entry_date, description, payee, status, entry_mode, reference_no, created_at, updated_at)
+         VALUES (?1, '2026-02-01', 'Broken', '', 'Draft', 'Split', '', '2026-02-01T00:00:00Z', '2026-02-01T00:00:00Z')",
+        params![bad_entry_id],
+    )?;
+    conn.execute(
+        "INSERT INTO postings (id, entry_id, account_id, currency_code, amount_minor, memo, reconcile_state, sort_order)
+         VALUES (?1, ?2, ?3, 'USD', 1000, '', 'Uncleared', 0)",
+        params![Uuid::now_v7().to_string(), bad_entry_id, usd_acct.id],
+    )?;
+    assert!(matches!(
+        verify_entry_balanced_in_db(conn, &bad_entry_id),
+        Err(FinncaError::InvalidAmount { .. })
+    ));
+
+    conn.execute(
+        "INSERT INTO postings (id, entry_id, account_id, currency_code, amount_minor, memo, reconcile_state, sort_order)
+         VALUES (?1, ?2, ?3, 'USD', -900, '', 'Uncleared', 1)",
+        params![Uuid::now_v7().to_string(), bad_entry_id, fx_usd],
+    )?;
+    assert_eq!(
+        verify_entry_balanced_in_db(conn, &bad_entry_id),
+        Err(FinncaError::UnbalancedJournal {
+            currency: "USD".to_string(),
+            delta_minor: 100,
+        })
+    );
+
+    conn.execute(
+        "INSERT INTO fx_rates (id, from_currency, to_currency, rate_decimal, rate_type, observed_at, source)
+         VALUES (?1, 'EUR', 'USD', '1.05', 'Spot', '2026-01-01', 'manual')",
+        params!["0001"],
+    )?;
+    conn.execute(
+        "INSERT INTO fx_rates (id, from_currency, to_currency, rate_decimal, rate_type, observed_at, source)
+         VALUES (?1, 'EUR', 'USD', '1.085', 'Spot', '2026-02-01', 'manual')",
+        params!["0002"],
+    )?;
+    conn.execute(
+        "INSERT INTO fx_rates (id, from_currency, to_currency, rate_decimal, rate_type, observed_at, source)
+         VALUES (?1, 'USD', 'IDR', '15850', 'Spot', '2026-02-01', 'manual')",
+        params!["0003"],
+    )?;
+
+    assert_eq!(
+        convert_minor_using_latest_fx(conn, 10_000, "EUR", 2, "USD", 2)?,
+        Some(10_850)
+    );
+    assert_eq!(
+        convert_minor_using_latest_fx(conn, 1, "USD", 2, "IDR", 0)?,
+        Some(159)
+    );
+    assert_eq!(
+        convert_minor_using_latest_fx(conn, -1, "USD", 2, "IDR", 0)?,
+        Some(-159)
+    );
+    assert_eq!(
+        convert_minor_using_latest_fx(conn, 42_000, "USD", 2, "USD", 2)?,
+        Some(42_000)
+    );
+    assert_eq!(lookup_currency(conn, "usd")?.exponent, 2);
+
+    Ok(())
+}
