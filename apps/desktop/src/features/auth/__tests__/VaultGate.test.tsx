@@ -1,5 +1,5 @@
 import { QueryClientProvider } from "@tanstack/react-query";
-import { render, screen, waitFor } from "@testing-library/react";
+import { act, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { App } from "@/App";
@@ -9,6 +9,7 @@ import {
   type CurrencyDef,
   commands,
   events,
+  type VaultLocked,
   type VaultSessionInfo,
   type VaultSettings_Serialize,
   type VaultSummary_Serialize,
@@ -479,5 +480,106 @@ describe("VaultGate, Auth Flows, VaultManagerModal & Settings", () => {
         "New-Strong-Pass!2026",
       );
     });
+  });
+
+  it("unlock_vault_restores_focus_after_failed_button_click_submit", async () => {
+    const user = userEvent.setup();
+    vi.spyOn(commands, "listVaults").mockResolvedValue({ status: "ok", data: [ACTIVE_VAULT] });
+
+    let resolveUnlock:
+      | ((value: { status: "error"; error: { code: "InvalidPassphrase" } }) => void)
+      | undefined;
+    vi.spyOn(commands, "unlockVault").mockImplementation(
+      () =>
+        new Promise((resolve) => {
+          resolveUnlock = resolve;
+        }),
+    );
+
+    render(<App />);
+
+    const passwordInput = await screen.findByLabelText(/Master Password/i);
+    await user.type(passwordInput, "wrong-by-click");
+    await user.click(screen.getByRole("button", { name: "Unlock Vault" }));
+
+    await waitFor(() => {
+      expect(resolveUnlock).toBeDefined();
+      expect(passwordInput).toBeDisabled();
+    });
+
+    await act(async () => {
+      resolveUnlock?.({ status: "error", error: { code: "InvalidPassphrase" } });
+    });
+
+    expect(screen.getByRole("alert")).toHaveTextContent(/Invalid master passphrase/i);
+    await waitFor(() => {
+      expect(passwordInput).toBeEnabled();
+      expect(passwordInput).toHaveFocus();
+    });
+  });
+
+  it("create_new_vault_from_unlocked_stays_on_register_despite_late_vault_locked_event", async () => {
+    const user = userEvent.setup();
+    let vaultLockedCallback: ((event: { payload: VaultLocked }) => void) | undefined;
+
+    vi.spyOn(events.vaultLocked, "listen").mockImplementation(async (cb) => {
+      vaultLockedCallback = cb as (event: { payload: VaultLocked }) => void;
+      return () => {};
+    });
+    vi.spyOn(events.sessionTimeoutWarning, "listen").mockResolvedValue(() => {});
+    vi.spyOn(events.ledgerMutated, "listen").mockResolvedValue(() => {});
+
+    vi.spyOn(commands, "listVaults").mockResolvedValue({ status: "ok", data: [ACTIVE_VAULT] });
+    vi.spyOn(commands, "listCurrencies").mockResolvedValue({
+      status: "ok",
+      data: TEST_CURRENCIES,
+    });
+    vi.spyOn(commands, "unlockVault").mockResolvedValue({
+      status: "ok",
+      data: {
+        vaultId: ACTIVE_VAULT.id,
+        vaultName: ACTIVE_VAULT.name,
+        filePath: ACTIVE_VAULT.filePath,
+        baseCurrency: "USD",
+        timeoutSeconds: 900,
+        accountCount: 6,
+      },
+    });
+    vi.spyOn(commands, "getSettings").mockResolvedValue({
+      status: "ok",
+      data: makeSettings(),
+    });
+    const lockSpy = vi.spyOn(commands, "lockVault").mockResolvedValue({
+      status: "ok",
+      data: null,
+    });
+
+    render(<App />);
+
+    await user.type(await screen.findByLabelText(/Master Password/i), "valid-master-passphrase");
+    await user.click(screen.getByRole("button", { name: "Unlock Vault" }));
+
+    await waitFor(() => {
+      expect(screen.getByText("AES-256 UNLOCKED")).toBeInTheDocument();
+      expect(vaultLockedCallback).toBeDefined();
+    });
+
+    await user.click(screen.getByRole("button", { name: "Manage vaults" }));
+    await user.click(screen.getByRole("button", { name: "Create New Vault" }));
+
+    await waitFor(() => {
+      expect(lockSpy).toHaveBeenCalledTimes(1);
+      expect(screen.getByRole("heading", { name: "Create Encrypted Vault" })).toBeInTheDocument();
+    });
+    expect(useSessionStore.getState().status).toBe("register");
+
+    act(() => {
+      vaultLockedCallback?.({ payload: { reason: "Manual" } });
+      useSessionStore.getState().clearSensitiveState("Manual");
+    });
+
+    expect(useSessionStore.getState().status).toBe("register");
+    expect(useSessionStore.getState().session).toBeNull();
+    expect(screen.getByRole("heading", { name: "Create Encrypted Vault" })).toBeInTheDocument();
   });
 });

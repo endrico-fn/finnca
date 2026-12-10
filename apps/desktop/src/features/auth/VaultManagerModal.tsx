@@ -179,16 +179,17 @@ export function VaultManagerModal({ initialView = "list", onCloseReset }: VaultM
   };
 
   const handleCreateNewVault = async () => {
+    handleOpenChange(false);
     if (status === "unlocked") {
+      queryClient.clear();
       try {
         await commands.lockVault();
       } catch {
         // Fail closed locally even if IPC lock fails.
       }
-      queryClient.clear();
+      useSessionStore.getState().clearSensitiveState("Manual");
     }
-    setBootState(vaults, { status: "register" });
-    handleOpenChange(false);
+    setBootState(useSessionStore.getState().vaults, { status: "register" });
   };
 
   const startDeleteVault = (vault: VaultSummary_Serialize) => {

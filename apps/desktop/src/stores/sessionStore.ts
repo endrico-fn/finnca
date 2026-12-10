@@ -78,10 +78,10 @@ export const useSessionStore = create<SessionState>((set) => ({
   setWarningSeconds: (seconds) => set({ warningSeconds: seconds }),
 
   clearSensitiveState: (reason) =>
-    set({
+    set((state) => ({
       session: null,
       warningSeconds: null,
-      status: "locked",
-      lockReason: reason ?? null,
-    }),
+      status: state.status === "register" ? "register" : "locked",
+      lockReason: state.status === "register" ? state.lockReason : (reason ?? null),
+    })),
 }));

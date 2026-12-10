@@ -38,6 +38,7 @@ export function UnlockVault({ className }: UnlockVaultProps) {
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [isUnlocking, setIsUnlocking] = useState(false);
   const [shaking, setShaking] = useState(false);
+  const [shakeCount, setShakeCount] = useState(0);
   const passwordInputRef = useRef<HTMLInputElement>(null);
 
   const targetVaultId = activeVault?.id;
@@ -46,10 +47,23 @@ export function UnlockVault({ className }: UnlockVaultProps) {
   useEffect(() => {
     setPassword("");
     setErrorMessage(null);
+    setShakeCount(0);
     if (targetVaultId && targetFileExists) {
       passwordInputRef.current?.focus();
     }
   }, [targetVaultId, targetFileExists]);
+
+  useEffect(() => {
+    if (
+      !isUnlocking &&
+      errorMessage !== null &&
+      shakeCount > 0 &&
+      targetVaultId &&
+      targetFileExists
+    ) {
+      passwordInputRef.current?.focus();
+    }
+  }, [isUnlocking, errorMessage, shakeCount, targetVaultId, targetFileExists]);
 
   const handleSubmit = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
@@ -60,7 +74,7 @@ export function UnlockVault({ className }: UnlockVaultProps) {
     if (password.length === 0) {
       setErrorMessage("Enter your master passphrase.");
       setShaking(true);
-      passwordInputRef.current?.focus();
+      setShakeCount((prev) => prev + 1);
       return;
     }
 
@@ -72,7 +86,7 @@ export function UnlockVault({ className }: UnlockVaultProps) {
         if (result.error.code === "InvalidPassphrase") {
           setErrorMessage("Invalid master passphrase. Please check your entry and try again.");
           setShaking(true);
-          passwordInputRef.current?.focus();
+          setShakeCount((prev) => prev + 1);
         } else {
           setErrorMessage(formatFinncaError(result.error));
         }
