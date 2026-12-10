@@ -1,5 +1,5 @@
 import { useQuery } from "@tanstack/react-query";
-import { Archive, ArchiveRestore, ArrowUpRight, Lock, Save } from "lucide-react";
+import { Archive, ArchiveRestore, ArrowUpRight, Lock, Save, Scale } from "lucide-react";
 import { type FormEvent, useEffect, useMemo, useRef, useState } from "react";
 import {
   AccountPathDisplay,
@@ -26,6 +26,7 @@ import { useSessionStore } from "@/stores/sessionStore";
 import { useUiStore } from "@/stores/uiStore";
 import { formatBaseEquivalent, getAccountTypeMeta, validateAccountPathInput } from "./accountMeta";
 import { ACCOUNTS_QUERY_KEY, accountDetailQueryKey } from "./queryKeys";
+import { ReconcileStatementModal } from "./ReconcileStatementModal";
 
 export interface AccountInspectorDrawerProps {
   accountId: string | null;
@@ -167,6 +168,13 @@ export function AccountInspectorDrawer({
   const [editError, setEditError] = useState<string | null>(null);
   const [isSaving, setIsSaving] = useState(false);
   const [isArchiving, setIsArchiving] = useState(false);
+  const [reconcileOpen, setReconcileOpen] = useState(false);
+
+  useEffect(() => {
+    if (!accountId) {
+      setReconcileOpen(false);
+    }
+  }, [accountId]);
 
   const lastSyncedRef = useRef<{ id: string; path: string; description: string } | null>(null);
   const hasLocalDraftRef = useRef(false);
@@ -216,6 +224,12 @@ export function AccountInspectorDrawer({
   }, [syncedAccountId, syncedAccountPath, syncedAccountDescription]);
 
   const typeMeta = account ? getAccountTypeMeta(account.accountType) : null;
+  const canReconcile = Boolean(
+    account &&
+      !account.isSystem &&
+      account.currencyCode &&
+      (account.accountType === "Asset" || account.accountType === "Liability"),
+  );
   const isDirty = useMemo(() => {
     if (!account) {
       return false;
@@ -369,15 +383,28 @@ export function AccountInspectorDrawer({
                 )}
               </div>
 
-              <Button
-                type="button"
-                variant="secondary"
-                size="xs"
-                rightIcon={<ArrowUpRight className="h-3 w-3 text-accent" />}
-                onClick={() => openLedgerForAccount(account.path)}
-              >
-                View in Ledger
-              </Button>
+              <div className="flex flex-wrap items-center gap-1.5">
+                {canReconcile && (
+                  <Button
+                    type="button"
+                    variant="secondary"
+                    size="xs"
+                    leftIcon={<Scale className="h-3 w-3 text-accent" />}
+                    onClick={() => setReconcileOpen(true)}
+                  >
+                    Reconcile Statement
+                  </Button>
+                )}
+                <Button
+                  type="button"
+                  variant="secondary"
+                  size="xs"
+                  rightIcon={<ArrowUpRight className="h-3 w-3 text-accent" />}
+                  onClick={() => openLedgerForAccount(account.path)}
+                >
+                  View in Ledger
+                </Button>
+              </div>
             </div>
           </section>
 
@@ -554,6 +581,11 @@ export function AccountInspectorDrawer({
           </section>
         </div>
       )}
+      <ReconcileStatementModal
+        open={reconcileOpen}
+        onOpenChange={setReconcileOpen}
+        accountId={account?.id ?? null}
+      />
     </InspectorDrawer>
   );
 }

@@ -65,7 +65,7 @@ export interface QuickInputBarProps {
   onSwitchToSplit: () => void;
 }
 
-const KIND_ACCOUNT_TYPES: Record<
+export const QUICK_ENTRY_KIND_ACCOUNT_TYPES: Record<
   QuickEntryKind,
   { from: readonly AccountType[]; to: readonly AccountType[] }
 > = {
@@ -225,7 +225,7 @@ export function QuickInputBar({
     setKind(nextKind);
     setFormError(null);
 
-    const allowed = KIND_ACCOUNT_TYPES[nextKind];
+    const allowed = QUICK_ENTRY_KIND_ACCOUNT_TYPES[nextKind];
     if (fromAccount && !allowed.from.includes(fromAccount.accountType)) {
       setFromAccountId("");
       setCurrencyOverride(null);
@@ -359,7 +359,7 @@ export function QuickInputBar({
     }
   };
 
-  const kindTypes = KIND_ACCOUNT_TYPES[kind];
+  const kindTypes = QUICK_ENTRY_KIND_ACCOUNT_TYPES[kind];
 
   return (
     <Panel className="overflow-hidden">

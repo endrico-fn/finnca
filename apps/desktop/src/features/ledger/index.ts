@@ -30,6 +30,7 @@ export {
   formatMinorBigIntDecimal,
   formatMinorBigIntMoney,
   parsePositiveDecimalToMinorBigInt,
+  parseSignedDecimalToMinorBigInt,
   type SplitCurrencyDelta,
   type SplitCurrencyDeltasResult,
   type SplitDeltaLineInput,

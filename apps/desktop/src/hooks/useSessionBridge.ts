@@ -92,6 +92,21 @@ export function useSessionBridge(): void {
           () => disposed,
           unlisteners,
         ),
+        safeListen(
+          events.scheduledDueNotice.listen,
+          (payload) => {
+            if (payload.count > 0 && useSessionStore.getState().status === "unlocked") {
+              useUiStore.getState().pushToast({
+                id: "scheduled-due-notice",
+                tone: "warning",
+                title: `${payload.count} scheduled transaction(s) due`,
+                description: "Open Planning to post or skip due recurring entries.",
+              });
+            }
+          },
+          () => disposed,
+          unlisteners,
+        ),
       ]);
     };
 

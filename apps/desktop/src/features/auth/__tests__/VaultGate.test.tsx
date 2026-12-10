@@ -324,6 +324,7 @@ describe("VaultGate, Auth Flows, VaultManagerModal & Settings", () => {
     });
 
     await user.click(screen.getByRole("radio", { name: /Strict Audit/i }));
+    await user.click(screen.getByRole("tab", { name: /Security & Vault/i }));
     await user.click(screen.getByRole("combobox", { name: "Session Timeout" }));
     await user.click(screen.getByRole("option", { name: "5 minutes" }));
 
@@ -464,6 +465,7 @@ describe("VaultGate, Auth Flows, VaultManagerModal & Settings", () => {
       expect(screen.getByRole("heading", { name: "Settings" })).toBeInTheDocument();
     });
 
+    await user.click(screen.getByRole("tab", { name: /Security & Vault/i }));
     await user.click(screen.getByRole("button", { name: "Run Integrity Audit" }));
     await waitFor(() => {
       expect(auditSpy).toHaveBeenCalledTimes(1);

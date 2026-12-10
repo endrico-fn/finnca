@@ -1,5 +1,5 @@
-import { useQuery } from "@tanstack/react-query";
-import { ArrowUpRight, FolderTree, Plus } from "lucide-react";
+import { useMutation, useQuery } from "@tanstack/react-query";
+import { ArrowUpRight, CalendarClock, FolderTree, Play, Plus } from "lucide-react";
 import { useMemo, useState } from "react";
 import {
   AccountPathDisplay,
@@ -14,8 +14,15 @@ import {
   TabsList,
   TabsTrigger,
 } from "@/components/ui";
+import { ACCOUNTS_QUERY_KEY } from "@/features/accounts/queryKeys";
 import { MissingFxBanner } from "@/features/currencies";
-import { commands, type TimeRange } from "@/lib/bindings";
+import { LEDGER_QUERY_KEY } from "@/features/ledger/queryKeys";
+import {
+  formatScheduledDisplayAmount,
+  PLANNING_QUERY_KEY,
+  scheduledQueryKey,
+} from "@/features/planning";
+import { type CurrencyDef, commands, type TimeRange } from "@/lib/bindings";
 import {
   buildChartTooltipStyle,
   escapeChartHtml,
@@ -25,8 +32,10 @@ import {
   withAlpha,
 } from "@/lib/chartTheme";
 import { cn } from "@/lib/cn";
+import { currenciesCatalogQueryKey, fetchCurrenciesFromIpc } from "@/lib/currencies";
 import { formatPercentageValue, getDeltaBadgeTone } from "@/lib/dates";
 import { formatFinncaError, formatMinorMoney } from "@/lib/format";
+import { queryClient } from "@/lib/queryClient";
 import { useSessionStore } from "@/stores/sessionStore";
 import { useUiStore } from "@/stores/uiStore";
 import {
@@ -54,9 +63,11 @@ export function OverviewPage() {
   const requestQuickEntry = useUiStore((state) => state.requestQuickEntry);
   const openLedgerForAccount = useUiStore((state) => state.openLedgerForAccount);
   const setActiveRoute = useUiStore((state) => state.setActiveRoute);
+  const pushToast = useUiStore((state) => state.pushToast);
 
   const vaultId = session?.vaultId;
   const [range, setRange] = useState<TimeRange>("SixMonths");
+  const [pendingPostScheduledId, setPendingPostScheduledId] = useState<string | null>(null);
 
   const metricsQuery = useQuery({
     queryKey: overviewMetricsQueryKey(vaultId, null),
@@ -90,6 +101,78 @@ export function OverviewPage() {
       return result.data;
     },
   });
+
+  const scheduledQuery = useQuery({
+    queryKey: scheduledQueryKey(vaultId, null),
+    queryFn: async () => {
+      const result = await commands.listScheduled(null);
+      if (result.status === "error") {
+        throw new Error(formatFinncaError(result.error));
+      }
+      return result.data;
+    },
+  });
+
+  const currenciesQuery = useQuery({
+    queryKey: currenciesCatalogQueryKey(vaultId),
+    queryFn: fetchCurrenciesFromIpc,
+  });
+
+  const postScheduledMutation = useMutation({
+    mutationFn: async (scheduledId: string) => {
+      const result = await commands.postScheduledNow(scheduledId, null);
+      if (result.status === "error") {
+        throw new Error(formatFinncaError(result.error));
+      }
+      return result.data;
+    },
+    onMutate: (scheduledId) => setPendingPostScheduledId(scheduledId),
+    onSettled: () => setPendingPostScheduledId(null),
+    onSuccess: async (entry) => {
+      await Promise.all([
+        queryClient.invalidateQueries({ queryKey: PLANNING_QUERY_KEY }),
+        queryClient.invalidateQueries({ queryKey: ["reports"] }),
+        queryClient.invalidateQueries({ queryKey: LEDGER_QUERY_KEY }),
+        queryClient.invalidateQueries({ queryKey: ACCOUNTS_QUERY_KEY }),
+      ]);
+      pushToast({
+        tone: "positive",
+        title: "Scheduled entry posted",
+        description: entry.description || entry.payee || entry.entryDate,
+      });
+    },
+    onError: (error) => {
+      pushToast({
+        tone: "negative",
+        title: "Failed to post scheduled entry",
+        description: error instanceof Error ? error.message : "Post failed.",
+      });
+    },
+  });
+
+  const currencyByCode = useMemo(() => {
+    const map = new Map<string, CurrencyDef>();
+    for (const currency of currenciesQuery.data ?? []) {
+      map.set(currency.code, currency);
+    }
+    return map;
+  }, [currenciesQuery.data]);
+
+  const upcomingScheduled = useMemo(() => {
+    const active = (scheduledQuery.data ?? []).filter((item) => item.isActive);
+    return active
+      .slice()
+      .sort((a, b) => a.daysUntilDue - b.daysUntilDue || a.nextDueDate.localeCompare(b.nextDueDate))
+      .slice(0, 5);
+  }, [scheduledQuery.data]);
+
+  const dueCount = useMemo(
+    () =>
+      (scheduledQuery.data ?? []).filter(
+        (item) => item.isActive && (item.isOverdue || item.isDueToday),
+      ).length,
+    [scheduledQuery.data],
+  );
 
   const metrics = metricsQuery.data;
   const netWorthSeries = netWorthQuery.data;
@@ -728,6 +811,109 @@ export function OverviewPage() {
           </PanelBody>
         </Panel>
       </div>
+
+      {/* Due Scheduled Entries */}
+      <Panel>
+        <PanelHeader
+          title={
+            <span className="inline-flex items-center gap-2">
+              <CalendarClock aria-hidden="true" className="h-4 w-4 text-accent" />
+              <span>Due Scheduled Entries</span>
+              {dueCount > 0 && (
+                <Badge tone="warning" mono size="xs">
+                  {dueCount} due
+                </Badge>
+              )}
+            </span>
+          }
+          description="Overdue and upcoming recurring journal templates ready for 1-click posting"
+          actions={
+            <Button
+              type="button"
+              variant="ghost"
+              size="xs"
+              rightIcon={<ArrowUpRight className="h-3 w-3" />}
+              onClick={() => setActiveRoute("planning")}
+            >
+              Planning
+            </Button>
+          }
+        />
+        <PanelBody compact>
+          {scheduledQuery.isError ? (
+            <div className="flex items-center justify-between gap-3 rounded-sm border border-negative-border bg-negative-subtle px-3 py-2 text-xs text-negative">
+              <span>
+                {scheduledQuery.error instanceof Error
+                  ? scheduledQuery.error.message
+                  : "Failed to load scheduled entries."}
+              </span>
+              <Button size="xs" variant="secondary" onClick={() => void scheduledQuery.refetch()}>
+                Retry
+              </Button>
+            </div>
+          ) : upcomingScheduled.length > 0 ? (
+            <div className="divide-y divide-hairline">
+              {upcomingScheduled.map((item) => {
+                const dueTone = item.isOverdue ? "negative" : item.isDueToday ? "warning" : "info";
+                const dueLabel = item.isOverdue
+                  ? `Overdue ${Math.abs(item.daysUntilDue)}d`
+                  : item.isDueToday
+                    ? "Due Today"
+                    : `In ${item.daysUntilDue}d`;
+
+                return (
+                  <div
+                    key={item.id}
+                    className="flex flex-wrap items-center justify-between gap-3 px-2 py-2 first:pt-1 last:pb-1"
+                  >
+                    <div className="min-w-0 flex-1">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <span className="text-xs font-medium text-ink">{item.title}</span>
+                        <Badge tone={dueTone} mono size="xs">
+                          {dueLabel}
+                        </Badge>
+                        <span className="font-mono text-[11px] text-ink-muted tabular-nums">
+                          {item.nextDueDate}
+                        </span>
+                      </div>
+                      <div className="mt-0.5 flex flex-wrap items-center gap-1.5 text-[11px] text-ink-muted">
+                        <AccountPathDisplay path={item.fromAccountPath} compact />
+                        <span>→</span>
+                        <AccountPathDisplay path={item.toAccountPath} compact />
+                      </div>
+                    </div>
+
+                    <div className="flex shrink-0 items-center gap-2.5">
+                      <span className="font-mono text-xs font-medium text-ink tabular-nums">
+                        {formatScheduledDisplayAmount(
+                          item,
+                          currencyByCode,
+                          baseCurrency,
+                          privacyMode,
+                        )}
+                      </span>
+                      <Button
+                        type="button"
+                        variant={item.isOverdue || item.isDueToday ? "primary" : "secondary"}
+                        size="xs"
+                        leftIcon={<Play className="h-3 w-3" />}
+                        loading={pendingPostScheduledId === item.id}
+                        onClick={() => postScheduledMutation.mutate(item.id)}
+                      >
+                        Post Now
+                      </Button>
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          ) : (
+            <div className="py-5 text-center text-xs text-ink-muted">
+              No active scheduled entries due or upcoming.
+            </div>
+          )}
+        </PanelBody>
+      </Panel>
     </div>
   );
 }

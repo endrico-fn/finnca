@@ -186,6 +186,17 @@ describe("OverviewPage Executive Financial Cockpit", () => {
       status: "ok",
       data: SAMPLE_CASHFLOW,
     });
+    vi.spyOn(commands, "listScheduled").mockResolvedValue({
+      status: "ok",
+      data: [],
+    });
+    vi.spyOn(commands, "listCurrencies").mockResolvedValue({
+      status: "ok",
+      data: [
+        { code: "USD", name: "US Dollar", symbol: "$", exponent: 2, isCustom: false },
+        { code: "EUR", name: "Euro", symbol: "€", exponent: 2, isCustom: false },
+      ],
+    });
   });
 
   afterEach(() => {
@@ -407,5 +418,81 @@ describe("OverviewPage Executive Financial Cockpit", () => {
       expect(tooltipHtml).toContain("••••••");
       expect(tooltipHtml).not.toContain("$");
     }
+  });
+
+  it("renders_due_scheduled_entries_widget_posts_entry_and_respects_privacy_mode", async () => {
+    const user = userEvent.setup();
+    vi.spyOn(commands, "listScheduled").mockResolvedValue({
+      status: "ok",
+      data: [
+        {
+          id: "sched-1",
+          title: "Office Lease",
+          frequency: "Monthly",
+          nextDueDate: "2026-03-31",
+          isOverdue: false,
+          isDueToday: true,
+          daysUntilDue: 0,
+          template: {
+            kind: "Expense",
+            description: "Monthly studio rent",
+            payee: "Studio Landlord",
+            fromAccountId: "acc-checking",
+            toAccountId: "acc-rent",
+            amountExpression: "890.00",
+            currencyCode: "USD",
+            tags: ["rent"],
+          },
+          fromAccountPath: "Assets:Bank:Mercury",
+          toAccountPath: "Expenses:Office:Rent",
+          autoPost: true,
+          isActive: true,
+        },
+      ],
+    });
+    const postSpy = vi.spyOn(commands, "postScheduledNow").mockResolvedValue({
+      status: "ok",
+      data: {
+        id: "je-1",
+        entryDate: "2026-03-31",
+        description: "Monthly studio rent",
+        payee: "Studio Landlord",
+        status: "Posted",
+        entryMode: "Quick",
+        referenceNo: "",
+        reversalOfId: null,
+        reversedById: null,
+        createdAt: "2026-03-31T00:00:00Z",
+        updatedAt: "2026-03-31T00:00:00Z",
+        tags: [],
+        postings: [],
+      },
+    });
+
+    renderOverviewPage();
+
+    expect(await screen.findByText("Office Lease")).toBeInTheDocument();
+    expect(screen.getByText("Due Today")).toBeInTheDocument();
+    expect(screen.getByText("$890.00")).toBeInTheDocument();
+
+    act(() => {
+      useUiStore.getState().setPrivacyMode(true);
+    });
+    await waitFor(() => {
+      expect(screen.queryByText("$890.00")).not.toBeInTheDocument();
+    });
+
+    act(() => {
+      useUiStore.getState().setPrivacyMode(false);
+    });
+    await screen.findByText("$890.00");
+
+    await user.click(screen.getByRole("button", { name: /Post Now/i }));
+    await waitFor(() => {
+      expect(postSpy).toHaveBeenCalledWith("sched-1", null);
+    });
+
+    await user.click(screen.getByRole("button", { name: /^Planning$/i }));
+    expect(useUiStore.getState().activeRoute).toBe("planning");
   });
 });
