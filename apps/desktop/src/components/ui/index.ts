@@ -1,3 +1,5 @@
+export { AccountPathDisplay, type AccountPathDisplayProps } from "./AccountPathDisplay";
+export { AccountPathPicker, type AccountPathPickerProps } from "./AccountPathPicker";
 export { Badge, type BadgeProps, type BadgeTone } from "./Badge";
 export { Button, type ButtonProps, type ButtonSize, type ButtonVariant } from "./Button";
 export {
@@ -24,6 +26,7 @@ export {
   Input,
   type InputProps,
 } from "./Input";
+export { InspectorDrawer, type InspectorDrawerProps } from "./InspectorDrawer";
 export {
   Panel,
   PanelBody,
@@ -62,6 +65,7 @@ export {
   type TabsTriggerProps,
   type TabsVariant,
 } from "./Tabs";
+export { TagInput, type TagInputProps } from "./TagInput";
 export { ToastCard, type ToastCardProps, ToastViewport, type ToastViewportProps } from "./Toast";
 export {
   Tooltip,
