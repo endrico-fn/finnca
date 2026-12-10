@@ -136,20 +136,67 @@ export function LedgerPage({
 }: LedgerPageProps) {
   const session = useSessionStore((state) => state.session);
   const pushToast = useUiStore((state) => state.pushToast);
+  const quickEntryFocusNonce = useUiStore((state) => state.quickEntryFocusNonce);
+  const pendingQuickEntryFocus = useUiStore((state) => state.pendingQuickEntryFocus);
+  const clearQuickEntryFocus = useUiStore((state) => state.clearQuickEntryFocus);
+  const ledgerAccountPrefixFilter = useUiStore((state) => state.ledgerAccountPrefixFilter);
+  const clearLedgerAccountPrefixFilter = useUiStore(
+    (state) => state.clearLedgerAccountPrefixFilter,
+  );
 
   const [composerMode, setComposerMode] = useState<"quick" | "split">("quick");
   const [hasToggledMode, setHasToggledMode] = useState(false);
   const [editingEntry, setEditingEntry] = useState<LedgerEntryDetail | null>(null);
   const [quickDraftSeed, setQuickDraftSeed] = useState<QuickDraftSeed | null>(null);
   const [splitDraftSeed, setSplitDraftSeed] = useState<SplitDraftSeed | null>(null);
-  const [filterState, setFilterState] = useState<LedgerFilterState>(DEFAULT_LEDGER_FILTER);
+  const [filterState, setFilterState] = useState<LedgerFilterState>(() => {
+    const initialPrefix = useUiStore.getState().ledgerAccountPrefixFilter;
+    return initialPrefix
+      ? { ...DEFAULT_LEDGER_FILTER, accountPathPrefix: initialPrefix }
+      : DEFAULT_LEDGER_FILTER;
+  });
   const [offset, setOffset] = useState(0);
   const [activeEntryId, setActiveEntryId] = useState<string | null>(initialEntryId);
   const [selectedEntryIds, setSelectedEntryIds] = useState<string[]>([]);
   const [isBulkMutating, setIsBulkMutating] = useState(false);
+  const [storeFocusNonce, setStoreFocusNonce] = useState(0);
 
   const draftNonceRef = useRef(0);
   const consumedInitialEntryIdRef = useRef<string | null>(null);
+  const lastQuickFocusNonceRef = useRef(quickEntryFocusNonce);
+  const editingEntryRef = useRef(editingEntry);
+  editingEntryRef.current = editingEntry;
+
+  useEffect(() => {
+    if (pendingQuickEntryFocus || quickEntryFocusNonce !== lastQuickFocusNonceRef.current) {
+      lastQuickFocusNonceRef.current = quickEntryFocusNonce;
+      if (pendingQuickEntryFocus) {
+        clearQuickEntryFocus();
+      }
+      if (!editingEntryRef.current) {
+        setHasToggledMode(true);
+        setComposerMode("quick");
+      }
+      setStoreFocusNonce((prev) => prev + 1);
+    }
+  }, [quickEntryFocusNonce, pendingQuickEntryFocus, clearQuickEntryFocus]);
+
+  useEffect(() => {
+    if (!ledgerAccountPrefixFilter) {
+      return;
+    }
+    setFilterState((prev) =>
+      prev.accountPathPrefix === ledgerAccountPrefixFilter
+        ? prev
+        : {
+            ...DEFAULT_LEDGER_FILTER,
+            accountPathPrefix: ledgerAccountPrefixFilter,
+          },
+    );
+    setOffset(0);
+    setSelectedEntryIds([]);
+    clearLedgerAccountPrefixFilter();
+  }, [ledgerAccountPrefixFilter, clearLedgerAccountPrefixFilter]);
 
   useEffect(() => {
     if (!initialEntryId) {
@@ -484,7 +531,7 @@ export function LedgerPage({
           currencyByCode={currencyByCode}
           tags={tags}
           baseCurrency={baseCurrency}
-          focusNonce={focusNonce}
+          focusNonce={focusNonce + storeFocusNonce}
           initialDraft={quickDraftSeed}
           onDraftConsumed={consumeQuickDraft}
           onSwitchToSplit={() => {

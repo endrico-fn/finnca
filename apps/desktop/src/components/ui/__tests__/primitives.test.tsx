@@ -280,8 +280,10 @@ describe("UI primitives and uiStore", () => {
     expect(useUiStore.getState().toasts).toHaveLength(0);
 
     useUiStore.getState().pushToast({ tone: "warning", title: "Timeout imminent" });
+    useUiStore.getState().openLedgerForAccount("Assets:Bank:BCA");
     useUiStore.getState().resetTransientUi();
     expect(useUiStore.getState().commandPaletteOpen).toBe(false);
+    expect(useUiStore.getState().ledgerAccountPrefixFilter).toBeNull();
     expect(useUiStore.getState().toasts).toHaveLength(0);
   });
 });

@@ -169,6 +169,11 @@ describe("AccountsPage Flat Path Directory", () => {
       privacyMode: false,
       commandPaletteOpen: false,
       vaultManagerOpen: false,
+      quickEntryFocusNonce: 0,
+      pendingQuickEntryFocus: false,
+      createAccountRequestNonce: 0,
+      pendingCreateAccount: false,
+      ledgerAccountPrefixFilter: null,
       toasts: [],
     });
 
@@ -760,5 +765,49 @@ describe("AccountsPage Flat Path Directory", () => {
 
     expect((pathInput as HTMLInputElement).value).toBe("Expenses:WrongRoot");
     expect(within(drawer).getByText('Root segment must remain "Assets".')).toBeInTheDocument();
+  });
+
+  it("opens_create_modal_on_request_and_drills_down_from_inspector_to_ledger", async () => {
+    const user = userEvent.setup();
+    vi.spyOn(commands, "listAccounts").mockResolvedValue({
+      status: "ok",
+      data: SAMPLE_ACCOUNTS,
+    });
+    vi.spyOn(commands, "getAccountDetail").mockResolvedValue({
+      status: "ok",
+      data: {
+        account: SAMPLE_ACCOUNTS[0] as AccountListItem_Serialize,
+        recentPostings: [],
+      },
+    });
+
+    // Simulate a non-zero prior nonce without an active request -> modal stays closed on mount
+    useUiStore.setState({ createAccountRequestNonce: 2 });
+    const { container } = renderAccountsPage();
+
+    await waitFor(() => {
+      expect(container.querySelector('[title="Assets:Bank:BCA"]')).toBeInTheDocument();
+    });
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+
+    // Trigger create account request while mounted -> modal opens
+    act(() => {
+      useUiStore.getState().requestCreateAccount();
+    });
+
+    const dialog = await screen.findByRole("dialog");
+    expect(within(dialog).getByRole("heading", { name: "Create Account" })).toBeInTheDocument();
+    await user.click(within(dialog).getByRole("button", { name: "Cancel" }));
+    await waitFor(() => {
+      expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+    });
+
+    // Open inspector for Assets:Bank:BCA and click "View in Ledger"
+    await user.click(container.querySelector('[title="Assets:Bank:BCA"]') as HTMLElement);
+    const drawer = await screen.findByRole("complementary");
+    await user.click(within(drawer).getByRole("button", { name: /View in Ledger/i }));
+
+    expect(useUiStore.getState().activeRoute).toBe("ledger");
+    expect(useUiStore.getState().ledgerAccountPrefixFilter).toBe("Assets:Bank:BCA");
   });
 });

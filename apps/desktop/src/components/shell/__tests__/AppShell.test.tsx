@@ -1,3 +1,4 @@
+import { QueryClientProvider } from "@tanstack/react-query";
 import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -12,6 +13,7 @@ import {
 } from "@/components/shell";
 import { useGlobalShortcuts } from "@/hooks/useGlobalShortcuts";
 import {
+  type AccountListItem_Serialize,
   commands,
   events,
   type IntegrityReport,
@@ -34,7 +36,14 @@ const UNLOCKED_SESSION = {
 
 function ShortcutHarness() {
   useGlobalShortcuts();
-  return <input aria-label="Ledger filter" placeholder="Filter entries" />;
+  return (
+    <div>
+      <input aria-label="Ledger filter" placeholder="Filter entries" />
+      <div contentEditable suppressContentEditableWarning data-testid="rich-note">
+        Note
+      </div>
+    </div>
+  );
 }
 
 describe("Utilitarian App Shell", () => {
@@ -64,6 +73,11 @@ describe("Utilitarian App Shell", () => {
       privacyMode: false,
       commandPaletteOpen: false,
       vaultManagerOpen: false,
+      quickEntryFocusNonce: 0,
+      pendingQuickEntryFocus: false,
+      createAccountRequestNonce: 0,
+      pendingCreateAccount: false,
+      ledgerAccountPrefixFilter: null,
       toasts: [],
     });
   });
@@ -460,7 +474,7 @@ describe("Utilitarian App Shell", () => {
     render(<Statusline booksBalanced={false} />);
 
     expect(screen.getByText("PRIVACY ON")).toBeInTheDocument();
-    expect(screen.getByText("BOOKS: UNBALANCED")).toBeInTheDocument();
+    expect(screen.getByText("BOOKS: DRIFT DETECTED")).toBeInTheDocument();
 
     render(
       <LockCurtain lockReason="Manual">
@@ -469,5 +483,148 @@ describe("Utilitarian App Shell", () => {
     );
     expect(screen.getByText("Locked manually")).toBeInTheDocument();
     expect(screen.getByTestId("unlock-slot")).toBeInTheDocument();
+  });
+
+  it("shortcut_n_navigates_to_ledger_and_increments_quick_entry_focus_outside_inputs", () => {
+    render(<ShortcutHarness />);
+
+    fireEvent.keyDown(window, { key: "n" });
+    expect(useUiStore.getState().activeRoute).toBe("ledger");
+    expect(useUiStore.getState().quickEntryFocusNonce).toBe(1);
+
+    fireEvent.keyDown(window, { key: "N" });
+    expect(useUiStore.getState().quickEntryFocusNonce).toBe(2);
+
+    // Modifiers do not trigger quick entry
+    fireEvent.keyDown(window, { key: "n", ctrlKey: true });
+    fireEvent.keyDown(window, { key: "n", altKey: true });
+    fireEvent.keyDown(window, { key: "n", metaKey: true });
+    expect(useUiStore.getState().quickEntryFocusNonce).toBe(2);
+
+    // Completing/cancelling a G chord with N does not trigger quick entry
+    fireEvent.keyDown(window, { key: "g" });
+    fireEvent.keyDown(window, { key: "n" });
+    expect(useUiStore.getState().quickEntryFocusNonce).toBe(2);
+
+    // Suppressed when Command Palette or Vault Manager is open
+    useUiStore.getState().setCommandPaletteOpen(true);
+    fireEvent.keyDown(window, { key: "n" });
+    expect(useUiStore.getState().quickEntryFocusNonce).toBe(2);
+    useUiStore.getState().setCommandPaletteOpen(false);
+
+    useUiStore.getState().setVaultManagerOpen(true);
+    fireEvent.keyDown(window, { key: "n" });
+    expect(useUiStore.getState().quickEntryFocusNonce).toBe(2);
+    useUiStore.getState().setVaultManagerOpen(false);
+
+    // Suppressed inside input and contenteditable targets
+    const input = screen.getByLabelText("Ledger filter");
+    input.focus();
+    fireEvent.keyDown(input, { key: "n" });
+    expect(useUiStore.getState().quickEntryFocusNonce).toBe(2);
+
+    const editable = screen.getByTestId("rich-note");
+    editable.focus();
+    fireEvent.keyDown(editable, { key: "n" });
+    expect(useUiStore.getState().quickEntryFocusNonce).toBe(2);
+
+    // Suppressed when any modal dialog is open
+    const modal = document.createElement("div");
+    modal.setAttribute("role", "dialog");
+    document.body.appendChild(modal);
+    try {
+      (document.activeElement as HTMLElement | null)?.blur?.();
+      fireEvent.keyDown(window, { key: "n" });
+      expect(useUiStore.getState().quickEntryFocusNonce).toBe(2);
+    } finally {
+      modal.remove();
+    }
+  });
+
+  it("topbar_new_entry_button_and_statusline_live_telemetry", async () => {
+    const user = userEvent.setup();
+    const liveAccounts: AccountListItem_Serialize[] = Array.from({ length: 9 }, (_, index) => ({
+      id: `acc-${index}`,
+      path: `Assets:Bank:Acct${index}`,
+      accountType: "Asset",
+      currencyCode: "IDR",
+      description: "",
+      isSystem: false,
+      isArchived: false,
+      createdAt: "2026-01-01T00:00:00Z",
+      balances: [],
+      postingCount: 0,
+      lastActivityDate: null,
+    }));
+
+    vi.spyOn(commands, "listAccounts").mockResolvedValue({
+      status: "ok",
+      data: liveAccounts,
+    });
+    const queryEntriesSpy = vi.spyOn(commands, "queryEntries").mockResolvedValue({
+      status: "ok",
+      data: {
+        items: [],
+        totalCount: 0,
+        booksBalanced: false,
+      },
+    });
+
+    render(
+      <QueryClientProvider client={queryClient}>
+        <Topbar />
+        <Statusline />
+      </QueryClientProvider>,
+    );
+
+    const newEntryButton = screen.getByRole("button", { name: "New Journal Entry" });
+    await user.click(newEntryButton);
+
+    expect(useUiStore.getState().activeRoute).toBe("ledger");
+    expect(useUiStore.getState().quickEntryFocusNonce).toBe(1);
+
+    expect(await screen.findByText("ACCOUNTS: 9")).toBeInTheDocument();
+    expect(await screen.findByText("BOOKS: DRIFT DETECTED")).toBeInTheDocument();
+
+    queryEntriesSpy.mockResolvedValue({
+      status: "ok",
+      data: {
+        items: [],
+        totalCount: 0,
+        booksBalanced: true,
+      },
+    });
+
+    await act(async () => {
+      await queryClient.invalidateQueries();
+    });
+
+    expect(await screen.findByText("BOOKS: BALANCED")).toBeInTheDocument();
+  });
+
+  it("command_palette_triggers_new_journal_entry_and_create_account", async () => {
+    const user = userEvent.setup();
+
+    useUiStore.getState().setCommandPaletteOpen(true);
+    const { rerender } = render(<CommandPalette />);
+
+    const searchInput = screen.getByRole("combobox", { name: "Command search" });
+    await user.type(searchInput, "New Journal Entry");
+    await user.keyboard("{Enter}");
+
+    expect(useUiStore.getState().activeRoute).toBe("ledger");
+    expect(useUiStore.getState().quickEntryFocusNonce).toBe(1);
+    expect(useUiStore.getState().commandPaletteOpen).toBe(false);
+
+    useUiStore.getState().setCommandPaletteOpen(true);
+    rerender(<CommandPalette />);
+
+    const nextSearchInput = screen.getByRole("combobox", { name: "Command search" });
+    await user.type(nextSearchInput, "Create Account");
+    await user.keyboard("{Enter}");
+
+    expect(useUiStore.getState().activeRoute).toBe("accounts");
+    expect(useUiStore.getState().createAccountRequestNonce).toBe(1);
+    expect(useUiStore.getState().commandPaletteOpen).toBe(false);
   });
 });

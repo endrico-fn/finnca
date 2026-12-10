@@ -16,7 +16,7 @@ import {
   useVirtualizer,
 } from "@tanstack/react-virtual";
 import { ArrowDown, ArrowUp, ArrowUpDown, FolderKanban, Search, X } from "lucide-react";
-import { useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import {
   AccountPathDisplay,
   Badge,
@@ -78,6 +78,9 @@ export function AccountsPage({ baseCurrency: propBaseCurrency, onOpenEntry }: Ac
   const sessionBaseCurrency = useSessionStore((state) => state.session?.baseCurrency ?? "");
   const baseCurrency = propBaseCurrency ?? sessionBaseCurrency;
   const privacyMode = useUiStore((state) => state.privacyMode);
+  const createAccountRequestNonce = useUiStore((state) => state.createAccountRequestNonce);
+  const pendingCreateAccount = useUiStore((state) => state.pendingCreateAccount);
+  const clearCreateAccountRequest = useUiStore((state) => state.clearCreateAccountRequest);
 
   const [typeFilter, setTypeFilter] = useState<TypeFilterValue>("ALL");
   const [searchQuery, setSearchQuery] = useState("");
@@ -88,6 +91,17 @@ export function AccountsPage({ baseCurrency: propBaseCurrency, onOpenEntry }: Ac
   const [createOpen, setCreateOpen] = useState(false);
 
   const scrollContainerRef = useRef<HTMLDivElement>(null);
+  const lastCreateNonceRef = useRef(createAccountRequestNonce);
+
+  useEffect(() => {
+    if (pendingCreateAccount || createAccountRequestNonce !== lastCreateNonceRef.current) {
+      lastCreateNonceRef.current = createAccountRequestNonce;
+      if (pendingCreateAccount) {
+        clearCreateAccountRequest();
+      }
+      setCreateOpen(true);
+    }
+  }, [createAccountRequestNonce, pendingCreateAccount, clearCreateAccountRequest]);
 
   const accountsQuery = useQuery({
     queryKey: accountListQueryKey(includeArchived, includeSystem),

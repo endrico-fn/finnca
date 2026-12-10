@@ -139,6 +139,7 @@ export function AccountInspectorDrawer({
 }: AccountInspectorDrawerProps) {
   const privacyMode = useUiStore((state) => state.privacyMode);
   const pushToast = useUiStore((state) => state.pushToast);
+  const openLedgerForAccount = useUiStore((state) => state.openLedgerForAccount);
 
   const detailQuery = useQuery({
     queryKey: accountDetailQueryKey(accountId ?? ""),
@@ -350,19 +351,31 @@ export function AccountInspectorDrawer({
         <div className="space-y-5">
           <section className="space-y-2 border-b border-hairline pb-4">
             <AccountPathDisplay path={account.path} showRootBadge />
-            <div className="flex flex-wrap items-center gap-1.5">
-              <Badge tone={account.currencyCode ? "neutral" : "accent"} mono size="xs">
-                {account.currencyCode ?? "MULTI"}
-              </Badge>
-              <Status
-                tone={account.isArchived ? "neutral" : "positive"}
-                label={account.isArchived ? "Archived" : "Active"}
-              />
-              {account.isSystem && (
-                <Badge tone="info" mono size="xs">
-                  FX SYSTEM
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex flex-wrap items-center gap-1.5">
+                <Badge tone={account.currencyCode ? "neutral" : "accent"} mono size="xs">
+                  {account.currencyCode ?? "MULTI"}
                 </Badge>
-              )}
+                <Status
+                  tone={account.isArchived ? "neutral" : "positive"}
+                  label={account.isArchived ? "Archived" : "Active"}
+                />
+                {account.isSystem && (
+                  <Badge tone="info" mono size="xs">
+                    FX SYSTEM
+                  </Badge>
+                )}
+              </div>
+
+              <Button
+                type="button"
+                variant="secondary"
+                size="xs"
+                rightIcon={<ArrowUpRight className="h-3 w-3 text-accent" />}
+                onClick={() => openLedgerForAccount(account.path)}
+              >
+                View in Ledger
+              </Button>
             </div>
           </section>
 

@@ -26,6 +26,11 @@ export interface UiState {
   privacyMode: boolean;
   commandPaletteOpen: boolean;
   vaultManagerOpen: boolean;
+  quickEntryFocusNonce: number;
+  pendingQuickEntryFocus: boolean;
+  createAccountRequestNonce: number;
+  pendingCreateAccount: boolean;
+  ledgerAccountPrefixFilter: string | null;
   toasts: ToastItem[];
   setActiveRoute: (route: AppRoute) => void;
   toggleSidebar: () => void;
@@ -33,6 +38,12 @@ export interface UiState {
   setPrivacyMode: (enabled: boolean) => void;
   setCommandPaletteOpen: (open: boolean) => void;
   setVaultManagerOpen: (open: boolean) => void;
+  requestQuickEntry: () => void;
+  clearQuickEntryFocus: () => void;
+  requestCreateAccount: () => void;
+  clearCreateAccountRequest: () => void;
+  openLedgerForAccount: (accountPath: string) => void;
+  clearLedgerAccountPrefixFilter: () => void;
   pushToast: (toast: PushToastInput) => string;
   dismissToast: (id: string) => void;
   resetTransientUi: () => void;
@@ -52,6 +63,11 @@ export const useUiStore = create<UiState>((set) => ({
   privacyMode: false,
   commandPaletteOpen: false,
   vaultManagerOpen: false,
+  quickEntryFocusNonce: 0,
+  pendingQuickEntryFocus: false,
+  createAccountRequestNonce: 0,
+  pendingCreateAccount: false,
+  ledgerAccountPrefixFilter: null,
   toasts: [],
 
   setActiveRoute: (route) => set({ activeRoute: route }),
@@ -71,6 +87,35 @@ export const useUiStore = create<UiState>((set) => ({
   setCommandPaletteOpen: (open) => set({ commandPaletteOpen: open }),
 
   setVaultManagerOpen: (open) => set({ vaultManagerOpen: open }),
+
+  requestQuickEntry: () =>
+    set((state) => ({
+      activeRoute: "ledger",
+      quickEntryFocusNonce: state.quickEntryFocusNonce + 1,
+      pendingQuickEntryFocus: true,
+      commandPaletteOpen: false,
+    })),
+
+  clearQuickEntryFocus: () => set({ pendingQuickEntryFocus: false }),
+
+  requestCreateAccount: () =>
+    set((state) => ({
+      activeRoute: "accounts",
+      createAccountRequestNonce: state.createAccountRequestNonce + 1,
+      pendingCreateAccount: true,
+      commandPaletteOpen: false,
+    })),
+
+  clearCreateAccountRequest: () => set({ pendingCreateAccount: false }),
+
+  openLedgerForAccount: (accountPath) =>
+    set({
+      activeRoute: "ledger",
+      ledgerAccountPrefixFilter: accountPath,
+      commandPaletteOpen: false,
+    }),
+
+  clearLedgerAccountPrefixFilter: () => set({ ledgerAccountPrefixFilter: null }),
 
   pushToast: (toast) => {
     const id = toast.id ?? nextToastId();
@@ -97,6 +142,9 @@ export const useUiStore = create<UiState>((set) => ({
     set({
       commandPaletteOpen: false,
       vaultManagerOpen: false,
+      pendingQuickEntryFocus: false,
+      pendingCreateAccount: false,
+      ledgerAccountPrefixFilter: null,
       toasts: [],
     }),
 }));

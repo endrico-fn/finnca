@@ -304,6 +304,11 @@ describe("LedgerPage Virtualized Workbench", () => {
       privacyMode: false,
       commandPaletteOpen: false,
       vaultManagerOpen: false,
+      quickEntryFocusNonce: 0,
+      pendingQuickEntryFocus: false,
+      createAccountRequestNonce: 0,
+      pendingCreateAccount: false,
+      ledgerAccountPrefixFilter: null,
       toasts: [],
     });
 
@@ -1077,5 +1082,85 @@ describe("LedgerPage Virtualized Workbench", () => {
       expect(screen.getByRole("heading", { name: "Ledger" })).toBeInTheDocument();
     });
     expect(getEntrySpy).not.toHaveBeenCalled();
+  });
+
+  it("consumes_account_prefix_filter_and_quick_entry_focus_from_split_mode", async () => {
+    const user = userEvent.setup();
+    const querySpy = vi.spyOn(commands, "queryEntries").mockResolvedValue({
+      status: "ok",
+      data: {
+        items: [FX_ENTRY_ROW],
+        totalCount: 1,
+        booksBalanced: true,
+      },
+    });
+
+    useUiStore.setState({ ledgerAccountPrefixFilter: "Assets:Bank:BCA" });
+
+    const { unmount } = renderLedgerPage();
+
+    await waitFor(() => {
+      expect(querySpy).toHaveBeenCalledWith(
+        expect.objectContaining({
+          accountPathPrefix: "Assets:Bank:BCA",
+        }),
+      );
+    });
+
+    const prefixInput = screen.getByLabelText("Account path prefix") as HTMLInputElement;
+    expect(prefixInput.value).toBe("Assets:Bank:BCA");
+    expect(useUiStore.getState().ledgerAccountPrefixFilter).toBeNull();
+
+    // Switch to Split Create mode, then trigger requestQuickEntry() -> switches back to Quick mode and focuses Payee
+    await user.keyboard("{Shift>}J{/Shift}");
+    expect(await screen.findByText("Split Journal Composer")).toBeInTheDocument();
+
+    act(() => {
+      useUiStore.getState().requestQuickEntry();
+    });
+
+    await waitFor(() => {
+      expect(screen.getByText("QUICK ENTRY")).toBeInTheDocument();
+    });
+    await waitFor(() => {
+      expect(screen.getByLabelText(/^Payee/i)).toHaveFocus();
+    });
+
+    // Full WorkspaceRouter navigation check: Create Account from non-accounts route opens modal once, not on repeat visits
+    unmount();
+    act(() => {
+      useUiStore.getState().setActiveRoute("overview");
+    });
+
+    render(
+      <QueryClientProvider client={queryClient}>
+        <WorkspaceRouter />
+      </QueryClientProvider>,
+    );
+
+    act(() => {
+      useUiStore.getState().requestCreateAccount();
+    });
+
+    const createDialog = await screen.findByRole("dialog");
+    expect(
+      within(createDialog).getByRole("heading", { name: "Create Account" }),
+    ).toBeInTheDocument();
+    await user.click(within(createDialog).getByRole("button", { name: "Cancel" }));
+    await waitFor(() => {
+      expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+    });
+
+    // Navigating away and back normally does not re-open Create Account modal
+    act(() => {
+      useUiStore.getState().setActiveRoute("overview");
+    });
+    act(() => {
+      useUiStore.getState().setActiveRoute("accounts");
+    });
+    await waitFor(() => {
+      expect(screen.getByRole("heading", { name: "Accounts" })).toBeInTheDocument();
+    });
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
   });
 });

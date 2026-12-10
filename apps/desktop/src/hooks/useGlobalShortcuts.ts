@@ -31,12 +31,14 @@ function isEditableElement(target: EventTarget | null): boolean {
   if (tagName === "INPUT" || tagName === "TEXTAREA" || tagName === "SELECT") {
     return true;
   }
-  return Boolean(target.closest('[contenteditable="true"], [role="textbox"]'));
+  return Boolean(
+    target.closest('[contenteditable]:not([contenteditable="false"]), [role="textbox"]'),
+  );
 }
 
 /**
  * Registers workspace-wide keyboard shortcuts (`Ctrl/Cmd+K`, `Ctrl/Cmd+L`,
- * `Ctrl/Cmd+Shift+P`, `Ctrl/Cmd+B`, and `G` navigation chords) while unlocked.
+ * `Ctrl/Cmd+Shift+P`, `Ctrl/Cmd+B`, `N` quick entry, and `G` navigation chords) while unlocked.
  */
 export function useGlobalShortcuts(options?: UseGlobalShortcutsOptions): void {
   const status = useSessionStore((state) => state.status);
@@ -107,9 +109,9 @@ export function useGlobalShortcuts(options?: UseGlobalShortcutsOptions): void {
       if (
         hasPrimaryMod ||
         event.altKey ||
-        event.shiftKey ||
         uiState.commandPaletteOpen ||
         uiState.vaultManagerOpen ||
+        document.querySelector('[role="dialog"]') !== null ||
         isEditableElement(event.target) ||
         isEditableElement(document.activeElement)
       ) {
@@ -124,6 +126,16 @@ export function useGlobalShortcuts(options?: UseGlobalShortcutsOptions): void {
           event.preventDefault();
           useUiStore.getState().setActiveRoute(targetRoute);
         }
+        return;
+      }
+
+      if (key === "n") {
+        event.preventDefault();
+        useUiStore.getState().requestQuickEntry();
+        return;
+      }
+
+      if (event.shiftKey) {
         return;
       }
 

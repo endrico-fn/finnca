@@ -21,7 +21,7 @@ export interface AppShellProps {
  * Primary utilitarian application workbench shell. Enforces strict security
  * isolation by unmounting all workspace children immediately whenever `status !== "unlocked"`.
  */
-export function AppShell({ children, lockedContent, booksBalanced = true, onLock }: AppShellProps) {
+export function AppShell({ children, lockedContent, booksBalanced, onLock }: AppShellProps) {
   const status = useSessionStore((state) => state.status);
   const lockReason = useSessionStore((state) => state.lockReason);
 

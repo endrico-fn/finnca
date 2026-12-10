@@ -2,9 +2,11 @@ import {
   Database,
   Eye,
   EyeOff,
+  FolderPlus,
   Lock,
   type LucideIcon,
   PanelLeft,
+  Plus,
   Search,
   ShieldCheck,
 } from "lucide-react";
@@ -93,11 +95,14 @@ export function CommandPalette({ onLock }: CommandPaletteProps) {
   const togglePrivacyMode = useUiStore((state) => state.togglePrivacyMode);
   const toggleSidebar = useUiStore((state) => state.toggleSidebar);
   const setVaultManagerOpen = useUiStore((state) => state.setVaultManagerOpen);
+  const requestQuickEntry = useUiStore((state) => state.requestQuickEntry);
+  const requestCreateAccount = useUiStore((state) => state.requestCreateAccount);
 
   const [query, setQuery] = useState("");
   const [highlightedId, setHighlightedId] = useState<string | null>(null);
   const inputRef = useRef<HTMLInputElement>(null);
   const optionRefs = useRef<Map<string, HTMLButtonElement>>(new Map());
+  const skipCloseFocusRestoreRef = useRef(false);
   const listboxId = useId();
 
   useEffect(() => {
@@ -124,6 +129,27 @@ export function CommandPalette({ onLock }: CommandPaletteProps) {
     }));
 
     const actionItems: PaletteCommandItem[] = [
+      {
+        id: "action:new-journal-entry",
+        group: "Actions",
+        label: "New Journal Entry",
+        keywords: "new journal entry quick capture expense income transfer",
+        shortcut: ["N"],
+        icon: Plus,
+        execute: () => {
+          requestQuickEntry();
+        },
+      },
+      {
+        id: "action:create-account",
+        group: "Actions",
+        label: "Create Account",
+        keywords: "new create add account chart",
+        icon: FolderPlus,
+        execute: () => {
+          requestCreateAccount();
+        },
+      },
       {
         id: "action:lock",
         group: "Actions",
@@ -181,7 +207,16 @@ export function CommandPalette({ onLock }: CommandPaletteProps) {
     ];
 
     return [...navItems, ...actionItems];
-  }, [onLock, privacyMode, setActiveRoute, setVaultManagerOpen, togglePrivacyMode, toggleSidebar]);
+  }, [
+    onLock,
+    privacyMode,
+    requestCreateAccount,
+    requestQuickEntry,
+    setActiveRoute,
+    setVaultManagerOpen,
+    togglePrivacyMode,
+    toggleSidebar,
+  ]);
 
   const filteredItems = useMemo(() => {
     const normalized = query.trim().toLowerCase();
@@ -225,6 +260,7 @@ export function CommandPalette({ onLock }: CommandPaletteProps) {
 
   const handleSelectItem = useCallback(
     (item: PaletteCommandItem) => {
+      skipCloseFocusRestoreRef.current = true;
       setCommandPaletteOpen(false);
       void item.execute();
     },
@@ -289,7 +325,17 @@ export function CommandPalette({ onLock }: CommandPaletteProps) {
 
   return (
     <Dialog open={open} onOpenChange={setCommandPaletteOpen}>
-      <DialogContent size="md" showCloseButton={false} className="overflow-hidden p-0">
+      <DialogContent
+        size="md"
+        showCloseButton={false}
+        onCloseAutoFocus={(event) => {
+          if (skipCloseFocusRestoreRef.current) {
+            skipCloseFocusRestoreRef.current = false;
+            event.preventDefault();
+          }
+        }}
+        className="overflow-hidden p-0"
+      >
         <DialogTitle className="sr-only">Command Palette</DialogTitle>
         <DialogDescription className="sr-only">
           Search workbench routes and vault security commands.

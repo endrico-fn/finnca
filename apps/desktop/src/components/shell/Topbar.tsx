@@ -23,6 +23,7 @@ export function Topbar({ onLock, className }: TopbarProps) {
   const togglePrivacyMode = useUiStore((state) => state.togglePrivacyMode);
   const setCommandPaletteOpen = useUiStore((state) => state.setCommandPaletteOpen);
   const setVaultManagerOpen = useUiStore((state) => state.setVaultManagerOpen);
+  const requestQuickEntry = useUiStore((state) => state.requestQuickEntry);
 
   const handleLock = () => {
     if (onLock) {
@@ -80,6 +81,25 @@ export function Topbar({ onLock, className }: TopbarProps) {
         </button>
 
         <div data-tauri-drag-region className="flex items-center justify-end gap-1">
+          {status === "unlocked" && (
+            <Tooltip>
+              <TooltipTrigger asChild>
+                <button
+                  type="button"
+                  aria-label="New Journal Entry"
+                  onClick={requestQuickEntry}
+                  className="mr-0.5 inline-flex h-6 items-center gap-1.5 rounded-sm border border-accent-border bg-accent-subtle px-2 text-[11px] font-medium text-accent transition-colors duration-100 hover:bg-accent/20 cursor-pointer"
+                >
+                  <span>+ New</span>
+                  <kbd className="inline-flex h-4 min-w-4 items-center justify-center rounded-xs border border-accent-border bg-canvas/80 px-1 font-mono text-[10px] leading-none text-accent">
+                    N
+                  </kbd>
+                </button>
+              </TooltipTrigger>
+              <TooltipContent shortcut="N">New Journal Entry</TooltipContent>
+            </Tooltip>
+          )}
+
           <Tooltip>
             <TooltipTrigger asChild>
               <button

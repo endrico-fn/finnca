@@ -245,6 +245,7 @@ export function WorkspaceRouter() {
     if (prevVaultIdRef.current !== nextVaultId) {
       prevVaultIdRef.current = nextVaultId;
       setPendingLedgerEntryId(null);
+      useUiStore.getState().clearLedgerAccountPrefixFilter();
     }
   }, [session?.vaultId]);
 
