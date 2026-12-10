@@ -873,7 +873,7 @@ export function SettingsView() {
         <Panel>
           <PanelHeader
             title="Vault Integrity & Registry"
-            description="Run SQLCipher HMAC verification and SQLite B-tree checks on demand."
+            description="Run SQLCipher HMAC verification, SQLite B-tree, and trial balance checks on demand."
             actions={
               <ShieldCheck
                 aria-hidden="true"
@@ -913,20 +913,31 @@ export function SettingsView() {
                       tone={auditReport.sqliteOk ? "positive" : "negative"}
                       label={auditReport.sqliteOk ? "SQLITE OK" : "SQLITE ERROR"}
                     />
+                    <Status
+                      tone={auditReport.trialBalanceOk ? "positive" : "negative"}
+                      label={
+                        auditReport.trialBalanceOk ? "TRIAL BALANCE OK" : "TRIAL BALANCE DRIFT"
+                      }
+                    />
                     <span className="font-mono text-[10px] text-ink-muted">
                       SQLCipher {auditReport.cipherVersion}
                     </span>
                   </div>
+                  {auditReport.driftCurrencies.length > 0 && (
+                    <p className="font-mono text-[11px] text-negative">
+                      Drift currencies: {auditReport.driftCurrencies.join(", ")}
+                    </p>
+                  )}
                   <p className="font-mono text-[11px] text-ink-secondary">
                     {auditReport.details.length > 0
                       ? auditReport.details.join(" · ")
-                      : "Zero HMAC or B-tree anomalies detected."}
+                      : "Zero HMAC, B-tree, or trial-balance anomalies detected."}
                   </p>
                 </div>
               ) : (
                 <p className="text-xs leading-relaxed text-ink-muted">
-                  Verify encrypted page HMAC tags and SQLite structural B-tree consistency for the
-                  currently unlocked vault.
+                  Verify encrypted page HMAC tags, SQLite structural B-tree consistency, and
+                  double-entry trial balance invariants for the currently unlocked vault.
                 </p>
               )}
 

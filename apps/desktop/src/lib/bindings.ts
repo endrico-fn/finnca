@@ -114,6 +114,151 @@ export const commands = {
 	 * [`FinncaError::StorageError`] if validation or persistence fails.
 	 */
 	updateSettings: (settings: VaultSettings_Deserialize, options?: InvokeOptions) => typedError<VaultSettings_Serialize, FinncaError>(__TAURI_INVOKE("update_settings", { settings }, options)),
+	/**
+	 * Lists accounts in the active unlocked vault matching `filter`, with native balances.
+	 * 
+	 * # Errors
+	 * 
+	 * Returns [`FinncaError::VaultLocked`] if locked, or propagates currency, FX, or storage errors.
+	 */
+	listAccounts: (filter: AccountFilter_Deserialize, options?: InvokeOptions) => typedError<AccountListItem_Serialize[], FinncaError>(__TAURI_INVOKE("list_accounts", { filter }, options)),
+	/**
+	 * Fetches metadata, balances, and recent postings for `account_id` (default limit `50`).
+	 * 
+	 * # Errors
+	 * 
+	 * Returns [`FinncaError::VaultLocked`] if locked, [`FinncaError::AccountNotFound`] if the account
+	 * does not exist, or propagates currency, FX, or storage errors.
+	 */
+	getAccountDetail: (accountId: string, recentLimit: number | null, options?: InvokeOptions) => typedError<AccountDetail_Serialize, FinncaError>(__TAURI_INVOKE("get_account_detail", { accountId, recentLimit }, options)),
+	/**
+	 * Creates a new account in the active vault and emits [`LedgerMutated`](crate::events::LedgerMutated).
+	 * 
+	 * # Errors
+	 * 
+	 * Returns [`FinncaError::VaultLocked`] if locked, or propagates path, currency, period-lock,
+	 * expression, or storage validation errors.
+	 */
+	createAccount: (input: CreateAccountInput_Deserialize, options?: InvokeOptions) => typedError<AccountListItem_Serialize, FinncaError>(__TAURI_INVOKE("create_account", { input }, options)),
+	/**
+	 * Renames or updates an existing non-system account and emits [`LedgerMutated`](crate::events::LedgerMutated).
+	 * 
+	 * # Errors
+	 * 
+	 * Returns [`FinncaError::VaultLocked`] if locked, [`FinncaError::AccountNotFound`] if missing,
+	 * or propagates path collision or storage errors.
+	 */
+	updateAccount: (input: UpdateAccountInput, options?: InvokeOptions) => typedError<AccountListItem_Serialize, FinncaError>(__TAURI_INVOKE("update_account", { input }, options)),
+	/**
+	 * Archives or restores a non-system account and emits [`LedgerMutated`](crate::events::LedgerMutated).
+	 * 
+	 * # Errors
+	 * 
+	 * Returns [`FinncaError::VaultLocked`] if locked, [`FinncaError::AccountNotFound`] if missing,
+	 * or propagates validation or storage errors.
+	 */
+	archiveAccount: (accountId: string, archived: boolean, options?: InvokeOptions) => typedError<AccountListItem_Serialize, FinncaError>(__TAURI_INVOKE("archive_account", { accountId, archived }, options)),
+	/**
+	 * Queries paginated journal entry rows matching `filter`.
+	 * 
+	 * # Errors
+	 * 
+	 * Returns [`FinncaError::VaultLocked`] if locked, or propagates storage errors.
+	 */
+	queryEntries: (filter: LedgerQueryFilter_Deserialize, options?: InvokeOptions) => typedError<LedgerQueryPage, FinncaError>(__TAURI_INVOKE("query_entries", { filter }, options)),
+	/**
+	 * Fetches full journal entry details, postings, FX snapshots, and tags for `entry_id`.
+	 * 
+	 * # Errors
+	 * 
+	 * Returns [`FinncaError::VaultLocked`] if locked, [`FinncaError::EntryNotFound`] if missing,
+	 * or propagates storage errors.
+	 */
+	getEntry: (entryId: string, options?: InvokeOptions) => typedError<LedgerEntryDetail_Serialize, FinncaError>(__TAURI_INVOKE("get_entry", { entryId }, options)),
+	/**
+	 * Atomically creates a two-account quick journal entry and emits [`LedgerMutated`](crate::events::LedgerMutated).
+	 * 
+	 * # Errors
+	 * 
+	 * Returns [`FinncaError::VaultLocked`] if locked, or propagates account, currency, FX,
+	 * period-lock, amount, or storage errors.
+	 */
+	createQuickEntry: (input: CreateQuickEntryInput_Deserialize, options?: InvokeOptions) => typedError<LedgerEntryDetail_Serialize, FinncaError>(__TAURI_INVOKE("create_quick_entry", { input }, options)),
+	/**
+	 * Atomically creates a multi-line split journal entry and emits [`LedgerMutated`](crate::events::LedgerMutated).
+	 * 
+	 * # Errors
+	 * 
+	 * Returns [`FinncaError::VaultLocked`] if locked, or propagates account, currency, balance,
+	 * period-lock, amount, or storage errors.
+	 */
+	createSplitEntry: (input: CreateSplitEntryInput_Deserialize, options?: InvokeOptions) => typedError<LedgerEntryDetail_Serialize, FinncaError>(__TAURI_INVOKE("create_split_entry", { input }, options)),
+	/**
+	 * Atomically updates an editable journal entry and emits [`LedgerMutated`](crate::events::LedgerMutated).
+	 * 
+	 * # Errors
+	 * 
+	 * Returns [`FinncaError::VaultLocked`] if locked, [`FinncaError::EntryNotFound`] if missing,
+	 * [`FinncaError::ImmutableEntry`] if protected by policy or reconciled state, or propagates
+	 * validation, period-lock, balance, or storage errors.
+	 */
+	updateEntry: (input: UpdateEntryInput_Deserialize, options?: InvokeOptions) => typedError<LedgerEntryDetail_Serialize, FinncaError>(__TAURI_INVOKE("update_entry", { input }, options)),
+	/**
+	 * Creates a linked storno reversal entry and emits [`LedgerMutated`](crate::events::LedgerMutated).
+	 * 
+	 * # Errors
+	 * 
+	 * Returns [`FinncaError::VaultLocked`] if locked, [`FinncaError::EntryNotFound`] if missing,
+	 * [`FinncaError::ImmutableEntry`] if not reversible, [`FinncaError::LockedPeriod`] if
+	 * `reversal_date` is locked, or storage errors.
+	 */
+	reverseEntry: (input: ReverseEntryInput_Deserialize, options?: InvokeOptions) => typedError<LedgerEntryDetail_Serialize, FinncaError>(__TAURI_INVOKE("reverse_entry", { input }, options)),
+	/**
+	 * Transitions a balanced `Draft` entry to `Posted` and emits [`LedgerMutated`](crate::events::LedgerMutated).
+	 * 
+	 * # Errors
+	 * 
+	 * Returns [`FinncaError::VaultLocked`] if locked, [`FinncaError::EntryNotFound`] if missing,
+	 * [`FinncaError::ImmutableEntry`] if not a draft, [`FinncaError::LockedPeriod`] if locked,
+	 * or balance/storage errors.
+	 */
+	postDraftEntry: (entryId: string, options?: InvokeOptions) => typedError<LedgerEntryDetail_Serialize, FinncaError>(__TAURI_INVOKE("post_draft_entry", { entryId }, options)),
+	/**
+	 * Toggles postings between `Uncleared` and `Cleared` and emits [`LedgerMutated`](crate::events::LedgerMutated).
+	 * 
+	 * # Errors
+	 * 
+	 * Returns [`FinncaError::VaultLocked`] if locked, [`FinncaError::ImmutableEntry`] if targeting
+	 * or modifying `Reconciled` postings, or storage errors.
+	 */
+	updatePostingReconcileState: (postingIds: string[], stateValue: ReconcileState, options?: InvokeOptions) => typedError<string[], FinncaError>(__TAURI_INVOKE("update_posting_reconcile_state", { postingIds, stateValue }, options)),
+	/**
+	 * Deletes an editable journal entry and emits [`LedgerMutated`](crate::events::LedgerMutated).
+	 * 
+	 * # Errors
+	 * 
+	 * Returns [`FinncaError::VaultLocked`] if locked, [`FinncaError::EntryNotFound`] if missing,
+	 * [`FinncaError::ImmutableEntry`] if protected by policy or reconciled state, or storage errors.
+	 */
+	deleteEntry: (entryId: string, options?: InvokeOptions) => typedError<string[], FinncaError>(__TAURI_INVOKE("delete_entry", { entryId }, options)),
+	/**
+	 * Lists all tags stored in the active unlocked vault ordered alphabetically by name.
+	 * 
+	 * # Errors
+	 * 
+	 * Returns [`FinncaError::VaultLocked`] if locked, or propagates storage errors.
+	 */
+	listTags: (options?: InvokeOptions) => typedError<TagItem[], FinncaError>(__TAURI_INVOKE("list_tags", undefined, options)),
+	/**
+	 * Safely evaluates an arithmetic amount expression and formats it for `exponent` (`0..=8`).
+	 * 
+	 * # Errors
+	 * 
+	 * Returns [`FinncaError::InvalidExpression`] on malformed syntax or division by zero, or
+	 * [`FinncaError::InvalidAmount`] if `exponent > 8`, precision exceeds `exponent`, or the result
+	 * overflows 64-bit minor units.
+	 */
+	evaluateAmountExpression: (expression: string, exponent: number, options?: InvokeOptions) => typedError<EvaluatedExpression, FinncaError>(__TAURI_INVOKE("evaluate_amount_expression", { expression, exponent }, options)),
 };
 
 /** Events */
@@ -160,6 +305,150 @@ export const tauriEvents = {
 };
 
 /* Types */
+/**  Account metadata, balances, and recent postings returned by [`get_account_detail`]. */
+export type AccountDetail = AccountDetail_Serialize | AccountDetail_Deserialize;
+
+/**  Account metadata, balances, and recent postings returned by [`get_account_detail`]. */
+export type AccountDetail_Deserialize = {
+	/**  Summary metadata and native balances for the requested account. */
+	account: AccountListItem_Deserialize,
+	/**  Recent postings ordered by `entry_date DESC, entry_id DESC, sort_order ASC`. */
+	recentPostings: AccountPostingSummary[],
+};
+
+/**  Account metadata, balances, and recent postings returned by [`get_account_detail`]. */
+export type AccountDetail_Serialize = {
+	/**  Summary metadata and native balances for the requested account. */
+	account: AccountListItem_Serialize,
+	/**  Recent postings ordered by `entry_date DESC, entry_id DESC, sort_order ASC`. */
+	recentPostings: AccountPostingSummary[],
+};
+
+/**  Filter criteria for [`list_accounts`]. */
+export type AccountFilter = AccountFilter_Serialize | AccountFilter_Deserialize;
+
+/**  Filter criteria for [`list_accounts`]. */
+export type AccountFilter_Deserialize = {
+	/**  Optional root classification filter. */
+	accountType?: AccountType | null,
+	/**  Optional case-insensitive substring filter applied across `path` and `description`. */
+	search?: string | null,
+	/**  Include archived accounts when `true`. */
+	includeArchived: boolean,
+	/**  Include system-managed accounts (such as `Trading:FX:<CCY>`) when `true`. */
+	includeSystem: boolean,
+};
+
+/**  Filter criteria for [`list_accounts`]. */
+export type AccountFilter_Serialize = {
+	/**  Optional root classification filter. */
+	accountType: AccountType | null,
+	/**  Optional case-insensitive substring filter applied across `path` and `description`. */
+	search: string | null,
+	/**  Include archived accounts when `true`. */
+	includeArchived: boolean,
+	/**  Include system-managed accounts (such as `Trading:FX:<CCY>`) when `true`. */
+	includeSystem: boolean,
+};
+
+/**  Summary account row returned by [`list_accounts`] and account mutations. */
+export type AccountListItem = AccountListItem_Serialize | AccountListItem_Deserialize;
+
+/**  Summary account row returned by [`list_accounts`] and account mutations. */
+export type AccountListItem_Deserialize = {
+	/**  Unique account identifier (`UUID v7`). */
+	id: string,
+	/**  Display colon-delimited flat path (e.g. `Assets:Bank:BCA`). */
+	path: string,
+	/**  Fundamental account classification derived from the root path segment. */
+	accountType: AccountType,
+	/**  Pinned currency code for single-currency accounts, or `None` for multi-currency accounts. */
+	currencyCode?: string | null,
+	/**  User-supplied English account description. */
+	description: string,
+	/**  Whether this account is system-managed (such as `Trading:FX:<CCY>`). */
+	isSystem: boolean,
+	/**  Whether this account is archived from active selection lists. */
+	isArchived: boolean,
+	/**  RFC-3339 creation timestamp. */
+	createdAt: string,
+	/**  Native per-currency balances computed from non-`Draft` postings. */
+	balances: CurrencyBalance_Deserialize[],
+	/**  Number of non-`Draft` postings linked to this account. */
+	postingCount: number,
+	/**  Most recent `YYYY-MM-DD` entry date among non-`Draft` postings, if any. */
+	lastActivityDate?: string | null,
+};
+
+/**  Summary account row returned by [`list_accounts`] and account mutations. */
+export type AccountListItem_Serialize = {
+	/**  Unique account identifier (`UUID v7`). */
+	id: string,
+	/**  Display colon-delimited flat path (e.g. `Assets:Bank:BCA`). */
+	path: string,
+	/**  Fundamental account classification derived from the root path segment. */
+	accountType: AccountType,
+	/**  Pinned currency code for single-currency accounts, or `None` for multi-currency accounts. */
+	currencyCode: string | null,
+	/**  User-supplied English account description. */
+	description: string,
+	/**  Whether this account is system-managed (such as `Trading:FX:<CCY>`). */
+	isSystem: boolean,
+	/**  Whether this account is archived from active selection lists. */
+	isArchived: boolean,
+	/**  RFC-3339 creation timestamp. */
+	createdAt: string,
+	/**  Native per-currency balances computed from non-`Draft` postings. */
+	balances: CurrencyBalance_Serialize[],
+	/**  Number of non-`Draft` postings linked to this account. */
+	postingCount: number,
+	/**  Most recent `YYYY-MM-DD` entry date among non-`Draft` postings, if any. */
+	lastActivityDate: string | null,
+};
+
+/**  Posting line item shown in [`AccountDetail`]. */
+export type AccountPostingSummary = {
+	/**  Unique posting identifier. */
+	postingId: string,
+	/**  Parent journal entry identifier. */
+	entryId: string,
+	/**  Parent entry posting date (`YYYY-MM-DD`). */
+	entryDate: string,
+	/**  Parent entry description. */
+	description: string,
+	/**  Parent entry payee. */
+	payee: string,
+	/**  Lifecycle status of the parent journal entry. */
+	status: JournalStatus,
+	/**  Statement reconciliation state of this posting. */
+	reconcileState: ReconcileState,
+	/**  Posting currency code. */
+	currencyCode: string,
+	/**  Display symbol of `currency_code`. */
+	symbol: string,
+	/**  Decimal minor-unit exponent (`0..=8`). */
+	exponent: number,
+	/**  Exact signed minor-unit posting amount (`Debit > 0`, `Credit < 0`). */
+	amountMinor: number,
+	/**  Line-level memo. */
+	memo: string,
+};
+
+/**  Fundamental double-entry account classification. */
+export type AccountType = 
+/**  Resource owned by the entity (`Assets:...`). */
+"Asset" | 
+/**  Obligation owed to external parties (`Liabilities:...`). */
+"Liability" | 
+/**  Net residual interest (`Equity:...`). */
+"Equity" | 
+/**  Revenue and inflow categories (`Income:...`). */
+"Income" | 
+/**  Costs and outflow categories (`Expenses:...`). */
+"Expense" | 
+/**  Currency exchange and conversion bridge accounts (`Trading:...`). */
+"Trading";
+
 /**  Ledger immutability and period-closing enforcement policy. */
 export type AccountingPolicy = 
 /**  Allows flexible personal edits with audit-safe warnings where appropriate. */
@@ -173,6 +462,151 @@ export type AnimationLevel =
 "Full" | 
 /**  Minimized motion for accessibility or distraction-free workflows. */
 "Reduced";
+
+/**  Input payload for [`create_account`]. */
+export type CreateAccountInput = CreateAccountInput_Serialize | CreateAccountInput_Deserialize;
+
+/**  Input payload for [`create_account`]. */
+export type CreateAccountInput_Deserialize = {
+	/**  Flat colon-delimited path (e.g. `Assets:Bank:Wise`). */
+	path: string,
+	/**  Required for `Asset` and `Liability` accounts; optional for `Equity`, `Income`, and `Expense`. */
+	currencyCode?: string | null,
+	/**  Optional account description. */
+	description: string,
+	/**  Optional arithmetic/decimal expression for an atomic opening balance journal entry. */
+	openingBalanceExpression?: string | null,
+	/**  Optional `YYYY-MM-DD` posting date for the opening balance (defaults to today UTC). */
+	openingBalanceDate?: string | null,
+	/**  Optional currency override for multi-currency accounts with an opening balance. */
+	openingBalanceCurrency?: string | null,
+};
+
+/**  Input payload for [`create_account`]. */
+export type CreateAccountInput_Serialize = {
+	/**  Flat colon-delimited path (e.g. `Assets:Bank:Wise`). */
+	path: string,
+	/**  Required for `Asset` and `Liability` accounts; optional for `Equity`, `Income`, and `Expense`. */
+	currencyCode: string | null,
+	/**  Optional account description. */
+	description: string,
+	/**  Optional arithmetic/decimal expression for an atomic opening balance journal entry. */
+	openingBalanceExpression: string | null,
+	/**  Optional `YYYY-MM-DD` posting date for the opening balance (defaults to today UTC). */
+	openingBalanceDate: string | null,
+	/**  Optional currency override for multi-currency accounts with an opening balance. */
+	openingBalanceCurrency: string | null,
+};
+
+/**  Input payload for [`create_quick_entry`]. */
+export type CreateQuickEntryInput = CreateQuickEntryInput_Serialize | CreateQuickEntryInput_Deserialize;
+
+/**  Input payload for [`create_quick_entry`]. */
+export type CreateQuickEntryInput_Deserialize = {
+	/**  Quick entry semantic kind (`Expense`, `Income`, `Transfer`). */
+	kind: QuickEntryKind,
+	/**  Accounting posting date (`YYYY-MM-DD`). */
+	entryDate: string,
+	/**  Entry description. */
+	description: string,
+	/**  Counterparty or merchant name. */
+	payee: string,
+	/**  Source account identifier (credited `-amount`). */
+	fromAccountId: string,
+	/**  Destination account identifier (debited `+amount`). */
+	toAccountId: string,
+	/**  Arithmetic or decimal expression for the source amount in major units. */
+	amountExpression: string,
+	/**  Optional source currency override for multi-currency source accounts. */
+	currencyCode?: string | null,
+	/**  Optional explicit destination amount expression for cross-currency entries. */
+	targetAmountExpression?: string | null,
+	/**  Optional explicit FX rate decimal string for cross-currency entries. */
+	fxRateDecimal?: string | null,
+	/**  Tag names to associate with this entry. */
+	tags: string[],
+	/**  Persist as `Draft` when `true`, or `Posted` when `false`. */
+	saveAsDraft: boolean,
+	/**  Optional external reference number. */
+	referenceNo?: string | null,
+	/**  Optional caller-supplied idempotency key to prevent duplicate booking on retries. */
+	idempotencyKey?: string | null,
+};
+
+/**  Input payload for [`create_quick_entry`]. */
+export type CreateQuickEntryInput_Serialize = {
+	/**  Quick entry semantic kind (`Expense`, `Income`, `Transfer`). */
+	kind: QuickEntryKind,
+	/**  Accounting posting date (`YYYY-MM-DD`). */
+	entryDate: string,
+	/**  Entry description. */
+	description: string,
+	/**  Counterparty or merchant name. */
+	payee: string,
+	/**  Source account identifier (credited `-amount`). */
+	fromAccountId: string,
+	/**  Destination account identifier (debited `+amount`). */
+	toAccountId: string,
+	/**  Arithmetic or decimal expression for the source amount in major units. */
+	amountExpression: string,
+	/**  Optional source currency override for multi-currency source accounts. */
+	currencyCode: string | null,
+	/**  Optional explicit destination amount expression for cross-currency entries. */
+	targetAmountExpression: string | null,
+	/**  Optional explicit FX rate decimal string for cross-currency entries. */
+	fxRateDecimal: string | null,
+	/**  Tag names to associate with this entry. */
+	tags: string[],
+	/**  Persist as `Draft` when `true`, or `Posted` when `false`. */
+	saveAsDraft: boolean,
+	/**  Optional external reference number. */
+	referenceNo: string | null,
+	/**  Optional caller-supplied idempotency key to prevent duplicate booking on retries. */
+	idempotencyKey: string | null,
+};
+
+/**  Input payload for [`create_split_entry`]. */
+export type CreateSplitEntryInput = CreateSplitEntryInput_Serialize | CreateSplitEntryInput_Deserialize;
+
+/**  Input payload for [`create_split_entry`]. */
+export type CreateSplitEntryInput_Deserialize = {
+	/**  Accounting posting date (`YYYY-MM-DD`). */
+	entryDate: string,
+	/**  Entry description. */
+	description: string,
+	/**  Counterparty or merchant name. */
+	payee: string,
+	/**  Two or more posting lines balancing to zero per currency. */
+	lines: SplitLineInput_Deserialize[],
+	/**  Tag names to associate with this entry. */
+	tags: string[],
+	/**  Persist as `Draft` when `true`, or `Posted` when `false`. */
+	saveAsDraft: boolean,
+	/**  Optional external reference number. */
+	referenceNo?: string | null,
+	/**  Optional caller-supplied idempotency key to prevent duplicate booking on retries. */
+	idempotencyKey?: string | null,
+};
+
+/**  Input payload for [`create_split_entry`]. */
+export type CreateSplitEntryInput_Serialize = {
+	/**  Accounting posting date (`YYYY-MM-DD`). */
+	entryDate: string,
+	/**  Entry description. */
+	description: string,
+	/**  Counterparty or merchant name. */
+	payee: string,
+	/**  Two or more posting lines balancing to zero per currency. */
+	lines: SplitLineInput_Serialize[],
+	/**  Tag names to associate with this entry. */
+	tags: string[],
+	/**  Persist as `Draft` when `true`, or `Posted` when `false`. */
+	saveAsDraft: boolean,
+	/**  Optional external reference number. */
+	referenceNo: string | null,
+	/**  Optional caller-supplied idempotency key to prevent duplicate booking on retries. */
+	idempotencyKey: string | null,
+};
 
 /**  Input payload required to initialize and register a new encrypted vault. */
 export type CreateVaultInput = CreateVaultInput_Serialize | CreateVaultInput_Deserialize;
@@ -209,6 +643,37 @@ export type CreateVaultInput_Serialize = {
 	customDir: string | null,
 };
 
+/**  Native currency balance and optional base-currency equivalent for an account. */
+export type CurrencyBalance = CurrencyBalance_Serialize | CurrencyBalance_Deserialize;
+
+/**  Native currency balance and optional base-currency equivalent for an account. */
+export type CurrencyBalance_Deserialize = {
+	/**  Uppercase currency code. */
+	currencyCode: string,
+	/**  Display symbol of `currency_code`. */
+	symbol: string,
+	/**  Decimal minor-unit exponent (`0..=8`). */
+	exponent: number,
+	/**  Exact signed balance in native minor units (`Debit > 0`, `Credit < 0`). */
+	amountMinor: number,
+	/**  Equivalent in the vault's base currency when an FX rate is available, else `None`. */
+	baseEquivalentMinor?: number | null,
+};
+
+/**  Native currency balance and optional base-currency equivalent for an account. */
+export type CurrencyBalance_Serialize = {
+	/**  Uppercase currency code. */
+	currencyCode: string,
+	/**  Display symbol of `currency_code`. */
+	symbol: string,
+	/**  Decimal minor-unit exponent (`0..=8`). */
+	exponent: number,
+	/**  Exact signed balance in native minor units (`Debit > 0`, `Credit < 0`). */
+	amountMinor: number,
+	/**  Equivalent in the vault's base currency when an FX rate is available, else `None`. */
+	baseEquivalentMinor: number | null,
+};
+
 /**  Definition of a standard ISO-4217 or user-defined currency. */
 export type CurrencyDef = {
 	/**  Three-letter or custom currency code (e.g. `USD`, `IDR`). */
@@ -229,6 +694,14 @@ export type EntryMode =
 "Quick" | 
 /**  Full multi-posting split journal editor. */
 "Split";
+
+/**  Evaluated arithmetic amount expression formatted for a currency's minor-unit exponent. */
+export type EvaluatedExpression = {
+	/**  Normalized decimal string formatted to the requested currency exponent. */
+	formatted: string,
+	/**  Exact signed minor-unit integer equivalent of the evaluated expression. */
+	amountMinor: number,
+};
 
 /**  Unified error type returned across Finnca core logic, vault operations, and IPC boundaries. */
 export type FinncaError = 
@@ -298,7 +771,70 @@ export type FinncaError =
 { code: "StorageError"; details: {
 	/**  Error detail message. */
 	message: string,
+} } | 
+/**  Journal entry date falls before the configured closed-period lock date. */
+{ code: "LockedPeriod"; details: {
+	/**  Attempted journal entry date (`YYYY-MM-DD`). */
+	entry_date: string,
+	/**  Configured closed-period cutoff date (`YYYY-MM-DD`). */
+	lock_before_date: string,
+} } | 
+/**  Referenced account identifier could not be located. */
+{ code: "AccountNotFound"; details: {
+	/**  Missing account identifier. */
+	id: string,
+} } | 
+/**  Referenced journal entry identifier could not be located. */
+{ code: "EntryNotFound"; details: {
+	/**  Missing journal entry identifier. */
+	id: string,
+} } | 
+/**  Posting or operation currency does not match the account's currency constraint. */
+{ code: "CurrencyMismatch"; details: {
+	/**  Account path whose currency rule was violated. */
+	account_path: string,
+	/**  Expected currency code or constraint description. */
+	expected: string,
+	/**  Actual currency code or state provided. */
+	actual: string,
+} } | 
+/**  Cross-currency exchange rate is missing, malformed, or non-positive. */
+{ code: "InvalidFxRate"; details: {
+	/**  Human-readable FX validation failure reason. */
+	reason: string,
+} } | 
+/**  Operation targeted an archived account. */
+{ code: "AccountArchived"; details: {
+	/**  Path of the archived account. */
+	path: string,
 } };
+
+/**  Provenance classification for a foreign-exchange conversion rate. */
+export type FxRateType = 
+/**  Actual rate implied or recorded when a transaction executed. */
+"Executed" | 
+/**  Point-in-time market spot rate. */
+"Spot" | 
+/**  Period-end closing rate for balance sheet translation. */
+"Closing" | 
+/**  Period average rate for income statement translation. */
+"Average";
+
+/**  Recorded foreign-exchange rate snapshot attached to a cross-currency posting. */
+export type FxSnapshotInfo = {
+	/**  Unique FX snapshot identifier (`UUID v7`). */
+	id: string,
+	/**  Source currency code. */
+	fromCurrency: string,
+	/**  Destination currency code. */
+	toCurrency: string,
+	/**  Exact normalized decimal string representation of the rate. */
+	rateDecimal: string,
+	/**  Provenance classification (`Executed`, `Spot`, `Closing`, `Average`). */
+	rateType: FxRateType,
+	/**  Effective date (`YYYY-MM-DD`) of the FX rate observation. */
+	observedAt: string,
+};
 
 /**  Verification summary produced by [`VaultConnection::verify_integrity`]. */
 export type IntegrityReport = {
@@ -306,10 +842,122 @@ export type IntegrityReport = {
 	cipherOk: boolean,
 	/**  Whether `PRAGMA integrity_check` returned `"ok"`. */
 	sqliteOk: boolean,
+	/**  Whether all non-`Draft` ledger postings sum to zero across every currency. */
+	trialBalanceOk: boolean,
+	/**  Currencies whose non-`Draft` postings have a non-zero net sum. */
+	driftCurrencies: string[],
 	/**  Underlying `SQLCipher` runtime version reported by `PRAGMA cipher_version`. */
 	cipherVersion: string,
-	/**  Any integrity diagnostics emitted by `SQLCipher` or `SQLite`. */
+	/**  Any integrity diagnostics emitted by `SQLCipher`, `SQLite`, or the trial-balance check. */
 	details: string[],
+};
+
+/**  Lifecycle state of a persisted journal entry. */
+export type JournalStatus = 
+/**  Editable unposted entry excluded from finalized ledger balances. */
+"Draft" | 
+/**  Finalized double-entry journal entry included in ledger balances. */
+"Posted" | 
+/**  Posted entry that has been offset by a storno reversal entry. */
+"Reversed";
+
+/**  Complete journal entry detail including all postings, FX snapshots, and tags. */
+export type LedgerEntryDetail = LedgerEntryDetail_Serialize | LedgerEntryDetail_Deserialize;
+
+/**  Complete journal entry detail including all postings, FX snapshots, and tags. */
+export type LedgerEntryDetail_Deserialize = {
+	/**  Unique journal entry identifier (`UUID v7`). */
+	id: string,
+	/**  Accounting posting date (`YYYY-MM-DD`). */
+	entryDate: string,
+	/**  Entry description. */
+	description: string,
+	/**  Counterparty or merchant name. */
+	payee: string,
+	/**  Lifecycle status (`Draft`, `Posted`, `Reversed`). */
+	status: JournalStatus,
+	/**  Entry capture mode (`Quick` or `Split`). */
+	entryMode: EntryMode,
+	/**  External reference or receipt identifier. */
+	referenceNo: string,
+	/**  Identifier of the original entry if this entry is a storno reversal. */
+	reversalOfId?: string | null,
+	/**  Identifier of the reversal entry if this entry has been reversed. */
+	reversedById?: string | null,
+	/**  RFC-3339 creation timestamp. */
+	createdAt: string,
+	/**  RFC-3339 last-modification timestamp. */
+	updatedAt: string,
+	/**  Sorted tags attached to this entry. */
+	tags: TagItem[],
+	/**  Ordered postings belonging to this entry. */
+	postings: PostingDetail_Deserialize[],
+};
+
+/**  Complete journal entry detail including all postings, FX snapshots, and tags. */
+export type LedgerEntryDetail_Serialize = {
+	/**  Unique journal entry identifier (`UUID v7`). */
+	id: string,
+	/**  Accounting posting date (`YYYY-MM-DD`). */
+	entryDate: string,
+	/**  Entry description. */
+	description: string,
+	/**  Counterparty or merchant name. */
+	payee: string,
+	/**  Lifecycle status (`Draft`, `Posted`, `Reversed`). */
+	status: JournalStatus,
+	/**  Entry capture mode (`Quick` or `Split`). */
+	entryMode: EntryMode,
+	/**  External reference or receipt identifier. */
+	referenceNo: string,
+	/**  Identifier of the original entry if this entry is a storno reversal. */
+	reversalOfId: string | null,
+	/**  Identifier of the reversal entry if this entry has been reversed. */
+	reversedById: string | null,
+	/**  RFC-3339 creation timestamp. */
+	createdAt: string,
+	/**  RFC-3339 last-modification timestamp. */
+	updatedAt: string,
+	/**  Sorted tags attached to this entry. */
+	tags: TagItem[],
+	/**  Ordered postings belonging to this entry. */
+	postings: PostingDetail_Serialize[],
+};
+
+/**  Summary row representation of a journal entry for ledger tables and pagination. */
+export type LedgerEntryRow = {
+	/**  Unique journal entry identifier. */
+	id: string,
+	/**  Accounting posting date (`YYYY-MM-DD`). */
+	entryDate: string,
+	/**  Entry description. */
+	description: string,
+	/**  Counterparty or merchant name. */
+	payee: string,
+	/**  Lifecycle status (`Draft`, `Posted`, `Reversed`). */
+	status: JournalStatus,
+	/**  Entry capture mode (`Quick` or `Split`). */
+	entryMode: EntryMode,
+	/**  Distinct non-system account paths touched by this entry in posting order. */
+	accountPaths: string[],
+	/**  Sorted tags attached to this entry. */
+	tags: TagItem[],
+	/**  Primary display currency code chosen deterministically from non-system postings. */
+	primaryCurrency: string,
+	/**  Display symbol of `primary_currency`. */
+	primarySymbol: string,
+	/**  Minor-unit exponent of `primary_currency`. */
+	primaryExponent: number,
+	/**  Signed minor-unit amount of the primary display posting. */
+	primaryAmountMinor: number,
+	/**  Whether more than one distinct currency appears across this entry's postings. */
+	isMultiCurrency: boolean,
+	/**  Whether any posting of this entry is marked `Cleared`. */
+	hasClearedPostings: boolean,
+	/**  Whether any posting of this entry is marked `Reconciled`. */
+	hasReconciledPostings: boolean,
+	/**  Identifiers of all postings in this entry in `sort_order ASC` order. */
+	postingIds: string[],
 };
 
 /**  Notification event emitted when ledger postings or accounts are mutated. */
@@ -318,6 +966,67 @@ export type LedgerMutated = {
 	affectedAccounts: string[],
 	/**  Short descriptor of the ledger mutation kind. */
 	mutationKind: string,
+};
+
+/**  Multi-facet filter and pagination parameters for [`query_entries`]. */
+export type LedgerQueryFilter = LedgerQueryFilter_Serialize | LedgerQueryFilter_Deserialize;
+
+/**  Multi-facet filter and pagination parameters for [`query_entries`]. */
+export type LedgerQueryFilter_Deserialize = {
+	/**  Case-insensitive substring search across description, payee, reference, memo, and account path. */
+	search?: string | null,
+	/**  Colon-delimited account path prefix (`exact` or `prefix:*` descendants). */
+	accountPathPrefix?: string | null,
+	/**  Filter entries touching at least one posting in this currency code. */
+	currencyCode?: string | null,
+	/**  Filter by journal entry lifecycle status. */
+	status?: JournalStatus | null,
+	/**  Filter entries having at least one posting in this reconciliation state. */
+	reconcileState?: ReconcileState | null,
+	/**  Case-insensitive exact tag name filter. */
+	tagName?: string | null,
+	/**  Inclusive lower bound (`YYYY-MM-DD`) on `entry_date`. */
+	dateFrom?: string | null,
+	/**  Inclusive upper bound (`YYYY-MM-DD`) on `entry_date`. */
+	dateTo?: string | null,
+	/**  Maximum number of rows to return (`0` defaults to `100`; clamped to `500`). */
+	limit: number,
+	/**  Zero-based row offset for pagination. */
+	offset: number,
+};
+
+/**  Multi-facet filter and pagination parameters for [`query_entries`]. */
+export type LedgerQueryFilter_Serialize = {
+	/**  Case-insensitive substring search across description, payee, reference, memo, and account path. */
+	search: string | null,
+	/**  Colon-delimited account path prefix (`exact` or `prefix:*` descendants). */
+	accountPathPrefix: string | null,
+	/**  Filter entries touching at least one posting in this currency code. */
+	currencyCode: string | null,
+	/**  Filter by journal entry lifecycle status. */
+	status: JournalStatus | null,
+	/**  Filter entries having at least one posting in this reconciliation state. */
+	reconcileState: ReconcileState | null,
+	/**  Case-insensitive exact tag name filter. */
+	tagName: string | null,
+	/**  Inclusive lower bound (`YYYY-MM-DD`) on `entry_date`. */
+	dateFrom: string | null,
+	/**  Inclusive upper bound (`YYYY-MM-DD`) on `entry_date`. */
+	dateTo: string | null,
+	/**  Maximum number of rows to return (`0` defaults to `100`; clamped to `500`). */
+	limit: number,
+	/**  Zero-based row offset for pagination. */
+	offset: number,
+};
+
+/**  Paginated ledger query result with total match count and live book-balance health. */
+export type LedgerQueryPage = {
+	/**  Entry summary rows for the requested page. */
+	items: LedgerEntryRow[],
+	/**  Total matching entry count across all pages. */
+	totalCount: number,
+	/**  `true` when every non-`Draft` currency across the entire vault sums to zero. */
+	booksBalanced: boolean,
 };
 
 /**  Reason an active vault session transitioned into the locked state. */
@@ -333,10 +1042,145 @@ export type LockReason =
 /**  Currently unlocked vault was permanently deleted. */
 "Deleted";
 
+/**  Detailed ledger posting line item returned as part of [`LedgerEntryDetail`]. */
+export type PostingDetail = PostingDetail_Serialize | PostingDetail_Deserialize;
+
+/**  Detailed ledger posting line item returned as part of [`LedgerEntryDetail`]. */
+export type PostingDetail_Deserialize = {
+	/**  Unique posting identifier (`UUID v7`). */
+	id: string,
+	/**  Target account identifier. */
+	accountId: string,
+	/**  Colon-delimited display path of the account. */
+	accountPath: string,
+	/**  Classification of the target account. */
+	accountType: AccountType,
+	/**  Whether the target account is system-managed (such as `Trading:FX:<CCY>`). */
+	isSystemAccount: boolean,
+	/**  Posting currency code. */
+	currencyCode: string,
+	/**  Display symbol of `currency_code`. */
+	symbol: string,
+	/**  Minor-unit decimal exponent (`0..=8`). */
+	exponent: number,
+	/**  Signed minor-unit amount (`Debit > 0`, `Credit < 0`). */
+	amountMinor: number,
+	/**  Line-level memo text. */
+	memo: string,
+	/**  Statement reconciliation state of this posting. */
+	reconcileState: ReconcileState,
+	/**  Linked FX snapshot when part of a cross-currency transaction. */
+	fxRate?: FxSnapshotInfo | null,
+	/**  Deterministic zero-based line order within the parent entry. */
+	sortOrder: number,
+};
+
+/**  Detailed ledger posting line item returned as part of [`LedgerEntryDetail`]. */
+export type PostingDetail_Serialize = {
+	/**  Unique posting identifier (`UUID v7`). */
+	id: string,
+	/**  Target account identifier. */
+	accountId: string,
+	/**  Colon-delimited display path of the account. */
+	accountPath: string,
+	/**  Classification of the target account. */
+	accountType: AccountType,
+	/**  Whether the target account is system-managed (such as `Trading:FX:<CCY>`). */
+	isSystemAccount: boolean,
+	/**  Posting currency code. */
+	currencyCode: string,
+	/**  Display symbol of `currency_code`. */
+	symbol: string,
+	/**  Minor-unit decimal exponent (`0..=8`). */
+	exponent: number,
+	/**  Signed minor-unit amount (`Debit > 0`, `Credit < 0`). */
+	amountMinor: number,
+	/**  Line-level memo text. */
+	memo: string,
+	/**  Statement reconciliation state of this posting. */
+	reconcileState: ReconcileState,
+	/**  Linked FX snapshot when part of a cross-currency transaction. */
+	fxRate: FxSnapshotInfo | null,
+	/**  Deterministic zero-based line order within the parent entry. */
+	sortOrder: number,
+};
+
+/**  Classification for two-account quick journal entries. */
+export type QuickEntryKind = 
+/**  Outflow from an asset/liability account to an expense account. */
+"Expense" | 
+/**  Inflow from an income account to an asset/liability account. */
+"Income" | 
+/**  Movement between asset/liability/equity accounts. */
+"Transfer";
+
+/**  Reconciliation state of a journal posting against an external statement. */
+export type ReconcileState = 
+/**  Posting has not been cleared against an external statement. */
+"Uncleared" | 
+/**  Posting has been matched during an in-progress reconciliation. */
+"Cleared" | 
+/**  Posting is locked as part of a completed statement reconciliation. */
+"Reconciled";
+
+/**  Input payload for [`reverse_entry`]. */
+export type ReverseEntryInput = ReverseEntryInput_Serialize | ReverseEntryInput_Deserialize;
+
+/**  Input payload for [`reverse_entry`]. */
+export type ReverseEntryInput_Deserialize = {
+	/**  Identifier of the `Posted` entry to reverse via a linked storno entry. */
+	entryId: string,
+	/**  Accounting date (`YYYY-MM-DD`) of the reversal entry. */
+	reversalDate: string,
+	/**  Optional override description for the reversal entry. */
+	description?: string | null,
+};
+
+/**  Input payload for [`reverse_entry`]. */
+export type ReverseEntryInput_Serialize = {
+	/**  Identifier of the `Posted` entry to reverse via a linked storno entry. */
+	entryId: string,
+	/**  Accounting date (`YYYY-MM-DD`) of the reversal entry. */
+	reversalDate: string,
+	/**  Optional override description for the reversal entry. */
+	description: string | null,
+};
+
 /**  Countdown warning event emitted shortly before idle auto-lock triggers. */
 export type SessionTimeoutWarning = {
 	/**  Whole seconds remaining until automatic lock. */
 	secondsRemaining: number,
+};
+
+/**  Single posting line specification for split journal creation and editing. */
+export type SplitLineInput = SplitLineInput_Serialize | SplitLineInput_Deserialize;
+
+/**  Single posting line specification for split journal creation and editing. */
+export type SplitLineInput_Deserialize = {
+	/**  Target account identifier. */
+	accountId: string,
+	/**  Currency code of this posting line. */
+	currencyCode: string,
+	/**  Positive arithmetic/decimal debit expression (`amount > 0`), mutually exclusive with `credit_expression`. */
+	debitExpression?: string | null,
+	/**  Positive arithmetic/decimal credit expression (`amount < 0`), mutually exclusive with `debit_expression`. */
+	creditExpression?: string | null,
+	/**  Line-level memo text. */
+	memo: string,
+};
+
+/**  Single posting line specification for split journal creation and editing. */
+export type SplitLineInput_Serialize = {
+	/**  Target account identifier. */
+	accountId: string,
+	/**  Currency code of this posting line. */
+	currencyCode: string,
+	/**  Positive arithmetic/decimal debit expression (`amount > 0`), mutually exclusive with `credit_expression`. */
+	debitExpression: string | null,
+	/**  Positive arithmetic/decimal credit expression (`amount < 0`), mutually exclusive with `debit_expression`. */
+	creditExpression: string | null,
+	/**  Line-level memo text. */
+	memo: string,
 };
 
 /**  Optional chart-of-accounts template chosen during vault initialization. */
@@ -346,12 +1190,71 @@ export type StarterTemplate =
 /**  Blank ledger with zero user accounts. */
 "EmptyLedger";
 
+/**  Tag metadata attached to ledger journal entries. */
+export type TagItem = {
+	/**  Unique tag identifier (`UUID v7`). */
+	id: string,
+	/**  Display tag name. */
+	name: string,
+	/**  Semantic UI badge color token (default `"neutral"`). */
+	colorToken: string,
+};
+
 /**  UI layout spacing density preference. */
 export type UiDensity = 
 /**  High-information-density utilitarian spacing. */
 "Compact" | 
 /**  Relaxed row and panel spacing. */
 "Comfortable";
+
+/**  Input payload for [`update_account`]. */
+export type UpdateAccountInput = {
+	/**  Identifier of the account to update. */
+	id: string,
+	/**  Updated colon-delimited path (root account type cannot change). */
+	path: string,
+	/**  Updated account description. */
+	description: string,
+};
+
+/**  Input payload for [`update_entry`]. */
+export type UpdateEntryInput = UpdateEntryInput_Serialize | UpdateEntryInput_Deserialize;
+
+/**  Input payload for [`update_entry`]. */
+export type UpdateEntryInput_Deserialize = {
+	/**  Identifier of the journal entry to update. */
+	id: string,
+	/**  Updated accounting posting date (`YYYY-MM-DD`). */
+	entryDate: string,
+	/**  Updated entry description. */
+	description: string,
+	/**  Updated payee name. */
+	payee: string,
+	/**  Updated reference number. */
+	referenceNo: string,
+	/**  Replacement posting lines balancing to zero per currency. */
+	lines: SplitLineInput_Deserialize[],
+	/**  Replacement tag names for this entry. */
+	tags: string[],
+};
+
+/**  Input payload for [`update_entry`]. */
+export type UpdateEntryInput_Serialize = {
+	/**  Identifier of the journal entry to update. */
+	id: string,
+	/**  Updated accounting posting date (`YYYY-MM-DD`). */
+	entryDate: string,
+	/**  Updated entry description. */
+	description: string,
+	/**  Updated payee name. */
+	payee: string,
+	/**  Updated reference number. */
+	referenceNo: string,
+	/**  Replacement posting lines balancing to zero per currency. */
+	lines: SplitLineInput_Serialize[],
+	/**  Replacement tag names for this entry. */
+	tags: string[],
+};
 
 /**  Event emitted whenever a vault session locks. */
 export type VaultLocked = {

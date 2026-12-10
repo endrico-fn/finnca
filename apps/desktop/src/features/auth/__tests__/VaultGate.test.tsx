@@ -444,6 +444,8 @@ describe("VaultGate, Auth Flows, VaultManagerModal & Settings", () => {
       data: {
         cipherOk: true,
         sqliteOk: true,
+        trialBalanceOk: true,
+        driftCurrencies: [],
         cipherVersion: "4.6.1",
         details: [],
       },
@@ -467,6 +469,8 @@ describe("VaultGate, Auth Flows, VaultManagerModal & Settings", () => {
       expect(auditSpy).toHaveBeenCalledTimes(1);
     });
     expect(screen.getByText(/CIPHER OK/i)).toBeInTheDocument();
+    expect(screen.getByText(/SQLITE OK/i)).toBeInTheDocument();
+    expect(screen.getByText(/TRIAL BALANCE OK/i)).toBeInTheDocument();
 
     await user.type(screen.getByLabelText(/Current Password/i), "old-passphrase");
     await user.type(screen.getByLabelText(/^New Password/i), "New-Strong-Pass!2026");

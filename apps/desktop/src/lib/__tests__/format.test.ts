@@ -130,6 +130,36 @@ describe("formatFinncaError", () => {
     expect(
       formatFinncaError({ code: "StorageError", details: { message: "disk full" } }),
     ).toContain("disk full");
+    expect(
+      formatFinncaError({
+        code: "LockedPeriod",
+        details: { entry_date: "2026-01-15", lock_before_date: "2026-02-01" },
+      }),
+    ).toContain("2026-02-01");
+    expect(formatFinncaError({ code: "AccountNotFound", details: { id: "acc-1" } })).toContain(
+      "acc-1",
+    );
+    expect(formatFinncaError({ code: "EntryNotFound", details: { id: "ent-1" } })).toContain(
+      "ent-1",
+    );
+    expect(
+      formatFinncaError({
+        code: "CurrencyMismatch",
+        details: { account_path: "Assets:Cash", expected: "USD", actual: "IDR" },
+      }),
+    ).toContain("Assets:Cash");
+    expect(
+      formatFinncaError({
+        code: "InvalidFxRate",
+        details: { reason: "rate must be positive" },
+      }),
+    ).toContain("rate must be positive");
+    expect(
+      formatFinncaError({
+        code: "AccountArchived",
+        details: { path: "Assets:OldBank" },
+      }),
+    ).toContain("Assets:OldBank");
   });
 });
 

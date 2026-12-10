@@ -132,6 +132,18 @@ export function formatFinncaError(error: FinncaError): string {
       return `Invalid arithmetic expression "${error.details.input}": ${error.details.reason}`;
     case "StorageError":
       return `Storage error: ${error.details.message}`;
+    case "LockedPeriod":
+      return `Period is locked: entry date ${error.details.entry_date} is before cutoff ${error.details.lock_before_date}.`;
+    case "AccountNotFound":
+      return `Account "${error.details.id}" could not be found.`;
+    case "EntryNotFound":
+      return `Journal entry "${error.details.id}" could not be found.`;
+    case "CurrencyMismatch":
+      return `Currency mismatch on account "${error.details.account_path}": expected ${error.details.expected}, got ${error.details.actual}.`;
+    case "InvalidFxRate":
+      return `Invalid exchange rate: ${error.details.reason}`;
+    case "AccountArchived":
+      return `Account "${error.details.path}" is archived and cannot accept new postings.`;
     default: {
       const exhaustive: never = error;
       return `Unexpected vault error: ${String(exhaustive)}`;

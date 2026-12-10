@@ -14,6 +14,7 @@ import { useGlobalShortcuts } from "@/hooks/useGlobalShortcuts";
 import {
   commands,
   events,
+  type IntegrityReport,
   type LedgerMutated,
   type SessionTimeoutWarning,
   type VaultLocked,
@@ -189,12 +190,7 @@ describe("Utilitarian App Shell", () => {
 
   it("command_palette_suppresses_integrity_audit_toast_if_vault_locks_mid_flight", async () => {
     const user = userEvent.setup();
-    let resolveAudit:
-      | ((value: {
-          status: "ok";
-          data: { cipherOk: boolean; sqliteOk: boolean; cipherVersion: string; details: string[] };
-        }) => void)
-      | undefined;
+    let resolveAudit: ((value: { status: "ok"; data: IntegrityReport }) => void) | undefined;
 
     vi.spyOn(commands, "auditVaultIntegrity").mockImplementation(
       () =>
@@ -222,7 +218,14 @@ describe("Utilitarian App Shell", () => {
     await act(async () => {
       resolveAudit?.({
         status: "ok",
-        data: { cipherOk: true, sqliteOk: true, cipherVersion: "4.6.1", details: [] },
+        data: {
+          cipherOk: true,
+          sqliteOk: true,
+          trialBalanceOk: true,
+          driftCurrencies: [],
+          cipherVersion: "4.6.1",
+          details: [],
+        },
       });
     });
 
@@ -236,6 +239,8 @@ describe("Utilitarian App Shell", () => {
       data: {
         cipherOk: true,
         sqliteOk: true,
+        trialBalanceOk: true,
+        driftCurrencies: [],
         cipherVersion: "4.6.1",
         details: [],
       },
@@ -254,6 +259,35 @@ describe("Utilitarian App Shell", () => {
     expect(useUiStore.getState().toasts).toHaveLength(1);
     expect(useUiStore.getState().toasts[0]?.tone).toBe("positive");
     expect(useUiStore.getState().commandPaletteOpen).toBe(false);
+  });
+
+  it("command_palette_flags_trial_balance_drift_with_warning_toast", async () => {
+    const user = userEvent.setup();
+    vi.spyOn(commands, "auditVaultIntegrity").mockResolvedValue({
+      status: "ok",
+      data: {
+        cipherOk: true,
+        sqliteOk: true,
+        trialBalanceOk: false,
+        driftCurrencies: ["USD"],
+        cipherVersion: "4.6.1",
+        details: ["trial balance drift for USD: net sum 100 minor units"],
+      },
+    });
+
+    useUiStore.getState().setCommandPaletteOpen(true);
+    render(<CommandPalette />);
+
+    const searchInput = screen.getByRole("combobox", { name: "Command search" });
+    await user.type(searchInput, "Integrity Audit");
+    await user.keyboard("{Enter}");
+
+    await waitFor(() => {
+      expect(commands.auditVaultIntegrity).toHaveBeenCalledTimes(1);
+    });
+    expect(useUiStore.getState().toasts).toHaveLength(1);
+    expect(useUiStore.getState().toasts[0]?.tone).toBe("warning");
+    expect(useUiStore.getState().toasts[0]?.description).toContain("USD");
   });
 
   it("session_timeout_banner_heartbeats_and_locks", async () => {

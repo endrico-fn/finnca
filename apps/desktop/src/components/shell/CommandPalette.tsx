@@ -57,14 +57,17 @@ async function runVaultIntegrityAudit(): Promise<void> {
     }
 
     const report = result.data;
-    const allOk = report.cipherOk && report.sqliteOk;
+    const allOk = report.cipherOk && report.sqliteOk && report.trialBalanceOk;
+    let description = `SQLCipher ${report.cipherVersion} HMAC, SQLite B-tree, and double-entry trial balance checks passed.`;
+    if (report.details.length > 0) {
+      description = report.details.join(" · ");
+    } else if (!report.trialBalanceOk && report.driftCurrencies.length > 0) {
+      description = `Trial balance drift detected for: ${report.driftCurrencies.join(", ")}.`;
+    }
     pushToast({
       tone: allOk ? "positive" : "warning",
       title: allOk ? "Vault integrity verified" : "Vault integrity warnings detected",
-      description:
-        report.details.length > 0
-          ? report.details.join(" · ")
-          : `SQLCipher ${report.cipherVersion} HMAC and SQLite B-tree checks passed.`,
+      description,
     });
   } catch {
     if (useSessionStore.getState().status !== "unlocked") {
