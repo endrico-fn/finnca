@@ -1,0 +1,361 @@
+import { useQuery } from "@tanstack/react-query";
+import { Download, FileJson } from "lucide-react";
+import { useCallback, useMemo, useState } from "react";
+import { Badge, Button, Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui";
+import { MissingFxBanner } from "@/features/currencies";
+import { commands } from "@/lib/bindings";
+import {
+  getFiscalYearStartIsoDate,
+  getMonthStartIsoDate,
+  getTodayIsoDate,
+  isValidIsoDate,
+} from "@/lib/dates";
+import { formatFinncaError } from "@/lib/format";
+import { useSessionStore } from "@/stores/sessionStore";
+import { useUiStore } from "@/stores/uiStore";
+import { BalanceSheetTab } from "./BalanceSheetTab";
+import { CashFlowTab } from "./CashFlowTab";
+import { IncomeStatementTab } from "./IncomeStatementTab";
+import {
+  balanceSheetQueryKey,
+  cashFlowStatementQueryKey,
+  incomeStatementQueryKey,
+  trialBalanceQueryKey,
+  visualAnalyticsQueryKey,
+} from "./queryKeys";
+import {
+  buildReportExportFilename,
+  downloadTextFile,
+  type ReportExportPayload,
+  serializeReportToCsv,
+  serializeReportToJson,
+} from "./reportExport";
+import { TrialBalanceTab } from "./TrialBalanceTab";
+import { VisualAnalyticsTab } from "./VisualAnalyticsTab";
+
+type ReportTabId = "income" | "balance" | "cashflow" | "trial" | "analytics";
+
+function getQuarterStartIsoDate(isoDate: string): string {
+  const safeDate = isValidIsoDate(isoDate) ? isoDate : getTodayIsoDate();
+  const year = safeDate.slice(0, 4);
+  const month = Number(safeDate.slice(5, 7));
+  const qStartMonth = Math.floor((month - 1) / 3) * 3 + 1;
+  return `${year}-${String(qStartMonth).padStart(2, "0")}-01`;
+}
+
+/**
+ * Financial Statements & Visual Analytics Workbench hosting Income Statement,
+ * Balance Sheet, Cash Flow, Trial Balance, Visual Analytics, and CSV/JSON export.
+ */
+export function ReportsPage() {
+  const session = useSessionStore((state) => state.session);
+  const privacyMode = useUiStore((state) => state.privacyMode);
+  const setActiveRoute = useUiStore((state) => state.setActiveRoute);
+  const openLedgerForAccount = useUiStore((state) => state.openLedgerForAccount);
+  const pushToast = useUiStore((state) => state.pushToast);
+
+  const vaultId = session?.vaultId;
+  const [today] = useState<string>(() => getTodayIsoDate());
+
+  const [activeTab, setActiveTab] = useState<ReportTabId>("income");
+  const [dateFrom, setDateFrom] = useState<string>(() => getFiscalYearStartIsoDate(today, 1));
+  const [dateTo, setDateTo] = useState<string>(() => today);
+  const [asOfDate, setAsOfDate] = useState<string>(() => today);
+  const [comparePrior, setComparePrior] = useState<boolean>(false);
+
+  const validRange = isValidIsoDate(dateFrom) && isValidIsoDate(dateTo) && dateFrom <= dateTo;
+  const validAsOf = isValidIsoDate(asOfDate);
+
+  const incomeQuery = useQuery({
+    queryKey: incomeStatementQueryKey(vaultId, dateFrom, dateTo, comparePrior),
+    enabled: activeTab === "income" && validRange,
+    queryFn: async () => {
+      const result = await commands.getIncomeStatement(dateFrom, dateTo, comparePrior);
+      if (result.status === "error") {
+        throw new Error(formatFinncaError(result.error));
+      }
+      return result.data;
+    },
+  });
+
+  const balanceQuery = useQuery({
+    queryKey: balanceSheetQueryKey(vaultId, asOfDate),
+    enabled: activeTab === "balance" && validAsOf,
+    queryFn: async () => {
+      const result = await commands.getBalanceSheet(asOfDate);
+      if (result.status === "error") {
+        throw new Error(formatFinncaError(result.error));
+      }
+      return result.data;
+    },
+  });
+
+  const cashFlowQuery = useQuery({
+    queryKey: cashFlowStatementQueryKey(vaultId, dateFrom, dateTo),
+    enabled: activeTab === "cashflow" && validRange,
+    queryFn: async () => {
+      const result = await commands.getCashFlowStatement(dateFrom, dateTo);
+      if (result.status === "error") {
+        throw new Error(formatFinncaError(result.error));
+      }
+      return result.data;
+    },
+  });
+
+  const trialQuery = useQuery({
+    queryKey: trialBalanceQueryKey(vaultId, asOfDate),
+    enabled: activeTab === "trial" && validAsOf,
+    queryFn: async () => {
+      const result = await commands.getTrialBalance(asOfDate);
+      if (result.status === "error") {
+        throw new Error(formatFinncaError(result.error));
+      }
+      return result.data;
+    },
+  });
+
+  const analyticsQuery = useQuery({
+    queryKey: visualAnalyticsQueryKey(vaultId, dateFrom, dateTo),
+    enabled: activeTab === "analytics" && validRange,
+    queryFn: async () => {
+      const result = await commands.getVisualAnalytics(dateFrom, dateTo);
+      if (result.status === "error") {
+        throw new Error(formatFinncaError(result.error));
+      }
+      return result.data;
+    },
+  });
+
+  const handleApplyPreset = useCallback((preset: "MTD" | "QTD" | "YTD") => {
+    const currentToday = getTodayIsoDate();
+    setDateTo(currentToday);
+    if (preset === "MTD") {
+      setDateFrom(getMonthStartIsoDate(currentToday));
+    } else if (preset === "QTD") {
+      setDateFrom(getQuarterStartIsoDate(currentToday));
+    } else {
+      setDateFrom(getFiscalYearStartIsoDate(currentToday, 1));
+    }
+  }, []);
+
+  const activeExportPayload = useMemo<ReportExportPayload | null>(() => {
+    switch (activeTab) {
+      case "income":
+        return incomeQuery.data ? { kind: "income", data: incomeQuery.data } : null;
+      case "balance":
+        return balanceQuery.data ? { kind: "balance", data: balanceQuery.data } : null;
+      case "cashflow":
+        return cashFlowQuery.data ? { kind: "cashflow", data: cashFlowQuery.data } : null;
+      case "trial":
+        return trialQuery.data ? { kind: "trial", data: trialQuery.data } : null;
+      case "analytics":
+        return analyticsQuery.data ? { kind: "analytics", data: analyticsQuery.data } : null;
+    }
+  }, [
+    activeTab,
+    incomeQuery.data,
+    balanceQuery.data,
+    cashFlowQuery.data,
+    trialQuery.data,
+    analyticsQuery.data,
+  ]);
+
+  const missingFxCurrencies = useMemo(() => {
+    switch (activeTab) {
+      case "income":
+        return incomeQuery.data?.missingFxCurrencies ?? [];
+      case "balance":
+        return balanceQuery.data?.missingFxCurrencies ?? [];
+      case "cashflow":
+        return cashFlowQuery.data?.missingFxCurrencies ?? [];
+      case "trial":
+        return [];
+      case "analytics":
+        return analyticsQuery.data?.missingFxCurrencies ?? [];
+    }
+  }, [activeTab, incomeQuery.data, balanceQuery.data, cashFlowQuery.data, analyticsQuery.data]);
+
+  const handleExport = (format: "csv" | "json") => {
+    if (!activeExportPayload) {
+      return;
+    }
+    const filename = buildReportExportFilename(activeExportPayload, format);
+    const content =
+      format === "csv"
+        ? serializeReportToCsv(activeExportPayload)
+        : serializeReportToJson(activeExportPayload);
+    const mimeType =
+      format === "csv" ? "text/csv;charset=utf-8;" : "application/json;charset=utf-8;";
+
+    downloadTextFile(filename, content, mimeType);
+    pushToast({
+      tone: "positive",
+      title: `Exported ${format.toUpperCase()}`,
+      description: filename,
+    });
+  };
+
+  const usesPeriodRange =
+    activeTab === "income" || activeTab === "cashflow" || activeTab === "analytics";
+  const showDateRangeWarning = (usesPeriodRange && !validRange) || (!usesPeriodRange && !validAsOf);
+
+  return (
+    <div className="mx-auto flex w-full max-w-6xl flex-col gap-5 px-6 py-5">
+      <div className="flex flex-wrap items-start justify-between gap-4 border-b border-hairline pb-4">
+        <div>
+          <p className="font-mono text-[10px] uppercase tracking-[0.08em] text-ink-muted">
+            {"WORKBENCH // REPORTS"}
+          </p>
+          <div className="mt-1 flex items-center gap-2">
+            <h1 className="text-base font-semibold tracking-tight text-ink">Reports</h1>
+            {session?.baseCurrency && (
+              <Badge tone="accent" mono size="xs">
+                {session.baseCurrency}
+              </Badge>
+            )}
+          </div>
+          <p className="mt-0.5 text-xs text-ink-muted">
+            Double-entry financial statements, trial balance verification, and visual analytics.
+          </p>
+        </div>
+
+        <div className="flex flex-wrap items-center gap-2">
+          <Button
+            type="button"
+            variant="secondary"
+            size="sm"
+            disabled={!activeExportPayload}
+            leftIcon={<Download className="h-3.5 w-3.5" />}
+            onClick={() => handleExport("csv")}
+          >
+            Export CSV
+          </Button>
+          <Button
+            type="button"
+            variant="secondary"
+            size="sm"
+            disabled={!activeExportPayload}
+            leftIcon={<FileJson className="h-3.5 w-3.5" />}
+            onClick={() => handleExport("json")}
+          >
+            Export JSON
+          </Button>
+        </div>
+      </div>
+
+      <MissingFxBanner
+        currencies={missingFxCurrencies}
+        onOpenCurrencies={() => setActiveRoute("currencies")}
+      />
+
+      {showDateRangeWarning && (
+        <div
+          role="alert"
+          className="rounded-sm border border-warning-border bg-warning-subtle px-3.5 py-2 text-xs text-warning"
+        >
+          {usesPeriodRange
+            ? "Enter valid YYYY-MM-DD dates where From Date is on or before To Date."
+            : "Enter a valid YYYY-MM-DD As of Date."}
+        </div>
+      )}
+
+      <Tabs value={activeTab} onValueChange={(value) => setActiveTab(value as ReportTabId)}>
+        <TabsList variant="segmented" aria-label="Financial statement views">
+          <TabsTrigger value="income">Income Statement</TabsTrigger>
+          <TabsTrigger value="balance">Balance Sheet</TabsTrigger>
+          <TabsTrigger value="cashflow">Cash Flow</TabsTrigger>
+          <TabsTrigger value="trial">Trial Balance</TabsTrigger>
+          <TabsTrigger value="analytics">Visual Analytics</TabsTrigger>
+        </TabsList>
+
+        <TabsContent value="income">
+          <IncomeStatementTab
+            report={incomeQuery.data}
+            isLoading={incomeQuery.isLoading}
+            isError={incomeQuery.isError}
+            errorMessage={
+              incomeQuery.error instanceof Error ? incomeQuery.error.message : undefined
+            }
+            onRetry={() => void incomeQuery.refetch()}
+            dateFrom={dateFrom}
+            dateTo={dateTo}
+            onDateFromChange={setDateFrom}
+            onDateToChange={setDateTo}
+            onApplyPreset={handleApplyPreset}
+            comparePrior={comparePrior}
+            onComparePriorChange={setComparePrior}
+            privacyMode={privacyMode}
+            onDrilldownPath={openLedgerForAccount}
+          />
+        </TabsContent>
+
+        <TabsContent value="balance">
+          <BalanceSheetTab
+            report={balanceQuery.data}
+            isLoading={balanceQuery.isLoading}
+            isError={balanceQuery.isError}
+            errorMessage={
+              balanceQuery.error instanceof Error ? balanceQuery.error.message : undefined
+            }
+            onRetry={() => void balanceQuery.refetch()}
+            asOfDate={asOfDate}
+            onAsOfDateChange={setAsOfDate}
+            privacyMode={privacyMode}
+            onDrilldownPath={openLedgerForAccount}
+          />
+        </TabsContent>
+
+        <TabsContent value="cashflow">
+          <CashFlowTab
+            report={cashFlowQuery.data}
+            isLoading={cashFlowQuery.isLoading}
+            isError={cashFlowQuery.isError}
+            errorMessage={
+              cashFlowQuery.error instanceof Error ? cashFlowQuery.error.message : undefined
+            }
+            onRetry={() => void cashFlowQuery.refetch()}
+            dateFrom={dateFrom}
+            dateTo={dateTo}
+            onDateFromChange={setDateFrom}
+            onDateToChange={setDateTo}
+            onApplyPreset={handleApplyPreset}
+            privacyMode={privacyMode}
+            onDrilldownPath={openLedgerForAccount}
+          />
+        </TabsContent>
+
+        <TabsContent value="trial">
+          <TrialBalanceTab
+            report={trialQuery.data}
+            isLoading={trialQuery.isLoading}
+            isError={trialQuery.isError}
+            errorMessage={trialQuery.error instanceof Error ? trialQuery.error.message : undefined}
+            onRetry={() => void trialQuery.refetch()}
+            asOfDate={asOfDate}
+            onAsOfDateChange={setAsOfDate}
+            privacyMode={privacyMode}
+            onDrilldownPath={openLedgerForAccount}
+          />
+        </TabsContent>
+
+        <TabsContent value="analytics">
+          <VisualAnalyticsTab
+            report={analyticsQuery.data}
+            isLoading={analyticsQuery.isLoading}
+            isError={analyticsQuery.isError}
+            errorMessage={
+              analyticsQuery.error instanceof Error ? analyticsQuery.error.message : undefined
+            }
+            onRetry={() => void analyticsQuery.refetch()}
+            dateFrom={dateFrom}
+            dateTo={dateTo}
+            onDateFromChange={setDateFrom}
+            onDateToChange={setDateTo}
+            onApplyPreset={handleApplyPreset}
+            privacyMode={privacyMode}
+          />
+        </TabsContent>
+      </Tabs>
+    </div>
+  );
+}

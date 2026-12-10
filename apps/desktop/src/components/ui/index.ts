@@ -18,6 +18,7 @@ export {
   type DialogTitleProps,
   DialogTrigger,
 } from "./Dialog";
+export { FinncaChart, type FinncaChartOption, type FinncaChartProps } from "./FinncaChart";
 export {
   FieldError,
   type FieldErrorProps,

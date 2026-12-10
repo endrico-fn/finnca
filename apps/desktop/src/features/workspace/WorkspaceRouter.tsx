@@ -1,21 +1,13 @@
 import { useQuery } from "@tanstack/react-query";
-import {
-  BarChart3,
-  Coins,
-  FolderCog,
-  LayoutDashboard,
-  type LucideIcon,
-  Search,
-  Settings,
-  ShieldCheck,
-  Target,
-} from "lucide-react";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { Badge, Button, Input, Panel, PanelBody, PanelHeader, Status } from "@/components/ui";
+import { Coins, FolderCog, type LucideIcon, Settings, ShieldCheck, Target } from "lucide-react";
+import { useCallback, useEffect, useRef, useState } from "react";
+import { Badge, Button, Panel, PanelBody, PanelHeader, Status } from "@/components/ui";
 import { AccountsPage } from "@/features/accounts";
+import { CurrenciesPage } from "@/features/currencies";
 import { LedgerPage } from "@/features/ledger";
+import { OverviewPage } from "@/features/overview";
+import { ReportsPage } from "@/features/reports";
 import { type AccountingPolicy, commands } from "@/lib/bindings";
-import { currenciesCatalogQueryKey, fetchCurrenciesFromIpc } from "@/lib/currencies";
 import { formatCountdown, formatFinncaError } from "@/lib/format";
 import { useSessionStore } from "@/stores/sessionStore";
 import { type AppRoute, useUiStore } from "@/stores/uiStore";
@@ -30,28 +22,7 @@ interface RouteMeta {
   icon: LucideIcon;
 }
 
-const ROUTE_METADATA: Record<
-  Exclude<AppRoute, "settings" | "currencies" | "accounts" | "ledger">,
-  RouteMeta
-> = {
-  overview: {
-    tag: "WORKBENCH // OVERVIEW",
-    title: "Overview",
-    description: "Live vault telemetry, double-entry posture, and security summary.",
-    emptyHeading: "Encrypted Ledger Initialized",
-    emptyBody:
-      "This vault is unlocked and balanced with zero posted journal anomalies. Journal posting workflows and financial summaries will populate here directly from verified double-entry records.",
-    icon: LayoutDashboard,
-  },
-  reports: {
-    tag: "WORKBENCH // REPORTS",
-    title: "Reports",
-    description: "Trial balance, balance sheet, income statement, and cash-flow statements.",
-    emptyHeading: "Awaiting Posted Entries",
-    emptyBody:
-      "Trial balance verification and period-locked financial reports derive exclusively from immutable posted journal lines without synthetic estimates.",
-    icon: BarChart3,
-  },
+const ROUTE_METADATA: Record<Extract<AppRoute, "planning">, RouteMeta> = {
   planning: {
     tag: "WORKBENCH // PLANNING",
     title: "Planning",
@@ -70,161 +41,9 @@ function formatPolicyLabel(policy?: AccountingPolicy): string {
   return policy === "StrictAudit" ? "Strict Audit" : "Flexible Personal";
 }
 
-interface CurrenciesWorkbenchProps {
-  baseCurrency: string;
-  onOpenSettings: () => void;
-}
-
-function CurrenciesWorkbench({ baseCurrency, onOpenSettings }: CurrenciesWorkbenchProps) {
-  const vaultId = useSessionStore((state) => state.session?.vaultId);
-  const [filter, setFilter] = useState("");
-  const currenciesQuery = useQuery({
-    queryKey: currenciesCatalogQueryKey(vaultId),
-    queryFn: fetchCurrenciesFromIpc,
-  });
-
-  const filteredCurrencies = useMemo(() => {
-    const list = currenciesQuery.data ?? [];
-    const normalized = filter.trim().toLowerCase();
-    if (!normalized) {
-      return list;
-    }
-    return list.filter(
-      (item) =>
-        item.code.toLowerCase().includes(normalized) ||
-        item.name.toLowerCase().includes(normalized) ||
-        item.symbol.toLowerCase().includes(normalized),
-    );
-  }, [currenciesQuery.data, filter]);
-
-  return (
-    <div className="mx-auto flex w-full max-w-5xl flex-col gap-5 px-6 py-5">
-      <div className="flex flex-wrap items-start justify-between gap-4 border-b border-hairline pb-4">
-        <div>
-          <p className="font-mono text-[10px] uppercase tracking-[0.08em] text-ink-muted">
-            {"WORKBENCH // CURRENCIES"}
-          </p>
-          <h1 className="mt-1 text-base font-semibold tracking-tight text-ink">Currencies</h1>
-          <p className="mt-0.5 text-xs text-ink-muted">
-            Live ISO-4217 and custom precision catalog loaded directly from encrypted vault storage.
-          </p>
-        </div>
-
-        <div className="flex items-center gap-2">
-          <Badge tone="accent" mono>
-            BASE: {baseCurrency}
-          </Badge>
-          <Button
-            type="button"
-            variant="secondary"
-            size="sm"
-            leftIcon={<Settings className="h-3.5 w-3.5" />}
-            onClick={onOpenSettings}
-          >
-            Change Base Currency
-          </Button>
-        </div>
-      </div>
-
-      <Panel>
-        <PanelHeader
-          title="Vault Currency Registry"
-          description={
-            currenciesQuery.data
-              ? `${currenciesQuery.data.length} currencies registered in this vault`
-              : "Querying live currency catalog..."
-          }
-          actions={
-            <div className="w-64">
-              <Input
-                inputSize="sm"
-                value={filter}
-                onChange={(event) => setFilter(event.target.value)}
-                placeholder="Filter by code, name, or symbol..."
-                leadingSlot={<Search className="h-3.5 w-3.5" />}
-              />
-            </div>
-          }
-        />
-        <PanelBody compact>
-          {currenciesQuery.isError ? (
-            <div
-              role="alert"
-              className="flex items-center justify-between gap-3 rounded-sm border border-negative-border bg-negative-subtle px-3 py-2 text-xs text-negative"
-            >
-              <span>
-                {currenciesQuery.error instanceof Error
-                  ? currenciesQuery.error.message
-                  : "Failed to load currency catalog."}
-              </span>
-              <Button size="xs" variant="secondary" onClick={() => void currenciesQuery.refetch()}>
-                Retry
-              </Button>
-            </div>
-          ) : (
-            <div className="max-h-[420px] overflow-y-auto">
-              <table className="w-full border-collapse text-left text-xs">
-                <thead>
-                  <tr className="border-b border-hairline font-mono text-[10px] uppercase tracking-wider text-ink-muted">
-                    <th className="px-3 py-2 font-medium">Code</th>
-                    <th className="px-3 py-2 font-medium">Name</th>
-                    <th className="px-3 py-2 font-medium">Symbol</th>
-                    <th className="px-3 py-2 font-medium">Minor Units</th>
-                    <th className="px-3 py-2 text-right font-medium">Role</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-hairline">
-                  {filteredCurrencies.map((currency) => {
-                    const isBase = currency.code === baseCurrency;
-                    return (
-                      <tr key={currency.code} className="hover:bg-hover/60">
-                        <td className="px-3 py-2 font-mono font-medium text-ink">
-                          {currency.code}
-                        </td>
-                        <td className="px-3 py-2 text-ink-secondary">{currency.name}</td>
-                        <td className="px-3 py-2 font-mono text-ink-muted">{currency.symbol}</td>
-                        <td className="px-3 py-2 font-mono text-ink-muted tabular-nums">
-                          10^{currency.exponent}
-                        </td>
-                        <td className="px-3 py-2 text-right">
-                          {isBase ? (
-                            <Badge tone="accent" mono size="xs">
-                              BASE
-                            </Badge>
-                          ) : currency.isCustom ? (
-                            <Badge tone="info" size="xs">
-                              Custom
-                            </Badge>
-                          ) : (
-                            <Badge tone="neutral" size="xs">
-                              ISO-4217
-                            </Badge>
-                          )}
-                        </td>
-                      </tr>
-                    );
-                  })}
-                  {filteredCurrencies.length === 0 && !currenciesQuery.isLoading && (
-                    <tr>
-                      <td colSpan={5} className="px-3 py-6 text-center text-xs text-ink-muted">
-                        No currencies match "{filter}".
-                      </td>
-                    </tr>
-                  )}
-                </tbody>
-              </table>
-            </div>
-          )}
-        </PanelBody>
-      </Panel>
-    </div>
-  );
-}
-
 /**
- * Primary unlocked workspace router switching between live Settings, live
- * multi-currency catalog, and clean utilitarian foundation views backed solely
- * by real Rust IPC vault metadata.
+ * Primary unlocked workspace router switching across live Overview, Ledger,
+ * Accounts, Reports, Currencies & FX Desk, Settings, and Planning views.
  */
 export function WorkspaceRouter() {
   const activeRoute = useUiStore((state) => state.activeRoute);
@@ -294,14 +113,16 @@ export function WorkspaceRouter() {
   const resolvedBaseCurrency = settingsQuery.data?.baseCurrency ?? session.baseCurrency;
   const resolvedTimeoutSeconds = settingsQuery.data?.timeoutSeconds ?? session.timeoutSeconds;
 
+  if (activeRoute === "overview") {
+    return <OverviewPage key={session.vaultId} />;
+  }
+
+  if (activeRoute === "reports") {
+    return <ReportsPage key={session.vaultId} />;
+  }
+
   if (activeRoute === "currencies") {
-    return (
-      <CurrenciesWorkbench
-        key={session.vaultId}
-        baseCurrency={resolvedBaseCurrency}
-        onOpenSettings={() => setActiveRoute("settings")}
-      />
-    );
+    return <CurrenciesPage key={session.vaultId} baseCurrency={resolvedBaseCurrency} />;
   }
 
   if (activeRoute === "accounts") {
@@ -403,7 +224,7 @@ export function WorkspaceRouter() {
           }
           actions={
             <Badge tone="neutral" mono size="xs">
-              PHASE 1 FOUNDATION
+              PHASE 4 PLANNED
             </Badge>
           }
         />
@@ -427,7 +248,7 @@ export function WorkspaceRouter() {
               leftIcon={<Coins className="h-3.5 w-3.5" />}
               onClick={() => setActiveRoute("currencies")}
             >
-              Inspect Currency Catalog
+              Open FX Desk
             </Button>
             <Button
               type="button"

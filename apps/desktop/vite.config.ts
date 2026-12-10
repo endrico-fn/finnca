@@ -40,6 +40,15 @@ export default defineConfig({
               name: "vendor-data",
               test: /[\\/]node_modules[\\/](?:\.pnpm[\\/][^\\/]+[\\/]node_modules[\\/])?(?:@tanstack|zustand|@tauri-apps)[\\/]/,
             },
+            {
+              name: "vendor-zrender",
+              priority: 10,
+              test: /[\\/]node_modules[\\/](?:\.pnpm[\\/][^\\/]+[\\/]node_modules[\\/])?zrender[\\/]/,
+            },
+            {
+              name: "vendor-echarts",
+              test: /[\\/]node_modules[\\/](?:\.pnpm[\\/][^\\/]+[\\/]node_modules[\\/])?echarts[\\/]/,
+            },
           ],
         },
       },

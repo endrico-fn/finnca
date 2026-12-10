@@ -1,0 +1,490 @@
+import { QueryClientProvider } from "@tanstack/react-query";
+import { act, render, screen, waitFor, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import {
+  balanceSheetQueryKey,
+  buildReportExportFilename,
+  cashFlowStatementQueryKey,
+  formatMinorPlainDecimal,
+  incomeStatementQueryKey,
+  REPORTS_QUERY_KEY,
+  ReportsPage,
+  serializeReportToCsv,
+  serializeReportToJson,
+  trialBalanceQueryKey,
+  visualAnalyticsQueryKey,
+} from "@/features/reports";
+import {
+  type BalanceSheetReport_Serialize,
+  type CashFlowStatementReport_Serialize,
+  commands,
+  type IncomeStatementReport_Serialize,
+  type TrialBalanceReport,
+  type VisualAnalyticsReport_Serialize,
+} from "@/lib/bindings";
+import { queryClient } from "@/lib/queryClient";
+import { useSessionStore } from "@/stores/sessionStore";
+import { useUiStore } from "@/stores/uiStore";
+
+const SAMPLE_INCOME: IncomeStatementReport_Serialize = {
+  baseCurrency: "USD",
+  baseSymbol: "$",
+  baseExponent: 2,
+  dateFrom: "2026-01-01",
+  dateTo: "2026-03-31",
+  priorDateFrom: null,
+  priorDateTo: null,
+  incomeLines: [
+    {
+      accountId: "acc-salary",
+      path: "Income:Salary",
+      groupPrefix: "Income:Salary",
+      nativeCurrency: "USD",
+      nativeSymbol: "$",
+      nativeExponent: 2,
+      nativeMinor: 9_000_00,
+      baseMinor: 9_000_00,
+      priorBaseMinor: null,
+      deltaPct: null,
+    },
+  ],
+  expenseLines: [
+    {
+      accountId: "acc-cloud",
+      path: "Expenses:Business:Cloud",
+      groupPrefix: "Expenses:Business",
+      nativeCurrency: "EUR",
+      nativeSymbol: "€",
+      nativeExponent: 2,
+      nativeMinor: 1_800_00,
+      baseMinor: 2_000_00,
+      priorBaseMinor: null,
+      deltaPct: null,
+    },
+  ],
+  totalIncomeMinor: 9_000_00,
+  totalExpenseMinor: 2_000_00,
+  netIncomeMinor: 7_000_00,
+  priorNetIncomeMinor: null,
+  netIncomeDeltaPct: null,
+  missingFxCurrencies: [],
+};
+
+const SAMPLE_BALANCE_SHEET: BalanceSheetReport_Serialize = {
+  baseCurrency: "USD",
+  baseSymbol: "$",
+  baseExponent: 2,
+  asOfDate: "2026-03-31",
+  fiscalYearStart: "2026-01-01",
+  assetLines: [
+    {
+      accountId: "acc-bank",
+      path: "Assets:Bank:Mercury",
+      groupPrefix: "Assets:Bank",
+      nativeCurrency: "USD",
+      nativeSymbol: "$",
+      nativeExponent: 2,
+      nativeMinor: 15_000_00,
+      baseMinor: 15_000_00,
+      priorBaseMinor: null,
+      deltaPct: null,
+    },
+  ],
+  liabilityLines: [
+    {
+      accountId: "acc-card",
+      path: "Liabilities:Card:Visa",
+      groupPrefix: "Liabilities:Card",
+      nativeCurrency: "USD",
+      nativeSymbol: "$",
+      nativeExponent: 2,
+      nativeMinor: 2_000_00,
+      baseMinor: 2_000_00,
+      priorBaseMinor: null,
+      deltaPct: null,
+    },
+  ],
+  equityLines: [
+    {
+      accountId: "acc-eq",
+      path: "Equity:Opening-Balances",
+      groupPrefix: "Equity:Opening-Balances",
+      nativeCurrency: "USD",
+      nativeSymbol: "$",
+      nativeExponent: 2,
+      nativeMinor: 5_000_00,
+      baseMinor: 5_000_00,
+      priorBaseMinor: null,
+      deltaPct: null,
+    },
+  ],
+  totalAssetsMinor: 15_000_00,
+  totalLiabilitiesMinor: 2_000_00,
+  totalEquityMinor: 5_000_00,
+  retainedEarningsMinor: 1_000_00,
+  currentPeriodNetIncomeMinor: 7_000_00,
+  translationAdjustmentMinor: 0,
+  totalLiabilitiesAndEquityMinor: 15_000_00,
+  equationBalanced: true,
+  missingFxCurrencies: [],
+};
+
+const SAMPLE_CASH_FLOW: CashFlowStatementReport_Serialize = {
+  baseCurrency: "USD",
+  baseSymbol: "$",
+  baseExponent: 2,
+  dateFrom: "2026-01-01",
+  dateTo: "2026-03-31",
+  cashAccountLines: [
+    {
+      accountId: "acc-bank",
+      path: "Assets:Bank:Mercury",
+      groupPrefix: "Assets:Bank",
+      nativeCurrency: "USD",
+      nativeSymbol: "$",
+      nativeExponent: 2,
+      nativeMinor: 7_000_00,
+      baseMinor: 7_000_00,
+      priorBaseMinor: null,
+      deltaPct: null,
+    },
+  ],
+  inflowCategories: [{ pathPrefix: "Income:Salary", amountMinor: 9_000_00, sharePct: "100.0" }],
+  outflowCategories: [
+    { pathPrefix: "Expenses:Business", amountMinor: 2_000_00, sharePct: "100.0" },
+  ],
+  totalInflowMinor: 9_000_00,
+  totalOutflowMinor: 2_000_00,
+  netCashChangeMinor: 7_000_00,
+  missingFxCurrencies: [],
+};
+
+const SAMPLE_TRIAL_BALANCE: TrialBalanceReport = {
+  asOfDate: "2026-03-31",
+  rows: [
+    {
+      accountId: "acc-bank",
+      path: "Assets:Bank:Mercury",
+      accountType: "Asset",
+      isSystem: false,
+      currencyCode: "USD",
+      symbol: "$",
+      exponent: 2,
+      debitMinor: 15_000_00,
+      creditMinor: 0,
+      endingBalanceMinor: 15_000_00,
+    },
+    {
+      accountId: "acc-fx-usd",
+      path: "Trading:FX:USD",
+      accountType: "Trading",
+      isSystem: true,
+      currencyCode: "USD",
+      symbol: "$",
+      exponent: 2,
+      debitMinor: 0,
+      creditMinor: 15_000_00,
+      endingBalanceMinor: -15_000_00,
+    },
+  ],
+  totals: [
+    {
+      currencyCode: "USD",
+      symbol: "$",
+      exponent: 2,
+      totalDebitMinor: 15_000_00,
+      totalCreditMinor: 15_000_00,
+      balanced: true,
+    },
+  ],
+  allBalanced: true,
+};
+
+const SAMPLE_ANALYTICS: VisualAnalyticsReport_Serialize = {
+  baseCurrency: "USD",
+  baseSymbol: "$",
+  baseExponent: 2,
+  dateFrom: "2026-01-01",
+  dateTo: "2026-03-31",
+  expenseBreakdown: [
+    { pathPrefix: "Expenses:Business", amountMinor: 1_500_00, sharePct: "75.0" },
+    { pathPrefix: "Expenses:Living", amountMinor: 500_00, sharePct: "25.0" },
+  ],
+  dailySpending: [
+    { date: "2026-03-01", outflowMinor: 1_500_00 },
+    { date: "2026-03-15", outflowMinor: 500_00 },
+  ],
+  currencyExposure: [
+    {
+      currencyCode: "USD",
+      symbol: "$",
+      exponent: 2,
+      assetsMinor: 15_000_00,
+      liabilitiesMinor: 2_000_00,
+      netNativeMinor: 13_000_00,
+      tradingPositionMinor: 0,
+      baseEquivalentMinor: 13_000_00,
+      latestRateDecimal: "1",
+    },
+  ],
+  avgMonthlyBurnMinor: 1_000_00,
+  liquidAssetsMinor: 15_000_00,
+  runwayMonths: "15.0",
+  missingFxCurrencies: ["JPY"],
+};
+
+function renderReportsPage() {
+  return render(
+    <QueryClientProvider client={queryClient}>
+      <ReportsPage />
+    </QueryClientProvider>,
+  );
+}
+
+describe("ReportsPage Financial Statements & Visual Analytics", () => {
+  beforeEach(() => {
+    queryClient.clear();
+
+    useSessionStore.setState({
+      status: "unlocked",
+      session: {
+        vaultId: "vault-1",
+        vaultName: "Studio Books",
+        filePath: "/tmp/studio.finnca",
+        baseCurrency: "USD",
+        timeoutSeconds: 900,
+        accountCount: 6,
+      },
+      vaults: [],
+      activeVaultId: "vault-1",
+      warningSeconds: null,
+      lockReason: null,
+    });
+
+    useUiStore.setState({
+      activeRoute: "reports",
+      sidebarCollapsed: false,
+      privacyMode: false,
+      commandPaletteOpen: false,
+      vaultManagerOpen: false,
+      quickEntryFocusNonce: 0,
+      pendingQuickEntryFocus: false,
+      createAccountRequestNonce: 0,
+      pendingCreateAccount: false,
+      ledgerAccountPrefixFilter: null,
+      toasts: [],
+    });
+
+    vi.spyOn(commands, "getIncomeStatement").mockImplementation(
+      async (_from, _to, comparePrior) => ({
+        status: "ok",
+        data: comparePrior
+          ? {
+              ...SAMPLE_INCOME,
+              priorDateFrom: "2025-10-01",
+              priorDateTo: "2025-12-31",
+              priorNetIncomeMinor: 5_000_00,
+              netIncomeDeltaPct: "+40.0",
+              incomeLines: SAMPLE_INCOME.incomeLines.map((line) => ({
+                ...line,
+                priorBaseMinor: 7_000_00,
+                deltaPct: "+28.6",
+              })),
+            }
+          : SAMPLE_INCOME,
+      }),
+    );
+    vi.spyOn(commands, "getBalanceSheet").mockResolvedValue({
+      status: "ok",
+      data: SAMPLE_BALANCE_SHEET,
+    });
+    vi.spyOn(commands, "getCashFlowStatement").mockResolvedValue({
+      status: "ok",
+      data: SAMPLE_CASH_FLOW,
+    });
+    vi.spyOn(commands, "getTrialBalance").mockResolvedValue({
+      status: "ok",
+      data: SAMPLE_TRIAL_BALANCE,
+    });
+    vi.spyOn(commands, "getVisualAnalytics").mockResolvedValue({
+      status: "ok",
+      data: SAMPLE_ANALYTICS,
+    });
+  });
+
+  afterEach(() => {
+    vi.restoreAllMocks();
+    queryClient.clear();
+  });
+
+  it("uses_vault_scoped_query_keys_under_reports_prefix", () => {
+    expect(REPORTS_QUERY_KEY[0]).toBe("reports");
+    expect(incomeStatementQueryKey("vault-1", "2026-01-01", "2026-03-31", false)).not.toEqual(
+      incomeStatementQueryKey("vault-2", "2026-01-01", "2026-03-31", false),
+    );
+    expect(balanceSheetQueryKey("vault-1", "2026-03-31")[0]).toBe("reports");
+    expect(cashFlowStatementQueryKey("vault-1", "2026-01-01", "2026-03-31")[0]).toBe("reports");
+    expect(trialBalanceQueryKey("vault-1", "2026-03-31")[0]).toBe("reports");
+    expect(visualAnalyticsQueryKey("vault-1", "2026-01-01", "2026-03-31")[0]).toBe("reports");
+  });
+
+  it("renders_income_statement_and_toggles_prior_period_comparison", async () => {
+    const user = userEvent.setup();
+    renderReportsPage();
+
+    expect((await screen.findAllByText("$9,000.00")).length).toBeGreaterThan(0);
+    expect(screen.getAllByText("$2,000.00").length).toBeGreaterThan(0);
+    expect(screen.getByText("+$7,000.00")).toBeInTheDocument();
+    expect(screen.getByText("€1,800.00")).toBeInTheDocument();
+
+    await user.click(screen.getByRole("button", { name: /Compare Prior Period/i }));
+
+    await waitFor(() => {
+      expect(commands.getIncomeStatement).toHaveBeenCalledWith(
+        expect.any(String),
+        expect.any(String),
+        true,
+      );
+      expect(screen.getByText("+40.0%")).toBeInTheDocument();
+      expect(screen.getByText("+28.6%")).toBeInTheDocument();
+    });
+
+    // Privacy Mode hides all statement numbers
+    act(() => {
+      useUiStore.getState().setPrivacyMode(true);
+    });
+    await waitFor(() => {
+      expect(screen.queryByText("$9,000.00")).not.toBeInTheDocument();
+      expect(screen.queryByText("+40.0%")).not.toBeInTheDocument();
+    });
+  });
+
+  it("switches_across_balance_sheet_cash_flow_trial_balance_and_visual_analytics", async () => {
+    const user = userEvent.setup();
+    renderReportsPage();
+
+    await screen.findAllByText("$9,000.00");
+
+    // Balance Sheet tab
+    await user.click(screen.getByRole("tab", { name: "Balance Sheet" }));
+    expect(await screen.findByText("A = L + E ✓ Balanced")).toBeInTheDocument();
+    expect(screen.getByText("Virtual Retained Earnings (Prior Fiscal Years)")).toBeInTheDocument();
+    expect(screen.getByText("+$1,000.00")).toBeInTheDocument();
+
+    // Cash Flow tab
+    await user.click(screen.getByRole("tab", { name: "Cash Flow" }));
+    expect(await screen.findByText("Cash & Asset Accounts Net Movement")).toBeInTheDocument();
+    expect(screen.getByText("Inflow Category Breakdown")).toBeInTheDocument();
+    expect(screen.getByText("Outflow Category Breakdown")).toBeInTheDocument();
+
+    // Trial Balance tab
+    await user.click(screen.getByRole("tab", { name: "Trial Balance" }));
+    expect(await screen.findByText("All Currencies Balanced ✓")).toBeInTheDocument();
+    expect(screen.getByText("SYSTEM")).toBeInTheDocument();
+    expect(screen.getByTitle("Trading:FX:USD")).toBeInTheDocument();
+
+    // Filter Trial Balance rows
+    await user.type(screen.getByPlaceholderText("Filter account path or currency..."), "Mercury");
+    await waitFor(() => {
+      expect(screen.getByTitle("Assets:Bank:Mercury")).toBeInTheDocument();
+      expect(screen.queryByTitle("Trading:FX:USD")).not.toBeInTheDocument();
+    });
+
+    // Visual Analytics tab + Missing FX warning banner
+    await user.click(screen.getByRole("tab", { name: "Visual Analytics" }));
+    expect(await screen.findByText("$1,000.00")).toBeInTheDocument();
+    expect(screen.getByText("15.0 mo")).toBeInTheDocument();
+    expect(screen.getByTestId("analytics-expense-chart")).toHaveAttribute(
+      "data-chart-fallback",
+      "true",
+    );
+    expect(screen.getByTestId("analytics-heatmap-chart")).toHaveAttribute(
+      "data-chart-fallback",
+      "true",
+    );
+    expect(screen.getByTestId("analytics-exposure-chart")).toHaveAttribute(
+      "data-chart-fallback",
+      "true",
+    );
+
+    // Toggle Expense Breakdown to Treemap
+    await user.click(screen.getByRole("button", { name: "Treemap" }));
+
+    const fxBanner = screen.getByRole("status", { name: "Missing FX rates warning" });
+    expect(within(fxBanner).getByText("JPY")).toBeInTheDocument();
+  });
+
+  it("serializes_and_exports_csv_and_json_cleanly", async () => {
+    const user = userEvent.setup();
+    const createObjectUrlSpy = vi.spyOn(URL, "createObjectURL").mockReturnValue("blob:finnca-test");
+    const revokeObjectUrlSpy = vi.spyOn(URL, "revokeObjectURL").mockImplementation(() => {});
+    const anchorClickSpy = vi
+      .spyOn(HTMLAnchorElement.prototype, "click")
+      .mockImplementation(() => {});
+
+    // Pure export helper unit checks
+    expect(formatMinorPlainDecimal(125_050, 2)).toBe("1250.50");
+    expect(formatMinorPlainDecimal(-500, 0)).toBe("-500");
+
+    const csv = serializeReportToCsv({ kind: "income", data: SAMPLE_INCOME });
+    expect(csv).toContain("Section,Account Path,Group");
+    expect(csv).toContain("Income,Income:Salary,Income:Salary,USD,9000.00,USD,9000.00");
+    expect(csv).toContain("Summary,Net Income,,,");
+
+    const bsCsv = serializeReportToCsv({ kind: "balance", data: SAMPLE_BALANCE_SHEET });
+    expect(bsCsv).toContain("Virtual Retained Earnings (Prior Periods)");
+    expect(bsCsv).toContain("Total Liabilities & Equity");
+
+    const tbCsv = serializeReportToCsv({ kind: "trial", data: SAMPLE_TRIAL_BALANCE });
+    expect(tbCsv).toContain("TOTAL (USD),,,USD,15000.00,15000.00,BALANCED");
+
+    const json = serializeReportToJson({ kind: "income", data: SAMPLE_INCOME });
+    expect(JSON.parse(json).netIncomeMinor).toBe(700000);
+    expect(buildReportExportFilename({ kind: "balance", data: SAMPLE_BALANCE_SHEET }, "csv")).toBe(
+      "finnca-balance-sheet-2026-03-31.csv",
+    );
+
+    renderReportsPage();
+    await screen.findAllByText("$9,000.00");
+
+    await user.click(screen.getByRole("button", { name: /Export CSV/i }));
+    expect(createObjectUrlSpy).toHaveBeenCalledTimes(1);
+    expect(anchorClickSpy).toHaveBeenCalledTimes(1);
+    expect(revokeObjectUrlSpy).toHaveBeenCalledTimes(1);
+    expect(useUiStore.getState().toasts[0]?.title).toBe("Exported CSV");
+
+    await user.click(screen.getByRole("button", { name: /Export JSON/i }));
+    expect(createObjectUrlSpy).toHaveBeenCalledTimes(2);
+    expect(useUiStore.getState().toasts[1]?.title).toBe("Exported JSON");
+  });
+
+  it("displays_balance_sheet_imbalance_badge_and_masks_visual_analytics_in_privacy_mode", async () => {
+    const user = userEvent.setup();
+    vi.spyOn(commands, "getBalanceSheet").mockResolvedValue({
+      status: "ok",
+      data: {
+        ...SAMPLE_BALANCE_SHEET,
+        totalLiabilitiesAndEquityMinor: 14_000_00,
+        equationBalanced: false,
+      },
+    });
+
+    renderReportsPage();
+    await screen.findAllByText("$9,000.00");
+
+    await user.click(screen.getByRole("tab", { name: "Balance Sheet" }));
+    expect(await screen.findByText("A ≠ L + E · Imbalance")).toBeInTheDocument();
+
+    await user.click(screen.getByRole("tab", { name: "Visual Analytics" }));
+    expect(await screen.findByText("15.0 mo")).toBeInTheDocument();
+
+    act(() => {
+      useUiStore.getState().setPrivacyMode(true);
+    });
+    await waitFor(() => {
+      expect(screen.queryByText("15.0 mo")).not.toBeInTheDocument();
+      expect(screen.queryByText("$1,000.00")).not.toBeInTheDocument();
+    });
+  });
+});
