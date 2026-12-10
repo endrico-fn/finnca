@@ -14,6 +14,17 @@ pub use crypto::KdfParams;
 pub use db::{CURRENT_SCHEMA_VERSION, IntegrityReport, VaultConnection, apply_migrations};
 pub use manager::{CreateVaultInput, VaultManager, VaultSessionInfo};
 pub use registry::{VaultRegistry, VaultSummary};
+pub use repositories::CurrencyMeta;
+pub use repositories::accounts::{
+    AccountDetail, AccountFilter, AccountListItem, AccountPostingSummary, CreateAccountInput,
+    CurrencyBalance, UpdateAccountInput,
+};
+pub use repositories::ledger::{
+    CreateQuickEntryInput, CreateSplitEntryInput, FxSnapshotInfo, LedgerEntryDetail,
+    LedgerEntryRow, LedgerQueryFilter, LedgerQueryPage, PostingDetail, ReverseEntryInput,
+    SplitLineInput, UpdateEntryInput,
+};
+pub use repositories::tags::TagItem;
 pub use session::SessionWatchdog;
 pub use settings::{
     AccountingPolicy, AnimationLevel, EntryMode, UiDensity, VaultSettings, load_settings,

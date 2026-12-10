@@ -6,8 +6,8 @@ use std::path::{Path, PathBuf};
 
 use chrono::Utc;
 use finnca_core::{
-    AccountPath, AccountType, CurrencyDef, FinncaError, StarterTemplate, find_iso4217,
-    iso4217_catalog, starter_accounts,
+    AccountPath, AccountType, CurrencyDef, FinncaError, ReconcileState, StarterTemplate,
+    find_iso4217, iso4217_catalog, starter_accounts,
 };
 use rusqlite::{TransactionBehavior, params};
 use serde::{Deserialize, Serialize};
@@ -17,6 +17,15 @@ use zeroize::Zeroizing;
 use crate::crypto::KdfParams;
 use crate::db::{IntegrityReport, VaultConnection, apply_migrations};
 use crate::registry::{VaultRegistry, VaultSummary};
+use crate::repositories;
+use crate::repositories::accounts::{
+    AccountDetail, AccountFilter, AccountListItem, CreateAccountInput, UpdateAccountInput,
+};
+use crate::repositories::ledger::{
+    CreateQuickEntryInput, CreateSplitEntryInput, LedgerEntryDetail, LedgerQueryFilter,
+    LedgerQueryPage, ReverseEntryInput, UpdateEntryInput,
+};
+use crate::repositories::tags::TagItem;
 use crate::settings::{VaultSettings, load_settings, save_settings, validate_and_normalize};
 
 const MIN_PASSWORD_CHARS: usize = 8;
@@ -588,7 +597,7 @@ impl VaultManager {
         Ok(currencies)
     }
 
-    /// Runs `SQLCipher` HMAC and `SQLite` B-tree integrity verification on the active vault.
+    /// Runs `SQLCipher` HMAC, `SQLite` B-tree, and double-entry trial-balance verification on the active vault.
     ///
     /// # Errors
     ///
@@ -596,6 +605,192 @@ impl VaultManager {
     pub fn audit_integrity(&self) -> Result<IntegrityReport, FinncaError> {
         let active = self.active_vault.as_ref().ok_or(FinncaError::VaultLocked)?;
         active.conn.verify_integrity()
+    }
+
+    /// Lists accounts in the active vault matching `filter`.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`FinncaError::VaultLocked`] if locked, or propagates errors from [`repositories::accounts::list_accounts`].
+    pub fn list_accounts(
+        &self,
+        filter: &AccountFilter,
+    ) -> Result<Vec<AccountListItem>, FinncaError> {
+        let conn = self.active_connection()?.conn();
+        repositories::accounts::list_accounts(conn, filter)
+    }
+
+    /// Fetches account summary metadata, balances, and recent postings for `account_id`.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`FinncaError::VaultLocked`] if locked, or propagates errors from [`repositories::accounts::get_account_detail`].
+    pub fn get_account_detail(
+        &self,
+        account_id: &str,
+        recent_limit: u32,
+    ) -> Result<AccountDetail, FinncaError> {
+        let conn = self.active_connection()?.conn();
+        repositories::accounts::get_account_detail(conn, account_id, recent_limit)
+    }
+
+    /// Creates a new account in the active vault, optionally posting an opening balance entry.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`FinncaError::VaultLocked`] if locked, or propagates errors from [`repositories::accounts::create_account`].
+    pub fn create_account(
+        &mut self,
+        input: CreateAccountInput,
+    ) -> Result<AccountListItem, FinncaError> {
+        let conn = self.active_connection_mut()?.conn_mut();
+        repositories::accounts::create_account(conn, input)
+    }
+
+    /// Renames or updates an existing non-system account in the active vault.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`FinncaError::VaultLocked`] if locked, or propagates errors from [`repositories::accounts::update_account`].
+    pub fn update_account(
+        &mut self,
+        input: UpdateAccountInput,
+    ) -> Result<AccountListItem, FinncaError> {
+        let conn = self.active_connection_mut()?.conn_mut();
+        repositories::accounts::update_account(conn, input)
+    }
+
+    /// Archives or unarchives a non-system account in the active vault.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`FinncaError::VaultLocked`] if locked, or propagates errors from [`repositories::accounts::archive_account`].
+    pub fn archive_account(
+        &mut self,
+        account_id: &str,
+        archived: bool,
+    ) -> Result<AccountListItem, FinncaError> {
+        let conn = self.active_connection_mut()?.conn_mut();
+        repositories::accounts::archive_account(conn, account_id, archived)
+    }
+
+    /// Queries paginated ledger journal entry rows matching `filter`.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`FinncaError::VaultLocked`] if locked, or propagates errors from [`repositories::ledger::query_entries`].
+    pub fn query_entries(
+        &self,
+        filter: &LedgerQueryFilter,
+    ) -> Result<LedgerQueryPage, FinncaError> {
+        let conn = self.active_connection()?.conn();
+        repositories::ledger::query_entries(conn, filter)
+    }
+
+    /// Fetches full details for a single journal entry in the active vault.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`FinncaError::VaultLocked`] if locked, or propagates errors from [`repositories::ledger::get_entry`].
+    pub fn get_entry(&self, entry_id: &str) -> Result<LedgerEntryDetail, FinncaError> {
+        let conn = self.active_connection()?.conn();
+        repositories::ledger::get_entry(conn, entry_id)
+    }
+
+    /// Atomically creates a two-account quick journal entry in the active vault.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`FinncaError::VaultLocked`] if locked, or propagates errors from [`repositories::ledger::create_quick_entry`].
+    pub fn create_quick_entry(
+        &mut self,
+        input: CreateQuickEntryInput,
+    ) -> Result<LedgerEntryDetail, FinncaError> {
+        let conn = self.active_connection_mut()?.conn_mut();
+        repositories::ledger::create_quick_entry(conn, input)
+    }
+
+    /// Atomically creates a multi-line split journal entry in the active vault.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`FinncaError::VaultLocked`] if locked, or propagates errors from [`repositories::ledger::create_split_entry`].
+    pub fn create_split_entry(
+        &mut self,
+        input: CreateSplitEntryInput,
+    ) -> Result<LedgerEntryDetail, FinncaError> {
+        let conn = self.active_connection_mut()?.conn_mut();
+        repositories::ledger::create_split_entry(conn, input)
+    }
+
+    /// Atomically updates an editable journal entry in the active vault.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`FinncaError::VaultLocked`] if locked, or propagates errors from [`repositories::ledger::update_entry`].
+    pub fn update_entry(
+        &mut self,
+        input: UpdateEntryInput,
+    ) -> Result<LedgerEntryDetail, FinncaError> {
+        let conn = self.active_connection_mut()?.conn_mut();
+        repositories::ledger::update_entry(conn, input)
+    }
+
+    /// Creates a linked storno reversal for a posted entry in the active vault.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`FinncaError::VaultLocked`] if locked, or propagates errors from [`repositories::ledger::reverse_entry`].
+    pub fn reverse_entry(
+        &mut self,
+        input: ReverseEntryInput,
+    ) -> Result<LedgerEntryDetail, FinncaError> {
+        let conn = self.active_connection_mut()?.conn_mut();
+        repositories::ledger::reverse_entry(conn, input)
+    }
+
+    /// Transitions a balanced `Draft` journal entry to `Posted` in the active vault.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`FinncaError::VaultLocked`] if locked, or propagates errors from [`repositories::ledger::post_draft_entry`].
+    pub fn post_draft_entry(&mut self, entry_id: &str) -> Result<LedgerEntryDetail, FinncaError> {
+        let conn = self.active_connection_mut()?.conn_mut();
+        repositories::ledger::post_draft_entry(conn, entry_id)
+    }
+
+    /// Toggles postings between `Uncleared` and `Cleared` in the active vault.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`FinncaError::VaultLocked`] if locked, or propagates errors from [`repositories::ledger::update_posting_reconcile_state`].
+    pub fn update_posting_reconcile_state(
+        &mut self,
+        posting_ids: &[String],
+        target_state: ReconcileState,
+    ) -> Result<Vec<String>, FinncaError> {
+        let conn = self.active_connection_mut()?.conn_mut();
+        repositories::ledger::update_posting_reconcile_state(conn, posting_ids, target_state)
+    }
+
+    /// Deletes an editable journal entry in the active vault and returns affected `account_id`s.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`FinncaError::VaultLocked`] if locked, or propagates errors from [`repositories::ledger::delete_entry`].
+    pub fn delete_entry(&mut self, entry_id: &str) -> Result<Vec<String>, FinncaError> {
+        let conn = self.active_connection_mut()?.conn_mut();
+        repositories::ledger::delete_entry(conn, entry_id)
+    }
+
+    /// Lists all tags stored in the active vault ordered by name.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`FinncaError::VaultLocked`] if locked, or propagates errors from [`repositories::tags::list_tags`].
+    pub fn list_tags(&self) -> Result<Vec<TagItem>, FinncaError> {
+        let conn = self.active_connection()?.conn();
+        repositories::tags::list_tags(conn)
     }
 
     /// Returns a shared reference to the active [`VaultConnection`].

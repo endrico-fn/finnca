@@ -25,9 +25,13 @@ pub struct IntegrityReport {
     pub cipher_ok: bool,
     /// Whether `PRAGMA integrity_check` returned `"ok"`.
     pub sqlite_ok: bool,
+    /// Whether all non-`Draft` ledger postings sum to zero across every currency.
+    pub trial_balance_ok: bool,
+    /// Currencies whose non-`Draft` postings have a non-zero net sum.
+    pub drift_currencies: Vec<String>,
     /// Underlying `SQLCipher` runtime version reported by `PRAGMA cipher_version`.
     pub cipher_version: String,
-    /// Any integrity diagnostics emitted by `SQLCipher` or `SQLite`.
+    /// Any integrity diagnostics emitted by `SQLCipher`, `SQLite`, or the trial-balance check.
     pub details: Vec<String>,
 }
 
@@ -166,11 +170,12 @@ impl VaultConnection {
         &self.header
     }
 
-    /// Verifies both `SQLCipher` HMAC page integrity and `SQLite` B-tree structural integrity.
+    /// Verifies `SQLCipher` HMAC page integrity, `SQLite` B-tree structural integrity, and
+    /// per-currency double-entry trial balance zero-sum invariants.
     ///
     /// # Errors
     ///
-    /// Returns [`FinncaError::StorageError`] if the integrity pragmas cannot be queried.
+    /// Returns [`FinncaError::StorageError`] if the integrity pragmas or ledger tables cannot be queried.
     pub fn verify_integrity(&self) -> Result<IntegrityReport, FinncaError> {
         let cipher_version: String = self
             .conn
@@ -189,9 +194,14 @@ impl VaultConnection {
             details.extend(sqlite_rows);
         }
 
+        let (trial_balance_ok, drift_currencies, drift_details) = audit_trial_balance(&self.conn)?;
+        details.extend(drift_details);
+
         Ok(IntegrityReport {
             cipher_ok,
             sqlite_ok,
+            trial_balance_ok,
+            drift_currencies,
             cipher_version,
             details,
         })
@@ -365,6 +375,54 @@ fn open_sqlcipher_connection(
     Ok(conn)
 }
 
+fn audit_trial_balance(conn: &Connection) -> Result<(bool, Vec<String>, Vec<String>), FinncaError> {
+    let has_ledger_tables: bool = conn
+        .query_row(
+            "SELECT (
+                 SELECT COUNT(*) FROM sqlite_master
+                 WHERE type = 'table' AND name IN ('postings', 'journal_entries')
+             ) = 2",
+            [],
+            |row| row.get(0),
+        )
+        .map_err(|err| map_rusqlite_error("failed to check ledger table presence", &err))?;
+
+    if !has_ledger_tables {
+        return Ok((true, Vec::new(), Vec::new()));
+    }
+
+    let mut stmt = conn
+        .prepare(
+            "SELECT p.currency_code, SUM(p.amount_minor)
+             FROM postings p
+             JOIN journal_entries e ON e.id = p.entry_id
+             WHERE e.status != 'Draft'
+             GROUP BY p.currency_code
+             HAVING SUM(p.amount_minor) != 0
+             ORDER BY p.currency_code ASC",
+        )
+        .map_err(|err| map_rusqlite_error("failed to prepare trial balance audit query", &err))?;
+
+    let rows = stmt
+        .query_map([], |row| {
+            Ok((row.get::<_, String>(0)?, row.get::<_, i64>(1)?))
+        })
+        .map_err(|err| map_rusqlite_error("failed to execute trial balance audit query", &err))?;
+
+    let mut drift_currencies = Vec::new();
+    let mut drift_details = Vec::new();
+    for row_res in rows {
+        let (currency, delta_minor) =
+            row_res.map_err(|err| map_rusqlite_error("failed reading trial balance row", &err))?;
+        drift_details.push(format!(
+            "trial balance drift for {currency}: net sum {delta_minor} minor units"
+        ));
+        drift_currencies.push(currency);
+    }
+
+    Ok((drift_currencies.is_empty(), drift_currencies, drift_details))
+}
+
 fn collect_single_column_pragma(
     conn: &Connection,
     pragma_sql: &str,
@@ -443,11 +501,34 @@ mod tests {
         let report = IntegrityReport {
             cipher_ok: true,
             sqlite_ok: true,
+            trial_balance_ok: true,
+            drift_currencies: Vec::new(),
             cipher_version: "4.20.0".to_string(),
             details: Vec::new(),
         };
         assert!(report.cipher_ok);
         assert!(report.sqlite_ok);
+        assert!(report.trial_balance_ok);
+        assert_eq!(report.drift_currencies, Vec::<String>::new());
         assert_eq!(report.cipher_version, "4.20.0");
+    }
+
+    #[test]
+    fn verify_integrity_handles_premigration_vault_cleanly()
+    -> Result<(), Box<dyn std::error::Error>> {
+        let dir = tempfile::tempdir()?;
+        let path = dir.path().join("premigration.finnca");
+        let conn = super::VaultConnection::create_new(
+            &path,
+            "premigration-pass",
+            crate::crypto::KdfParams::fast_for_tests(),
+        )?;
+        let report = conn.verify_integrity()?;
+        assert!(report.cipher_ok);
+        assert!(report.sqlite_ok);
+        assert!(report.trial_balance_ok);
+        assert_eq!(report.drift_currencies, Vec::<String>::new());
+        assert_eq!(report.details, Vec::<String>::new());
+        Ok(())
     }
 }

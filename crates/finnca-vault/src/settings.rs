@@ -58,14 +58,14 @@ pub enum EntryMode {
 }
 
 impl EntryMode {
-    const fn as_str(self) -> &'static str {
+    pub(crate) const fn as_str(self) -> &'static str {
         match self {
             Self::Quick => "Quick",
             Self::Split => "Split",
         }
     }
 
-    fn parse(raw: &str) -> Result<Self, FinncaError> {
+    pub(crate) fn from_str_db(raw: &str) -> Result<Self, FinncaError> {
         match raw {
             "Quick" => Ok(Self::Quick),
             "Split" => Ok(Self::Split),
@@ -366,7 +366,7 @@ fn apply_meta_entry(
             settings.date_format = trimmed.to_string();
         }
         KEY_DEFAULT_ENTRY_MODE => {
-            settings.default_entry_mode = EntryMode::parse(value)?;
+            settings.default_entry_mode = EntryMode::from_str_db(value)?;
         }
         KEY_TIMEOUT_SECONDS => {
             settings.timeout_seconds = value.parse().map_err(|err| FinncaError::StorageError {

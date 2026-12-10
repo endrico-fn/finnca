@@ -1,6 +1,8 @@
 //! Persistence repositories and shared double-entry database helpers.
 
 pub mod accounts;
+pub mod ledger;
+pub mod tags;
 
 use chrono::Utc;
 use finnca_core::{
