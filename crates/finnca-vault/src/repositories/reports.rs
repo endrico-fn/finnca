@@ -463,7 +463,6 @@ pub fn get_overview_metrics(
         &mut missing_fx,
     )?;
 
-    let mut prior_missing_fx = BTreeSet::new();
     let prior_snapshot = compute_asset_liability_snapshot(
         postings
             .iter()
@@ -471,7 +470,7 @@ pub fn get_overview_metrics(
         &prev_month_end,
         &base_meta,
         &rates,
-        &mut prior_missing_fx,
+        &mut missing_fx,
     )?;
 
     let net_worth_minor = checked_sub_i64(
@@ -500,7 +499,7 @@ pub fn get_overview_metrics(
             .filter(|row| row.entry_date >= prev_month_start && row.entry_date <= prev_month_end),
         &base_meta,
         &rates,
-        &mut prior_missing_fx,
+        &mut missing_fx,
     )?;
 
     let net_cashflow_minor = checked_sub_i64(
@@ -777,14 +776,13 @@ pub fn get_income_statement(
     )?;
 
     let prior_acc = if let (Some(pf), Some(pt)) = (&prior_from, &prior_to) {
-        let mut prior_missing = BTreeSet::new();
         Some(aggregate_pnl_accounts(
             postings
                 .iter()
                 .filter(|row| row.entry_date >= *pf && row.entry_date <= *pt),
             &base_meta,
             &rates,
-            &mut prior_missing,
+            &mut missing_fx,
         )?)
     } else {
         None

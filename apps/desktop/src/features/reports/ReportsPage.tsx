@@ -1,8 +1,9 @@
 import { useQuery } from "@tanstack/react-query";
 import { Download, FileJson } from "lucide-react";
-import { useCallback, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Badge, Button, Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui";
 import { MissingFxBanner } from "@/features/currencies";
+import { vaultSettingsQueryKey } from "@/features/ledger/queryKeys";
 import { commands } from "@/lib/bindings";
 import {
   getFiscalYearStartIsoDate,
@@ -57,11 +58,34 @@ export function ReportsPage() {
   const vaultId = session?.vaultId;
   const [today] = useState<string>(() => getTodayIsoDate());
 
+  const settingsQuery = useQuery({
+    queryKey: vaultSettingsQueryKey(vaultId),
+    enabled: Boolean(session),
+    queryFn: async () => {
+      const result = await commands.getSettings();
+      if (result.status === "error") {
+        throw new Error(formatFinncaError(result.error));
+      }
+      return result.data;
+    },
+  });
+
+  const fiscalYearStartMonth = settingsQuery.data?.fiscalYearStartMonth ?? 1;
+
   const [activeTab, setActiveTab] = useState<ReportTabId>("income");
-  const [dateFrom, setDateFrom] = useState<string>(() => getFiscalYearStartIsoDate(today, 1));
+  const [dateFrom, setDateFrom] = useState<string>(() =>
+    getFiscalYearStartIsoDate(today, fiscalYearStartMonth),
+  );
   const [dateTo, setDateTo] = useState<string>(() => today);
   const [asOfDate, setAsOfDate] = useState<string>(() => today);
   const [comparePrior, setComparePrior] = useState<boolean>(false);
+  const hasCustomDateRangeRef = useRef(false);
+
+  useEffect(() => {
+    if (!hasCustomDateRangeRef.current && settingsQuery.data?.fiscalYearStartMonth !== undefined) {
+      setDateFrom(getFiscalYearStartIsoDate(today, settingsQuery.data.fiscalYearStartMonth));
+    }
+  }, [settingsQuery.data?.fiscalYearStartMonth, today]);
 
   const validRange = isValidIsoDate(dateFrom) && isValidIsoDate(dateTo) && dateFrom <= dateTo;
   const validAsOf = isValidIsoDate(asOfDate);
@@ -126,17 +150,31 @@ export function ReportsPage() {
     },
   });
 
-  const handleApplyPreset = useCallback((preset: "MTD" | "QTD" | "YTD") => {
-    const currentToday = getTodayIsoDate();
-    setDateTo(currentToday);
-    if (preset === "MTD") {
-      setDateFrom(getMonthStartIsoDate(currentToday));
-    } else if (preset === "QTD") {
-      setDateFrom(getQuarterStartIsoDate(currentToday));
-    } else {
-      setDateFrom(getFiscalYearStartIsoDate(currentToday, 1));
-    }
+  const handleDateFromChange = useCallback((value: string) => {
+    hasCustomDateRangeRef.current = true;
+    setDateFrom(value);
   }, []);
+
+  const handleDateToChange = useCallback((value: string) => {
+    hasCustomDateRangeRef.current = true;
+    setDateTo(value);
+  }, []);
+
+  const handleApplyPreset = useCallback(
+    (preset: "MTD" | "QTD" | "YTD") => {
+      hasCustomDateRangeRef.current = true;
+      const currentToday = getTodayIsoDate();
+      setDateTo(currentToday);
+      if (preset === "MTD") {
+        setDateFrom(getMonthStartIsoDate(currentToday));
+      } else if (preset === "QTD") {
+        setDateFrom(getQuarterStartIsoDate(currentToday));
+      } else {
+        setDateFrom(getFiscalYearStartIsoDate(currentToday, fiscalYearStartMonth));
+      }
+    },
+    [fiscalYearStartMonth],
+  );
 
   const activeExportPayload = useMemo<ReportExportPayload | null>(() => {
     switch (activeTab) {
@@ -279,8 +317,8 @@ export function ReportsPage() {
             onRetry={() => void incomeQuery.refetch()}
             dateFrom={dateFrom}
             dateTo={dateTo}
-            onDateFromChange={setDateFrom}
-            onDateToChange={setDateTo}
+            onDateFromChange={handleDateFromChange}
+            onDateToChange={handleDateToChange}
             onApplyPreset={handleApplyPreset}
             comparePrior={comparePrior}
             onComparePriorChange={setComparePrior}
@@ -316,8 +354,8 @@ export function ReportsPage() {
             onRetry={() => void cashFlowQuery.refetch()}
             dateFrom={dateFrom}
             dateTo={dateTo}
-            onDateFromChange={setDateFrom}
-            onDateToChange={setDateTo}
+            onDateFromChange={handleDateFromChange}
+            onDateToChange={handleDateToChange}
             onApplyPreset={handleApplyPreset}
             privacyMode={privacyMode}
             onDrilldownPath={openLedgerForAccount}
@@ -349,8 +387,8 @@ export function ReportsPage() {
             onRetry={() => void analyticsQuery.refetch()}
             dateFrom={dateFrom}
             dateTo={dateTo}
-            onDateFromChange={setDateFrom}
-            onDateToChange={setDateTo}
+            onDateFromChange={handleDateFromChange}
+            onDateToChange={handleDateToChange}
             onApplyPreset={handleApplyPreset}
             privacyMode={privacyMode}
           />

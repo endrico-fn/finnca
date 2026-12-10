@@ -21,8 +21,10 @@ import {
   commands,
   type IncomeStatementReport_Serialize,
   type TrialBalanceReport,
+  type VaultSettings_Serialize,
   type VisualAnalyticsReport_Serialize,
 } from "@/lib/bindings";
+import { getFiscalYearStartIsoDate, getMonthStartIsoDate, getTodayIsoDate } from "@/lib/dates";
 import { queryClient } from "@/lib/queryClient";
 import { useSessionStore } from "@/stores/sessionStore";
 import { useUiStore } from "@/stores/uiStore";
@@ -234,6 +236,21 @@ const SAMPLE_ANALYTICS: VisualAnalyticsReport_Serialize = {
   missingFxCurrencies: ["JPY"],
 };
 
+const DEFAULT_SETTINGS: VaultSettings_Serialize = {
+  baseCurrency: "USD",
+  fiscalYearStartMonth: 1,
+  accountingPolicy: "FlexiblePersonal",
+  dateFormat: "YYYY-MM-DD",
+  defaultEntryMode: "Quick",
+  timeoutSeconds: 900,
+  lockOnMinimize: false,
+  lockOnSuspend: true,
+  density: "Compact",
+  animationLevel: "Reduced",
+  privacyModeDefault: false,
+  lockBeforeDate: null,
+};
+
 function renderReportsPage() {
   return render(
     <QueryClientProvider client={queryClient}>
@@ -276,6 +293,10 @@ describe("ReportsPage Financial Statements & Visual Analytics", () => {
       toasts: [],
     });
 
+    vi.spyOn(commands, "getSettings").mockResolvedValue({
+      status: "ok",
+      data: DEFAULT_SETTINGS,
+    });
     vi.spyOn(commands, "getIncomeStatement").mockImplementation(
       async (_from, _to, comparePrior) => ({
         status: "ok",
@@ -486,5 +507,33 @@ describe("ReportsPage Financial Statements & Visual Analytics", () => {
       expect(screen.queryByText("15.0 mo")).not.toBeInTheDocument();
       expect(screen.queryByText("$1,000.00")).not.toBeInTheDocument();
     });
+  });
+
+  it("uses_vault_fiscal_year_start_month_for_initial_date_from_and_ytd_preset", async () => {
+    const user = userEvent.setup();
+    vi.spyOn(commands, "getSettings").mockResolvedValue({
+      status: "ok",
+      data: {
+        ...DEFAULT_SETTINGS,
+        fiscalYearStartMonth: 7,
+      },
+    });
+
+    const today = getTodayIsoDate();
+    const expectedFyStart = getFiscalYearStartIsoDate(today, 7);
+    const expectedMonthStart = getMonthStartIsoDate(today);
+
+    renderReportsPage();
+
+    await waitFor(() => {
+      expect(screen.getByLabelText("From Date")).toHaveValue(expectedFyStart);
+      expect(commands.getIncomeStatement).toHaveBeenLastCalledWith(expectedFyStart, today, false);
+    });
+
+    await user.click(screen.getByRole("button", { name: "MTD" }));
+    expect(screen.getByLabelText("From Date")).toHaveValue(expectedMonthStart);
+
+    await user.click(screen.getByRole("button", { name: "YTD" }));
+    expect(screen.getByLabelText("From Date")).toHaveValue(expectedFyStart);
   });
 });

@@ -1,5 +1,5 @@
 import { ArrowLeftRight } from "lucide-react";
-import { type FormEvent, useEffect, useMemo, useState } from "react";
+import { type FormEvent, useEffect, useMemo, useRef, useState } from "react";
 import {
   Button,
   Combobox,
@@ -83,10 +83,14 @@ export function RecordFxRateModal({
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [formError, setFormError] = useState<string | null>(null);
 
+  const wasOpenRef = useRef(false);
+
   const currencyOptions = useMemo(() => toCurrencyComboboxOptions(currencies), [currencies]);
 
   useEffect(() => {
-    if (!open) {
+    const wasOpen = wasOpenRef.current;
+    wasOpenRef.current = open;
+    if (!open || wasOpen) {
       return;
     }
     const defaultTo = initialToCurrency ?? baseCurrency;

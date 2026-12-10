@@ -336,6 +336,12 @@ export function SettingsView() {
       }
 
       queryClient.setQueryData(settingsQueryKey, result.data);
+      await Promise.all([
+        queryClient.invalidateQueries({ queryKey: ["reports"] }),
+        queryClient.invalidateQueries({ queryKey: ["fx"] }),
+        queryClient.invalidateQueries({ queryKey: ["currencies"] }),
+        queryClient.invalidateQueries({ queryKey: ["accounts"] }),
+      ]);
       setDraft(result.data);
       setLockDateInput(result.data.lockBeforeDate ?? "");
       setIsDirty(false);

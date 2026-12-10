@@ -8,6 +8,7 @@ import {
   FX_QUERY_KEY,
   fxExposureQueryKey,
   fxRatesQueryKey,
+  RecordFxRateModal,
 } from "@/features/currencies";
 import {
   type CurrencyDef,
@@ -404,5 +405,58 @@ describe("CurrenciesPage Multi-Currency & FX Desk", () => {
     await user.click(screen.getByRole("button", { name: /Missing Rate · Set/i }));
     const dialog = await screen.findByRole("dialog");
     expect(within(dialog).getByText("1 EUR = ? IDR")).toBeInTheDocument();
+  });
+
+  it("preserves_fx_modal_inputs_when_currencies_refresh_mid_edit_and_resets_on_reopen", async () => {
+    const user = userEvent.setup();
+    const onOpenChange = vi.fn();
+
+    const { rerender } = render(
+      <RecordFxRateModal
+        open={true}
+        onOpenChange={onOpenChange}
+        currencies={[...TEST_ACTIVE_CURRENCIES]}
+        baseCurrency="IDR"
+      />,
+    );
+
+    const dialog = await screen.findByRole("dialog");
+    const rateInput = within(dialog).getByLabelText(/Exchange Rate/i);
+    await user.type(rateInput, "16300");
+    expect(rateInput).toHaveValue("16300");
+
+    // Simulate background query refetch returning a fresh currencies array reference while open
+    rerender(
+      <RecordFxRateModal
+        open={true}
+        onOpenChange={onOpenChange}
+        currencies={[...TEST_ACTIVE_CURRENCIES]}
+        baseCurrency="IDR"
+      />,
+    );
+    expect(within(screen.getByRole("dialog")).getByLabelText(/Exchange Rate/i)).toHaveValue(
+      "16300",
+    );
+
+    // Closing and reopening resets form state cleanly
+    rerender(
+      <RecordFxRateModal
+        open={false}
+        onOpenChange={onOpenChange}
+        currencies={[...TEST_ACTIVE_CURRENCIES]}
+        baseCurrency="IDR"
+      />,
+    );
+    rerender(
+      <RecordFxRateModal
+        open={true}
+        onOpenChange={onOpenChange}
+        currencies={[...TEST_ACTIVE_CURRENCIES]}
+        baseCurrency="IDR"
+      />,
+    );
+    expect(within(await screen.findByRole("dialog")).getByLabelText(/Exchange Rate/i)).toHaveValue(
+      "",
+    );
   });
 });

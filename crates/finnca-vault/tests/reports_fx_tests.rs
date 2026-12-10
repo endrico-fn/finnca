@@ -839,3 +839,68 @@ fn overview_metrics_net_worth_and_cashflow_series_compute_accurately()
 
     Ok(())
 }
+
+#[test]
+fn income_statement_and_overview_surface_prior_period_missing_fx()
+-> Result<(), Box<dyn std::error::Error>> {
+    let dir = tempdir()?;
+    let mut manager = setup_empty_vault(dir.path(), "USD")?;
+
+    let checking_usd = create_acct_with_ob(
+        &mut manager,
+        "Assets:Bank:USD",
+        Some("USD"),
+        "5000.00",
+        "2026-01-01",
+    )?;
+    let bank_jpy = create_acct(&mut manager, "Assets:Bank:JPY", Some("JPY"))?;
+    let salary = create_acct(&mut manager, "Income:Salary", None)?;
+    let travel = create_acct(&mut manager, "Expenses:Travel", None)?;
+
+    // Unrated JPY activity only in the prior period (2026-02), netting JPY bank balance to 0
+    book_quick(
+        &mut manager,
+        QuickEntryKind::Income,
+        "2026-02-10",
+        &salary,
+        &bank_jpy,
+        "1000",
+    )?;
+    book_quick(
+        &mut manager,
+        QuickEntryKind::Expense,
+        "2026-02-15",
+        &bank_jpy,
+        &travel,
+        "1000",
+    )?;
+
+    // Current period (2026-03) contains only USD postings
+    book_quick(
+        &mut manager,
+        QuickEntryKind::Income,
+        "2026-03-05",
+        &salary,
+        &checking_usd,
+        "2000.00",
+    )?;
+    book_quick(
+        &mut manager,
+        QuickEntryKind::Expense,
+        "2026-03-10",
+        &checking_usd,
+        &travel,
+        "500.00",
+    )?;
+
+    let current_only = manager.get_income_statement("2026-03-01", "2026-03-31", false)?;
+    assert_eq!(current_only.missing_fx_currencies, Vec::<String>::new());
+
+    let with_prior = manager.get_income_statement("2026-03-01", "2026-03-31", true)?;
+    assert_eq!(with_prior.missing_fx_currencies, vec!["JPY".to_string()]);
+
+    let overview = manager.get_overview_metrics(Some("2026-03-31"))?;
+    assert_eq!(overview.missing_fx_currencies, vec!["JPY".to_string()]);
+
+    Ok(())
+}
