@@ -491,4 +491,48 @@ describe("AutomationRulesPanel, PortabilityPanel, SettingsView & ScheduledDueNot
       ]),
     );
   });
+
+  it("defers_scheduled_due_notice_until_unlock_completes", async () => {
+    let listener: EventCallback<ScheduledDueNotice> | null = null;
+    vi.spyOn(events.vaultLocked, "listen").mockResolvedValue(() => {});
+    vi.spyOn(events.sessionTimeoutWarning, "listen").mockResolvedValue(() => {});
+    vi.spyOn(events.ledgerMutated, "listen").mockResolvedValue(() => {});
+    vi.spyOn(events.scheduledDueNotice, "listen").mockImplementation(async (cb) => {
+      listener = cb;
+      return () => {};
+    });
+
+    // Simulate an activation in flight: backend emits the notice before the
+    // unlock IPC response flips the client store to "unlocked".
+    useSessionStore.setState({ status: "locked", session: null });
+
+    render(<BridgeHarness />);
+
+    await waitFor(() => {
+      expect(listener).not.toBeNull();
+    });
+
+    act(() => {
+      listener?.({ event: "scheduled-due-notice", id: 1, payload: { count: 3 } });
+    });
+
+    expect(useUiStore.getState().toasts).toEqual([]);
+
+    act(() => {
+      useSessionStore.getState().setUnlocked({
+        vaultId: "vault-1",
+        vaultName: "Main Books",
+        filePath: "/tmp/main.finnca",
+        baseCurrency: "USD",
+        timeoutSeconds: 900,
+        accountCount: 4,
+      });
+    });
+
+    await waitFor(() => {
+      expect(useUiStore.getState().toasts).toEqual([
+        expect.objectContaining({ title: "3 scheduled transaction(s) due" }),
+      ]);
+    });
+  });
 });

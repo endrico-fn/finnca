@@ -1,6 +1,7 @@
 import { QueryClientProvider } from "@tanstack/react-query";
 import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import type { ReactNode } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   AppShell,
@@ -12,6 +13,7 @@ import {
   Topbar,
 } from "@/components/shell";
 import { useGlobalShortcuts } from "@/hooks/useGlobalShortcuts";
+import { useSessionBridge } from "@/hooks/useSessionBridge";
 import {
   type AccountListItem_Serialize,
   commands,
@@ -33,6 +35,15 @@ const UNLOCKED_SESSION = {
   timeoutSeconds: 900,
   accountCount: 6,
 };
+
+/**
+ * Mounts the root-level session bridge together with the shell, mirroring the
+ * production composition in `App.tsx` where the bridge lives above `AppShell`.
+ */
+function SessionBridgeShell({ children }: { children: ReactNode }) {
+  useSessionBridge();
+  return <AppShell>{children}</AppShell>;
+}
 
 function ShortcutHarness() {
   useGlobalShortcuts();
@@ -101,9 +112,9 @@ describe("Utilitarian App Shell", () => {
     expect(queryClient.getQueryCache().getAll()).toHaveLength(1);
 
     render(
-      <AppShell>
+      <SessionBridgeShell>
         <div data-testid="sensitive-workspace">Confidential Balances</div>
-      </AppShell>,
+      </SessionBridgeShell>,
     );
 
     expect(screen.getByTestId("sensitive-workspace")).toBeInTheDocument();
@@ -368,9 +379,9 @@ describe("Utilitarian App Shell", () => {
     nowSpy.mockReturnValue(10_000);
 
     render(
-      <AppShell>
+      <SessionBridgeShell>
         <div data-testid="workspace-ready">Ready</div>
-      </AppShell>,
+      </SessionBridgeShell>,
     );
 
     await waitFor(() => {
@@ -432,9 +443,9 @@ describe("Utilitarian App Shell", () => {
     vi.spyOn(events.ledgerMutated, "listen").mockResolvedValue(() => {});
 
     const { unmount } = render(
-      <AppShell>
+      <SessionBridgeShell>
         <div data-testid="workspace-active">Active</div>
-      </AppShell>,
+      </SessionBridgeShell>,
     );
 
     unmount();
@@ -460,9 +471,9 @@ describe("Utilitarian App Shell", () => {
     vi.spyOn(Date, "now").mockReturnValue(0);
 
     render(
-      <AppShell>
+      <SessionBridgeShell>
         <div>Epoch zero</div>
-      </AppShell>,
+      </SessionBridgeShell>,
     );
 
     fireEvent.pointerDown(window);

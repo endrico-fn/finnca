@@ -1,7 +1,7 @@
 import type { ReactNode } from "react";
 import { ToastViewport, TooltipProvider } from "@/components/ui";
 import { useGlobalShortcuts } from "@/hooks/useGlobalShortcuts";
-import { performManualLock, useSessionBridge } from "@/hooks/useSessionBridge";
+import { performManualLock } from "@/hooks/useSessionBridge";
 import { useSessionStore } from "@/stores/sessionStore";
 import { CommandPalette } from "./CommandPalette";
 import { LockCurtain } from "./LockCurtain";
@@ -27,7 +27,6 @@ export function AppShell({ children, lockedContent, booksBalanced, onLock }: App
 
   const handleLock = onLock ?? performManualLock;
 
-  useSessionBridge();
   useGlobalShortcuts({ onLock: handleLock });
 
   if (status !== "unlocked") {
