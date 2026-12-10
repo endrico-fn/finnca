@@ -1,5 +1,5 @@
 import { Layers, Plus, Save, Send, Trash2, X } from "lucide-react";
-import { type FormEvent, useEffect, useMemo, useState } from "react";
+import { type FormEvent, useEffect, useMemo, useRef, useState } from "react";
 import {
   AccountPathPicker,
   Badge,
@@ -138,23 +138,36 @@ export function SplitJournalComposer({
   const [isSubmitting, setIsSubmitting] = useState(false);
 
   const isEditing = Boolean(editingEntry);
+  const wasEditingRef = useRef(false);
 
   useEffect(() => {
-    if (!editingEntry) {
+    if (editingEntry) {
+      wasEditingRef.current = true;
+      setEntryDate(editingEntry.entryDate);
+      setPayee(editingEntry.payee);
+      setDescription(editingEntry.description);
+      setReferenceNo(editingEntry.referenceNo);
+      setEntryTags(editingEntry.tags.map((t) => t.name));
+      const seededLines = linesFromEntryDetail(editingEntry);
+      setLines(
+        seededLines.length >= 2
+          ? seededLines
+          : [...seededLines, createBlankLine(baseCurrency)].slice(0, 2),
+      );
+      setFormError(null);
       return;
     }
-    setEntryDate(editingEntry.entryDate);
-    setPayee(editingEntry.payee);
-    setDescription(editingEntry.description);
-    setReferenceNo(editingEntry.referenceNo);
-    setEntryTags(editingEntry.tags.map((t) => t.name));
-    const seededLines = linesFromEntryDetail(editingEntry);
-    setLines(
-      seededLines.length >= 2
-        ? seededLines
-        : [...seededLines, createBlankLine(baseCurrency)].slice(0, 2),
-    );
-    setFormError(null);
+
+    if (wasEditingRef.current) {
+      wasEditingRef.current = false;
+      setEntryDate(getTodayIsoDate());
+      setPayee("");
+      setDescription("");
+      setReferenceNo("");
+      setEntryTags([]);
+      setLines([createBlankLine(baseCurrency), createBlankLine(baseCurrency)]);
+      setFormError(null);
+    }
   }, [editingEntry, baseCurrency]);
 
   useEffect(() => {

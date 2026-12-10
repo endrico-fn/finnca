@@ -1,9 +1,11 @@
 import { QueryClientProvider } from "@tanstack/react-query";
 import { act, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { useState } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { LedgerPage } from "@/features/ledger";
 import { computeSplitCurrencyDeltas } from "@/features/ledger/splitMath";
+import { WorkspaceRouter } from "@/features/workspace/WorkspaceRouter";
 import {
   type AccountListItem_Serialize,
   type CurrencyDef,
@@ -243,6 +245,26 @@ function renderLedgerPage() {
     <QueryClientProvider client={queryClient}>
       <LedgerPage baseCurrency="IDR" />
     </QueryClientProvider>,
+  );
+}
+
+function InitialEntryHarness({
+  initialId,
+  onConsumed,
+}: {
+  initialId: string | null;
+  onConsumed: () => void;
+}) {
+  const [pendingId, setPendingId] = useState<string | null>(initialId);
+  return (
+    <LedgerPage
+      baseCurrency="IDR"
+      initialEntryId={pendingId}
+      onInitialEntryConsumed={() => {
+        onConsumed();
+        setPendingId(null);
+      }}
+    />
   );
 }
 
@@ -881,5 +903,179 @@ describe("LedgerPage Virtualized Workbench", () => {
         }),
       );
     });
+  });
+
+  it("split_composer_resets_fields_and_fx_lines_after_cancel_edit_and_save_changes", async () => {
+    const user = userEvent.setup();
+    vi.spyOn(commands, "getEntry").mockResolvedValue({
+      status: "ok",
+      data: FX_ENTRY_DETAIL,
+    });
+    const updateEntrySpy = vi.spyOn(commands, "updateEntry").mockResolvedValue({
+      status: "ok",
+      data: {
+        ...FX_ENTRY_DETAIL,
+        description: "USD Treasury Funding Revised",
+      },
+    });
+
+    renderLedgerPage();
+
+    await waitFor(() => {
+      expect(screen.getByText("USD Treasury Funding")).toBeInTheDocument();
+    });
+
+    // Switch to Split mode first so SplitJournalComposer remains mounted after Edit exits
+    await user.keyboard("{Shift>}J{/Shift}");
+    expect(await screen.findByText("Split Journal Composer")).toBeInTheDocument();
+
+    // Open the 4-line FX entry (with Trading:FX:* legs, Reference #, and tags) and click Edit
+    await user.click(screen.getByText("USD Treasury Funding"));
+    const drawer = await screen.findByRole("complementary");
+    await user.click(within(drawer).getByRole("button", { name: "Edit" }));
+
+    expect(await screen.findByText("Edit Journal Entry // Split Composer")).toBeInTheDocument();
+    expect((screen.getByLabelText(/^Payee/i) as HTMLInputElement).value).toBe("Wise Transfer");
+    expect((screen.getByLabelText(/^Reference #/i) as HTMLInputElement).value).toBe("FX-2026-009");
+    expect(screen.getByLabelText("Line 4 account")).toBeInTheDocument();
+
+    // Cancel Edit -> SplitJournalComposer must reset all fields and lines back to clean 2-line defaults
+    await user.click(screen.getByRole("button", { name: "Cancel Edit" }));
+
+    expect(await screen.findByText("Split Journal Composer")).toBeInTheDocument();
+    expect((screen.getByLabelText(/^Payee/i) as HTMLInputElement).value).toBe("");
+    expect((screen.getByLabelText(/^Description/i) as HTMLInputElement).value).toBe("");
+    expect((screen.getByLabelText(/^Reference #/i) as HTMLInputElement).value).toBe("");
+    expect(screen.queryByRole("button", { name: "Remove tag fx" })).not.toBeInTheDocument();
+    expect(screen.queryByLabelText("Line 3 account")).not.toBeInTheDocument();
+    expect(screen.queryByLabelText("Line 4 account")).not.toBeInTheDocument();
+    expect(screen.getByRole("combobox", { name: "Line 1 account" })).toHaveTextContent(
+      "Select account...",
+    );
+    expect(screen.getByRole("combobox", { name: "Line 2 account" })).toHaveTextContent(
+      "Select account...",
+    );
+    expect((screen.getByLabelText("Line 1 debit") as HTMLInputElement).value).toBe("");
+    expect((screen.getByLabelText("Line 2 credit") as HTMLInputElement).value).toBe("");
+
+    // Re-enter Edit (drawer re-opened on Cancel Edit) and Save Changes -> also resets SplitJournalComposer
+    const reopenedDrawer = await screen.findByRole("complementary");
+    await user.click(within(reopenedDrawer).getByRole("button", { name: "Edit" }));
+
+    const descInput = await screen.findByLabelText(/^Description/i);
+    await user.clear(descInput);
+    await user.type(descInput, "USD Treasury Funding Revised");
+    await user.click(screen.getByRole("button", { name: "Save Changes" }));
+
+    await waitFor(() => {
+      expect(updateEntrySpy).toHaveBeenCalledTimes(1);
+    });
+
+    expect(await screen.findByText("Split Journal Composer")).toBeInTheDocument();
+    expect((screen.getByLabelText(/^Payee/i) as HTMLInputElement).value).toBe("");
+    expect((screen.getByLabelText(/^Description/i) as HTMLInputElement).value).toBe("");
+    expect((screen.getByLabelText(/^Reference #/i) as HTMLInputElement).value).toBe("");
+    expect(screen.queryByLabelText("Line 3 account")).not.toBeInTheDocument();
+    expect(screen.getByRole("combobox", { name: "Line 1 account" })).toHaveTextContent(
+      "Select account...",
+    );
+  });
+
+  it("ledger_page_consumes_initial_entry_id_and_invokes_callback_once", async () => {
+    const onConsumedSpy = vi.fn();
+    const getEntrySpy = vi.spyOn(commands, "getEntry").mockResolvedValue({
+      status: "ok",
+      data: FX_ENTRY_DETAIL,
+    });
+
+    const { unmount } = render(
+      <QueryClientProvider client={queryClient}>
+        <InitialEntryHarness initialId="entry-fx-1" onConsumed={onConsumedSpy} />
+      </QueryClientProvider>,
+    );
+
+    await waitFor(() => {
+      expect(onConsumedSpy).toHaveBeenCalledTimes(1);
+      expect(getEntrySpy).toHaveBeenCalledWith("entry-fx-1");
+    });
+
+    // Inspector remains open after parent clears initialEntryId
+    const drawer = await screen.findByRole("complementary");
+    expect(within(drawer).getByText("FX-2026-009")).toBeInTheDocument();
+
+    unmount();
+    queryClient.clear();
+
+    // WorkspaceRouter clears pendingLedgerEntryId on navigation consumption and vault switch
+    getEntrySpy.mockClear();
+    vi.spyOn(commands, "getAccountDetail").mockResolvedValue({
+      status: "ok",
+      data: {
+        account: TEST_ACCOUNTS[0] as AccountListItem_Serialize,
+        recentPostings: [
+          {
+            postingId: "p-1",
+            entryId: "entry-fx-1",
+            entryDate: "2026-03-05",
+            description: "USD Treasury Funding",
+            payee: "Wise Transfer",
+            status: "Posted",
+            reconcileState: "Uncleared",
+            currencyCode: "IDR",
+            symbol: "Rp",
+            exponent: 0,
+            amountMinor: 1_600_000,
+            memo: "",
+          },
+        ],
+      },
+    });
+
+    useUiStore.getState().setActiveRoute("accounts");
+    const user = userEvent.setup();
+    render(
+      <QueryClientProvider client={queryClient}>
+        <WorkspaceRouter />
+      </QueryClientProvider>,
+    );
+
+    await waitFor(() => {
+      expect(screen.getByTitle("Assets:Bank:BCA")).toBeInTheDocument();
+    });
+    await user.click(screen.getByTitle("Assets:Bank:BCA"));
+
+    const accountDrawer = await screen.findByRole("complementary");
+    await user.click(within(accountDrawer).getByText("USD Treasury Funding"));
+
+    await waitFor(() => {
+      expect(useUiStore.getState().activeRoute).toBe("ledger");
+    });
+
+    await waitFor(() => {
+      expect(getEntrySpy).toHaveBeenCalledWith("entry-fx-1");
+    });
+
+    // Switch vault and verify pending entry ID does not leak across vaults
+    getEntrySpy.mockClear();
+    act(() => {
+      useUiStore.getState().setActiveRoute("accounts");
+      useSessionStore.getState().setUnlocked({
+        vaultId: "vault-2",
+        vaultName: "Personal Books",
+        filePath: "/tmp/personal.finnca",
+        baseCurrency: "USD",
+        timeoutSeconds: 900,
+        accountCount: 2,
+      });
+    });
+
+    act(() => {
+      useUiStore.getState().setActiveRoute("ledger");
+    });
+
+    await waitFor(() => {
+      expect(screen.getByRole("heading", { name: "Ledger" })).toBeInTheDocument();
+    });
+    expect(getEntrySpy).not.toHaveBeenCalled();
   });
 });

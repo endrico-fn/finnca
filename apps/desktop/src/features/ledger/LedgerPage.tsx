@@ -37,6 +37,7 @@ import { formatMinorBigIntDecimal } from "./splitMath";
 export interface LedgerPageProps {
   baseCurrency?: string;
   initialEntryId?: string | null;
+  onInitialEntryConsumed?: () => void;
   focusNonce?: number;
 }
 
@@ -130,6 +131,7 @@ function buildSplitDraftFromEntry(entry: LedgerEntryDetail, nonce: number): Spli
 export function LedgerPage({
   baseCurrency: propBaseCurrency,
   initialEntryId = null,
+  onInitialEntryConsumed,
   focusNonce = 0,
 }: LedgerPageProps) {
   const session = useSessionStore((state) => state.session);
@@ -147,12 +149,20 @@ export function LedgerPage({
   const [isBulkMutating, setIsBulkMutating] = useState(false);
 
   const draftNonceRef = useRef(0);
+  const consumedInitialEntryIdRef = useRef<string | null>(null);
 
   useEffect(() => {
-    if (initialEntryId) {
-      setActiveEntryId(initialEntryId);
+    if (!initialEntryId) {
+      consumedInitialEntryIdRef.current = null;
+      return;
     }
-  }, [initialEntryId]);
+    if (consumedInitialEntryIdRef.current === initialEntryId) {
+      return;
+    }
+    consumedInitialEntryIdRef.current = initialEntryId;
+    setActiveEntryId(initialEntryId);
+    onInitialEntryConsumed?.();
+  }, [initialEntryId, onInitialEntryConsumed]);
 
   const settingsQuery = useQuery({
     queryKey: vaultSettingsQueryKey(session?.vaultId),
@@ -379,7 +389,6 @@ export function LedgerPage({
 
   const handleEditEntry = (entry: LedgerEntryDetail) => {
     setEditingEntry(entry);
-    setComposerMode("split");
     setActiveEntryId(null);
   };
 

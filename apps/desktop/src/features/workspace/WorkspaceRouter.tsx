@@ -10,7 +10,7 @@ import {
   ShieldCheck,
   Target,
 } from "lucide-react";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Badge, Button, Input, Panel, PanelBody, PanelHeader, Status } from "@/components/ui";
 import { AccountsPage } from "@/features/accounts";
 import { LedgerPage } from "@/features/ledger";
@@ -233,7 +233,20 @@ export function WorkspaceRouter() {
   const session = useSessionStore((state) => state.session);
 
   const syncedVaultIdRef = useRef<string | null>(null);
+  const prevVaultIdRef = useRef<string | null>(session?.vaultId ?? null);
   const [pendingLedgerEntryId, setPendingLedgerEntryId] = useState<string | null>(null);
+
+  const handleInitialEntryConsumed = useCallback(() => {
+    setPendingLedgerEntryId(null);
+  }, []);
+
+  useEffect(() => {
+    const nextVaultId = session?.vaultId ?? null;
+    if (prevVaultIdRef.current !== nextVaultId) {
+      prevVaultIdRef.current = nextVaultId;
+      setPendingLedgerEntryId(null);
+    }
+  }, [session?.vaultId]);
 
   const settingsQuery = useQuery({
     queryKey: ["vault-settings", session?.vaultId] as const,
@@ -302,6 +315,7 @@ export function WorkspaceRouter() {
         key={session.vaultId}
         baseCurrency={resolvedBaseCurrency}
         initialEntryId={pendingLedgerEntryId}
+        onInitialEntryConsumed={handleInitialEntryConsumed}
       />
     );
   }
