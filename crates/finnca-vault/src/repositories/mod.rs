@@ -1,15 +1,18 @@
 //! Persistence repositories and shared double-entry database helpers.
 
 pub mod accounts;
+pub mod currencies;
 pub mod ledger;
+pub mod reports;
 pub mod tags;
 
 use chrono::Utc;
 use finnca_core::{
-    AccountPath, AccountType, FinncaError, parse_decimal_to_minor, validate_custom_exponent,
+    AccountPath, AccountType, FinncaError, FxRatePoint, resolve_fx_conversion,
+    validate_custom_exponent, validate_iso_date,
 };
 use rusqlite::{Connection, OptionalExtension, Transaction, params};
-use rust_decimal::{Decimal, RoundingStrategy};
+use rust_decimal::Decimal;
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
@@ -220,10 +223,7 @@ pub fn lookup_currency(conn: &Connection, code: &str) -> Result<CurrencyMeta, Fi
         return Err(FinncaError::CurrencyNotFound { code: normalized });
     };
 
-    let exponent = u8::try_from(exponent_i64).map_err(|err| FinncaError::StorageError {
-        message: format!("currency '{resolved_code}' has invalid exponent {exponent_i64}: {err}"),
-    })?;
-    validate_custom_exponent(exponent)?;
+    let exponent = parse_exponent_i64(&resolved_code, exponent_i64)?;
 
     Ok(CurrencyMeta {
         code: resolved_code,
@@ -232,10 +232,11 @@ pub fn lookup_currency(conn: &Connection, code: &str) -> Result<CurrencyMeta, Fi
     })
 }
 
-/// Converts `amount_minor` from `from_ccy` into `to_ccy` using the latest recorded `fx_rates` row.
+/// Converts `amount_minor` from `from_ccy` into `to_ccy` using the latest recorded `fx_rates` row
+/// (direct, exact inverse, or 1-hop triangulation).
 ///
-/// Returns `Ok(Some(amount_minor))` when `from_ccy == to_ccy`, `Ok(None)` when no direct or
-/// inverse rate exists in `fx_rates`, or the exact `Decimal`-rounded minor-unit conversion.
+/// Returns `Ok(Some(amount_minor))` when `from_ccy == to_ccy`, `Ok(None)` when no reachable rate
+/// exists in `fx_rates`, or the exact `Decimal`-rounded minor-unit conversion.
 ///
 /// # Errors
 ///
@@ -268,29 +269,34 @@ pub fn convert_minor_using_latest_fx(
         return Ok(Some(amount_minor));
     }
 
-    let effective_rate = if let Some(direct_rate) = query_latest_fx_rate(conn, &from, &to)? {
-        direct_rate
-    } else if let Some(inverse_rate) = query_latest_fx_rate(conn, &to, &from)? {
-        Decimal::ONE
-            .checked_div(inverse_rate)
-            .ok_or_else(|| FinncaError::InvalidFxRate {
-                reason: format!("failed to invert FX rate for {to}/{from}"),
-            })?
-    } else {
+    let rates = load_active_fx_rate_points(conn)?;
+    if rates.is_empty() {
         return Ok(None);
-    };
+    }
 
-    let from_major = Decimal::new(amount_minor, u32::from(from_exp));
-    let converted_major =
-        from_major
-            .checked_mul(effective_rate)
-            .ok_or_else(|| FinncaError::InvalidFxRate {
-                reason: format!("FX conversion overflowed for {from}/{to}"),
-            })?;
-    let rounded = converted_major
-        .round_dp_with_strategy(u32::from(to_exp), RoundingStrategy::MidpointAwayFromZero);
-    let converted_minor = parse_decimal_to_minor(&rounded.to_string(), to_exp)?;
-    Ok(Some(converted_minor))
+    let converted = resolve_fx_conversion(
+        amount_minor,
+        &from,
+        from_exp,
+        &to,
+        to_exp,
+        "9999-12-31",
+        &rates,
+        &to,
+    );
+    if converted.is_some() {
+        return Ok(converted);
+    }
+
+    // Check if an eligible path existed that overflowed `i64` vs no path existing.
+    if finnca_core::resolve_fx_rate_decimal(&from, &to, "9999-12-31", &rates, &to).is_some() {
+        return Err(FinncaError::InvalidAmount {
+            input: amount_minor.to_string(),
+            reason: format!("FX conversion overflowed 64-bit minor units for {from}/{to}"),
+        });
+    }
+
+    Ok(None)
 }
 
 pub(crate) const fn account_type_to_str(kind: AccountType) -> &'static str {
@@ -337,47 +343,76 @@ fn find_account_id_by_canonical(
     .map_err(|err| map_sqlite_error("failed to look up account by canonical path", &err))
 }
 
-fn query_latest_fx_rate(
+pub(crate) fn parse_exponent_i64(code: &str, exponent_i64: i64) -> Result<u8, FinncaError> {
+    let exponent = u8::try_from(exponent_i64).map_err(|err| FinncaError::StorageError {
+        message: format!("currency '{code}' has invalid exponent {exponent_i64}: {err}"),
+    })?;
+    validate_custom_exponent(exponent)?;
+    Ok(exponent)
+}
+
+pub(crate) fn load_active_fx_rate_points(
     conn: &Connection,
-    from_ccy: &str,
-    to_ccy: &str,
-) -> Result<Option<Decimal>, FinncaError> {
-    let raw_opt: Option<String> = conn
-        .query_row(
-            "SELECT rate_decimal
+) -> Result<Vec<FxRatePoint>, FinncaError> {
+    let mut stmt = conn
+        .prepare(
+            "SELECT from_currency, to_currency, rate_decimal, observed_at
              FROM fx_rates
-             WHERE from_currency = ?1 AND to_currency = ?2
-               AND (
+             WHERE (
                  source != 'transaction'
                  OR EXISTS (
-                   SELECT 1 FROM postings p
-                   JOIN journal_entries je ON je.id = p.entry_id
-                   WHERE p.fx_rate_id = fx_rates.id AND je.status != 'Draft'
+                     SELECT 1 FROM postings p
+                     JOIN journal_entries je ON je.id = p.entry_id
+                     WHERE p.fx_rate_id = fx_rates.id AND je.status != 'Draft'
                  )
-               )
-             ORDER BY observed_at DESC, id DESC
-             LIMIT 1",
-            params![from_ccy, to_ccy],
-            |row| row.get(0),
+             )
+             ORDER BY observed_at DESC, id DESC",
         )
-        .optional()
-        .map_err(|err| map_sqlite_error("failed to query latest FX rate", &err))?;
+        .map_err(|err| map_sqlite_error("failed to prepare active FX rate query", &err))?;
 
-    let Some(raw_rate) = raw_opt else {
-        return Ok(None);
-    };
+    let rows = stmt
+        .query_map([], |row| {
+            Ok((
+                row.get::<_, String>(0)?,
+                row.get::<_, String>(1)?,
+                row.get::<_, String>(2)?,
+                row.get::<_, String>(3)?,
+            ))
+        })
+        .map_err(|err| map_sqlite_error("failed to execute active FX rate query", &err))?;
 
-    let rate =
-        Decimal::from_str_exact(raw_rate.trim()).map_err(|err| FinncaError::InvalidFxRate {
+    let mut points = Vec::new();
+    for row_res in rows {
+        let (from_currency, to_currency, raw_rate, observed_at) =
+            row_res.map_err(|err| map_sqlite_error("failed to read FX rate row", &err))?;
+        let trimmed_rate = raw_rate.trim();
+        if trimmed_rate.contains('_') {
+            return Err(FinncaError::InvalidFxRate {
+                reason: format!(
+                    "stored FX rate '{raw_rate}' for {from_currency}/{to_currency} contains underscores"
+                ),
+            });
+        }
+        let rate = Decimal::from_str_exact(trimmed_rate).map_err(|err| FinncaError::InvalidFxRate {
             reason: format!(
-                "stored FX rate '{raw_rate}' for {from_ccy}/{to_ccy} is invalid: {err}"
+                "stored FX rate '{raw_rate}' for {from_currency}/{to_currency} is invalid: {err}"
             ),
         })?;
-    if rate <= Decimal::ZERO {
-        return Err(FinncaError::InvalidFxRate {
-            reason: format!("stored FX rate '{raw_rate}' for {from_ccy}/{to_ccy} must be positive"),
+        if rate <= Decimal::ZERO {
+            return Err(FinncaError::InvalidFxRate {
+                reason: format!(
+                    "stored FX rate '{raw_rate}' for {from_currency}/{to_currency} must be positive"
+                ),
+            });
+        }
+        validate_iso_date(observed_at.trim())?;
+        points.push(FxRatePoint {
+            from_currency,
+            to_currency,
+            rate_decimal: rate.normalize().to_string(),
+            observed_at,
         });
     }
 
-    Ok(Some(rate))
+    Ok(points)
 }

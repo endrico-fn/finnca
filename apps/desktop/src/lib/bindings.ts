@@ -98,6 +98,66 @@ export const commands = {
 	 */
 	listCurrencies: (options?: InvokeOptions) => typedError<CurrencyDef[], FinncaError>(__TAURI_INVOKE("list_currencies", undefined, options)),
 	/**
+	 * Lists all currencies in the active unlocked vault (active and inactive).
+	 * 
+	 * # Errors
+	 * 
+	 * Returns [`FinncaError::VaultLocked`] if locked, or [`FinncaError::StorageError`] on query failure.
+	 */
+	listAllCurrencies: (options?: InvokeOptions) => typedError<VaultCurrencyItem[], FinncaError>(__TAURI_INVOKE("list_all_currencies", undefined, options)),
+	/**
+	 * Activates or deactivates a vault currency and emits [`LedgerMutated`](crate::events::LedgerMutated).
+	 * 
+	 * # Errors
+	 * 
+	 * Returns [`FinncaError::VaultLocked`] if locked, [`FinncaError::CurrencyNotFound`] if missing, or
+	 * [`FinncaError::StorageError`] when disabling `base_currency` or a currency with postings.
+	 */
+	setCurrencyActive: (code: string, active: boolean, options?: InvokeOptions) => typedError<VaultCurrencyItem, FinncaError>(__TAURI_INVOKE("set_currency_active", { code, active }, options)),
+	/**
+	 * Registers a custom currency in the active vault and emits [`LedgerMutated`](crate::events::LedgerMutated).
+	 * 
+	 * # Errors
+	 * 
+	 * Returns [`FinncaError::VaultLocked`] if locked, [`FinncaError::InvalidAmount`] on bad exponent,
+	 * or [`FinncaError::StorageError`] on invalid code/name/symbol or duplicate code.
+	 */
+	addCustomCurrency: (input: AddCustomCurrencyInput, options?: InvokeOptions) => typedError<VaultCurrencyItem, FinncaError>(__TAURI_INVOKE("add_custom_currency", { input }, options)),
+	/**
+	 * Records a manual FX rate snapshot and emits [`LedgerMutated`](crate::events::LedgerMutated).
+	 * 
+	 * # Errors
+	 * 
+	 * Returns [`FinncaError::VaultLocked`], [`FinncaError::CurrencyNotFound`],
+	 * [`FinncaError::InvalidFxRate`], or [`FinncaError::StorageError`].
+	 */
+	recordFxRate: (input: RecordFxRateInput, options?: InvokeOptions) => typedError<FxRateRecord, FinncaError>(__TAURI_INVOKE("record_fx_rate", { input }, options)),
+	/**
+	 * Lists FX rate snapshots matching `filter`, excluding Draft-only transaction snapshots.
+	 * 
+	 * # Errors
+	 * 
+	 * Returns [`FinncaError::VaultLocked`] if locked, or [`FinncaError::StorageError`] on query failure.
+	 */
+	listFxRates: (filter: FxRateFilter_Deserialize, options?: InvokeOptions) => typedError<FxRateRecord[], FinncaError>(__TAURI_INVOKE("list_fx_rates", { filter }, options)),
+	/**
+	 * Deletes an unreferenced manual FX rate and emits [`LedgerMutated`](crate::events::LedgerMutated).
+	 * 
+	 * # Errors
+	 * 
+	 * Returns [`FinncaError::VaultLocked`], [`FinncaError::InvalidFxRate`], or [`FinncaError::StorageError`].
+	 */
+	deleteFxRate: (rateId: string, options?: InvokeOptions) => typedError<null, FinncaError>(__TAURI_INVOKE("delete_fx_rate", { rateId }, options)),
+	/**
+	 * Computes native and base-currency FX exposure across all active non-`Draft` ledger currencies.
+	 * 
+	 * # Errors
+	 * 
+	 * Returns [`FinncaError::VaultLocked`], [`FinncaError::CurrencyNotFound`],
+	 * [`FinncaError::InvalidFxRate`], or [`FinncaError::StorageError`].
+	 */
+	getFxExposure: (options?: InvokeOptions) => typedError<FxExposureReport_Serialize, FinncaError>(__TAURI_INVOKE("get_fx_exposure", undefined, options)),
+	/**
 	 * Loads the active unlocked vault's configuration from encrypted storage.
 	 * 
 	 * # Errors
@@ -259,6 +319,70 @@ export const commands = {
 	 * overflows 64-bit minor units.
 	 */
 	evaluateAmountExpression: (expression: string, exponent: number, options?: InvokeOptions) => typedError<EvaluatedExpression, FinncaError>(__TAURI_INVOKE("evaluate_amount_expression", { expression, exponent }, options)),
+	/**
+	 * Computes executive overview metrics as of `as_of_date` (defaults to today UTC).
+	 * 
+	 * # Errors
+	 * 
+	 * Returns [`FinncaError::VaultLocked`] if locked, or propagates date, FX, or storage errors.
+	 */
+	getOverviewMetrics: (asOfDate: string | null, options?: InvokeOptions) => typedError<OverviewMetrics_Serialize, FinncaError>(__TAURI_INVOKE("get_overview_metrics", { asOfDate }, options)),
+	/**
+	 * Computes chronological net worth series for `range` ending at `as_of_date`.
+	 * 
+	 * # Errors
+	 * 
+	 * Returns [`FinncaError::VaultLocked`] if locked, or propagates date, FX, or storage errors.
+	 */
+	getNetWorthSeries: (range: TimeRange, asOfDate: string | null, options?: InvokeOptions) => typedError<NetWorthSeries, FinncaError>(__TAURI_INVOKE("get_net_worth_series", { range, asOfDate }, options)),
+	/**
+	 * Computes periodic inflow/outflow cashflow buckets for `range` ending at `as_of_date`.
+	 * 
+	 * # Errors
+	 * 
+	 * Returns [`FinncaError::VaultLocked`] if locked, or propagates date, FX, or storage errors.
+	 */
+	getCashflowSeries: (range: TimeRange, asOfDate: string | null, options?: InvokeOptions) => typedError<CashflowSeries, FinncaError>(__TAURI_INVOKE("get_cashflow_series", { range, asOfDate }, options)),
+	/**
+	 * Computes the Income Statement (Profit & Loss) over `[date_from, date_to]`.
+	 * 
+	 * # Errors
+	 * 
+	 * Returns [`FinncaError::VaultLocked`] if locked, or propagates date, FX, or storage errors.
+	 */
+	getIncomeStatement: (dateFrom: string, dateTo: string, comparePrior: boolean, options?: InvokeOptions) => typedError<IncomeStatementReport_Serialize, FinncaError>(__TAURI_INVOKE("get_income_statement", { dateFrom, dateTo, comparePrior }, options)),
+	/**
+	 * Computes the multi-currency Balance Sheet as of `as_of_date`.
+	 * 
+	 * # Errors
+	 * 
+	 * Returns [`FinncaError::VaultLocked`] if locked, or propagates date, FX, or storage errors.
+	 */
+	getBalanceSheet: (asOfDate: string, options?: InvokeOptions) => typedError<BalanceSheetReport_Serialize, FinncaError>(__TAURI_INVOKE("get_balance_sheet", { asOfDate }, options)),
+	/**
+	 * Computes the direct Cash Flow Statement over `[date_from, date_to]`.
+	 * 
+	 * # Errors
+	 * 
+	 * Returns [`FinncaError::VaultLocked`] if locked, or propagates date, FX, or storage errors.
+	 */
+	getCashFlowStatement: (dateFrom: string, dateTo: string, options?: InvokeOptions) => typedError<CashFlowStatementReport_Serialize, FinncaError>(__TAURI_INVOKE("get_cash_flow_statement", { dateFrom, dateTo }, options)),
+	/**
+	 * Computes the native per-currency Trial Balance as of `as_of_date`.
+	 * 
+	 * # Errors
+	 * 
+	 * Returns [`FinncaError::VaultLocked`] if locked, or propagates date or storage errors.
+	 */
+	getTrialBalance: (asOfDate: string, options?: InvokeOptions) => typedError<TrialBalanceReport, FinncaError>(__TAURI_INVOKE("get_trial_balance", { asOfDate }, options)),
+	/**
+	 * Computes visual spending analytics, burn rate, runway, and FX exposure over `[date_from, date_to]`.
+	 * 
+	 * # Errors
+	 * 
+	 * Returns [`FinncaError::VaultLocked`] if locked, or propagates date, FX, or storage errors.
+	 */
+	getVisualAnalytics: (dateFrom: string, dateTo: string, options?: InvokeOptions) => typedError<VisualAnalyticsReport_Serialize, FinncaError>(__TAURI_INVOKE("get_visual_analytics", { dateFrom, dateTo }, options)),
 };
 
 /** Events */
@@ -349,6 +473,49 @@ export type AccountFilter_Serialize = {
 	includeArchived: boolean,
 	/**  Include system-managed accounts (such as `Trading:FX:<CCY>`) when `true`. */
 	includeSystem: boolean,
+};
+
+/**  Asset or liability liquidity snapshot for [`OverviewMetrics`]. */
+export type AccountLiquidityItem = AccountLiquidityItem_Serialize | AccountLiquidityItem_Deserialize;
+
+/**  Asset or liability liquidity snapshot for [`OverviewMetrics`]. */
+export type AccountLiquidityItem_Deserialize = {
+	/**  Unique account identifier. */
+	accountId: string,
+	/**  Flat colon-delimited account path. */
+	path: string,
+	/**  `Asset` or `Liability`. */
+	accountType: AccountType,
+	/**  Native currency code of the account. */
+	nativeCurrency: string,
+	/**  Native currency display symbol. */
+	nativeSymbol: string,
+	/**  Native currency exponent (`0..=8`). */
+	nativeExponent: number,
+	/**  Exact signed native balance (`Debit > 0`, `Credit < 0`). */
+	nativeMinor: number,
+	/**  Equivalent in `base_currency` at closing rate `<= as_of_date`, or `None` if rate missing. */
+	baseEquivalentMinor?: number | null,
+};
+
+/**  Asset or liability liquidity snapshot for [`OverviewMetrics`]. */
+export type AccountLiquidityItem_Serialize = {
+	/**  Unique account identifier. */
+	accountId: string,
+	/**  Flat colon-delimited account path. */
+	path: string,
+	/**  `Asset` or `Liability`. */
+	accountType: AccountType,
+	/**  Native currency code of the account. */
+	nativeCurrency: string,
+	/**  Native currency display symbol. */
+	nativeSymbol: string,
+	/**  Native currency exponent (`0..=8`). */
+	nativeExponent: number,
+	/**  Exact signed native balance (`Debit > 0`, `Credit < 0`). */
+	nativeMinor: number,
+	/**  Equivalent in `base_currency` at closing rate `<= as_of_date`, or `None` if rate missing. */
+	baseEquivalentMinor: number | null,
 };
 
 /**  Summary account row returned by [`list_accounts`] and account mutations. */
@@ -456,12 +623,188 @@ export type AccountingPolicy =
 /**  Enforces strict period locking and reversal-only accounting rules. */
 "StrictAudit";
 
+/**  Input payload for [`add_custom_currency`]. */
+export type AddCustomCurrencyInput = {
+	/**  Custom uppercase ASCII currency code (`2..=10` characters). */
+	code: string,
+	/**  Human-readable currency name. */
+	name: string,
+	/**  Short display symbol. */
+	symbol: string,
+	/**  Minor-unit decimal exponent (`0..=8`). */
+	exponent: number,
+};
+
 /**  UI motion and transition level preference. */
 export type AnimationLevel = 
 /**  Standard crisp UI transitions. */
 "Full" | 
 /**  Minimized motion for accessibility or distraction-free workflows. */
 "Reduced";
+
+/**  Point-in-time Balance Sheet with virtual retained earnings and FX translation adjustment. */
+export type BalanceSheetReport = BalanceSheetReport_Serialize | BalanceSheetReport_Deserialize;
+
+/**  Point-in-time Balance Sheet with virtual retained earnings and FX translation adjustment. */
+export type BalanceSheetReport_Deserialize = {
+	/**  Base reporting currency code. */
+	baseCurrency: string,
+	/**  Display symbol of `base_currency`. */
+	baseSymbol: string,
+	/**  Minor-unit exponent of `base_currency`. */
+	baseExponent: number,
+	/**  Valuation date (`YYYY-MM-DD`). */
+	asOfDate: string,
+	/**  Fiscal year start date (`YYYY-MM-01`) derived from `settings.fiscal_year_start_month`. */
+	fiscalYearStart: string,
+	/**  Asset account lines valued at closing FX rate `<= as_of_date`. */
+	assetLines: StatementLine_Deserialize[],
+	/**  Liability account lines valued at closing FX rate `<= as_of_date`. */
+	liabilityLines: StatementLine_Deserialize[],
+	/**  Explicit `Equity` account lines valued at historical `entry_date` FX rates. */
+	equityLines: StatementLine_Deserialize[],
+	/**  Consolidated total assets. */
+	totalAssetsMinor: number,
+	/**  Consolidated total liabilities magnitude. */
+	totalLiabilitiesMinor: number,
+	/**  Consolidated explicit equity balance. */
+	totalEquityMinor: number,
+	/**  Virtual retained earnings (`Income - Expenses` strictly prior to `fiscal_year_start`). */
+	retainedEarningsMinor: number,
+	/**  Current fiscal year net income (`fiscal_year_start ..= as_of_date`). */
+	currentPeriodNetIncomeMinor: number,
+	/**  Cumulative currency translation / unrealized FX adjustment balancing historical equity & P&L to closing net assets. */
+	translationAdjustmentMinor: number,
+	/**  Sum of liabilities, equity, retained earnings, current net income, and translation adjustment. */
+	totalLiabilitiesAndEquityMinor: number,
+	/**  `true` when `missing_fx_currencies` is empty and `total_assets_minor == total_liabilities_and_equity_minor`. */
+	equationBalanced: boolean,
+	/**  Foreign currencies missing reachable FX rates. */
+	missingFxCurrencies: string[],
+};
+
+/**  Point-in-time Balance Sheet with virtual retained earnings and FX translation adjustment. */
+export type BalanceSheetReport_Serialize = {
+	/**  Base reporting currency code. */
+	baseCurrency: string,
+	/**  Display symbol of `base_currency`. */
+	baseSymbol: string,
+	/**  Minor-unit exponent of `base_currency`. */
+	baseExponent: number,
+	/**  Valuation date (`YYYY-MM-DD`). */
+	asOfDate: string,
+	/**  Fiscal year start date (`YYYY-MM-01`) derived from `settings.fiscal_year_start_month`. */
+	fiscalYearStart: string,
+	/**  Asset account lines valued at closing FX rate `<= as_of_date`. */
+	assetLines: StatementLine_Serialize[],
+	/**  Liability account lines valued at closing FX rate `<= as_of_date`. */
+	liabilityLines: StatementLine_Serialize[],
+	/**  Explicit `Equity` account lines valued at historical `entry_date` FX rates. */
+	equityLines: StatementLine_Serialize[],
+	/**  Consolidated total assets. */
+	totalAssetsMinor: number,
+	/**  Consolidated total liabilities magnitude. */
+	totalLiabilitiesMinor: number,
+	/**  Consolidated explicit equity balance. */
+	totalEquityMinor: number,
+	/**  Virtual retained earnings (`Income - Expenses` strictly prior to `fiscal_year_start`). */
+	retainedEarningsMinor: number,
+	/**  Current fiscal year net income (`fiscal_year_start ..= as_of_date`). */
+	currentPeriodNetIncomeMinor: number,
+	/**  Cumulative currency translation / unrealized FX adjustment balancing historical equity & P&L to closing net assets. */
+	translationAdjustmentMinor: number,
+	/**  Sum of liabilities, equity, retained earnings, current net income, and translation adjustment. */
+	totalLiabilitiesAndEquityMinor: number,
+	/**  `true` when `missing_fx_currencies` is empty and `total_assets_minor == total_liabilities_and_equity_minor`. */
+	equationBalanced: boolean,
+	/**  Foreign currencies missing reachable FX rates. */
+	missingFxCurrencies: string[],
+};
+
+/**  Direct Cash Flow Statement over `[date_from, date_to]`. */
+export type CashFlowStatementReport = CashFlowStatementReport_Serialize | CashFlowStatementReport_Deserialize;
+
+/**  Direct Cash Flow Statement over `[date_from, date_to]`. */
+export type CashFlowStatementReport_Deserialize = {
+	/**  Base reporting currency code. */
+	baseCurrency: string,
+	/**  Display symbol of `base_currency`. */
+	baseSymbol: string,
+	/**  Minor-unit exponent of `base_currency`. */
+	baseExponent: number,
+	/**  Inclusive period start (`YYYY-MM-DD`). */
+	dateFrom: string,
+	/**  Inclusive period end (`YYYY-MM-DD`). */
+	dateTo: string,
+	/**  Period net movement per `Asset` account. */
+	cashAccountLines: StatementLine_Deserialize[],
+	/**  External cash inflow counterparty categories. */
+	inflowCategories: PathBreakdownItem[],
+	/**  External cash outflow counterparty categories. */
+	outflowCategories: PathBreakdownItem[],
+	/**  Total external cash inflows in `base_currency`. */
+	totalInflowMinor: number,
+	/**  Total external cash outflows in `base_currency`. */
+	totalOutflowMinor: number,
+	/**  Net change in consolidated cash assets (`total_inflow_minor - total_outflow_minor`). */
+	netCashChangeMinor: number,
+	/**  Foreign currencies missing reachable FX rates. */
+	missingFxCurrencies: string[],
+};
+
+/**  Direct Cash Flow Statement over `[date_from, date_to]`. */
+export type CashFlowStatementReport_Serialize = {
+	/**  Base reporting currency code. */
+	baseCurrency: string,
+	/**  Display symbol of `base_currency`. */
+	baseSymbol: string,
+	/**  Minor-unit exponent of `base_currency`. */
+	baseExponent: number,
+	/**  Inclusive period start (`YYYY-MM-DD`). */
+	dateFrom: string,
+	/**  Inclusive period end (`YYYY-MM-DD`). */
+	dateTo: string,
+	/**  Period net movement per `Asset` account. */
+	cashAccountLines: StatementLine_Serialize[],
+	/**  External cash inflow counterparty categories. */
+	inflowCategories: PathBreakdownItem[],
+	/**  External cash outflow counterparty categories. */
+	outflowCategories: PathBreakdownItem[],
+	/**  Total external cash inflows in `base_currency`. */
+	totalInflowMinor: number,
+	/**  Total external cash outflows in `base_currency`. */
+	totalOutflowMinor: number,
+	/**  Net change in consolidated cash assets (`total_inflow_minor - total_outflow_minor`). */
+	netCashChangeMinor: number,
+	/**  Foreign currencies missing reachable FX rates. */
+	missingFxCurrencies: string[],
+};
+
+/**  Single bucket in [`CashflowSeries`]. */
+export type CashflowPoint = {
+	/**  Period label (`YYYY-MM` or `YYYY-MM-DD` for 1-month daily granularity). */
+	period: string,
+	/**  Operating inflow (`Income`) in `base_currency`. */
+	inflowMinor: number,
+	/**  Operating outflow (`Expense`) in `base_currency`. */
+	outflowMinor: number,
+	/**  Net period surplus (`inflow_minor - outflow_minor`). */
+	netMinor: number,
+};
+
+/**  Chronological cashflow series returned by [`get_cashflow_series`]. */
+export type CashflowSeries = {
+	/**  Base reporting currency code. */
+	baseCurrency: string,
+	/**  Display symbol of `base_currency`. */
+	baseSymbol: string,
+	/**  Minor-unit exponent of `base_currency`. */
+	baseExponent: number,
+	/**  Ordered period buckets. */
+	points: CashflowPoint[],
+	/**  Currencies missing reachable FX rates across the series. */
+	missingFxCurrencies: string[],
+};
 
 /**  Input payload for [`create_account`]. */
 export type CreateAccountInput = CreateAccountInput_Serialize | CreateAccountInput_Deserialize;
@@ -688,6 +1031,61 @@ export type CurrencyDef = {
 	isCustom: boolean,
 };
 
+/**  Multi-currency net asset, liability, and Selinger trading position for one currency. */
+export type CurrencyExposureItem = CurrencyExposureItem_Serialize | CurrencyExposureItem_Deserialize;
+
+/**  Multi-currency net asset, liability, and Selinger trading position for one currency. */
+export type CurrencyExposureItem_Deserialize = {
+	/**  Currency code. */
+	currencyCode: string,
+	/**  Display symbol. */
+	symbol: string,
+	/**  Minor-unit exponent (`0..=8`). */
+	exponent: number,
+	/**  Signed sum of non-`Draft` `Asset` postings in native minor units. */
+	assetsMinor: number,
+	/**  Signed magnitude of non-`Draft` `Liability` obligations in native minor units (`-SUM(amount_minor)`). */
+	liabilitiesMinor: number,
+	/**  Net native exposure (`assets_minor - liabilities_minor`). */
+	netNativeMinor: number,
+	/**  Cumulative Selinger `Trading:FX:<CCY>` clearing balance in native minor units. */
+	tradingPositionMinor: number,
+	/**  `net_native_minor` translated to `base_currency` at latest available FX rate, if reachable. */
+	baseEquivalentMinor?: number | null,
+	/**  Latest effective conversion rate (`1 currency_code = rate base_currency`), if reachable. */
+	latestRateDecimal?: string | null,
+};
+
+/**  Multi-currency net asset, liability, and Selinger trading position for one currency. */
+export type CurrencyExposureItem_Serialize = {
+	/**  Currency code. */
+	currencyCode: string,
+	/**  Display symbol. */
+	symbol: string,
+	/**  Minor-unit exponent (`0..=8`). */
+	exponent: number,
+	/**  Signed sum of non-`Draft` `Asset` postings in native minor units. */
+	assetsMinor: number,
+	/**  Signed magnitude of non-`Draft` `Liability` obligations in native minor units (`-SUM(amount_minor)`). */
+	liabilitiesMinor: number,
+	/**  Net native exposure (`assets_minor - liabilities_minor`). */
+	netNativeMinor: number,
+	/**  Cumulative Selinger `Trading:FX:<CCY>` clearing balance in native minor units. */
+	tradingPositionMinor: number,
+	/**  `net_native_minor` translated to `base_currency` at latest available FX rate, if reachable. */
+	baseEquivalentMinor: number | null,
+	/**  Latest effective conversion rate (`1 currency_code = rate base_currency`), if reachable. */
+	latestRateDecimal: string | null,
+};
+
+/**  Single daily outflow point in [`VisualAnalyticsReport`]. */
+export type DailySpendPoint = {
+	/**  Entry date (`YYYY-MM-DD`). */
+	date: string,
+	/**  Net expense outflow on `date` in `base_currency`. */
+	outflowMinor: number,
+};
+
 /**  Preferred default ledger transaction entry mode. */
 export type EntryMode = 
 /**  Fast two-line transfer/expense/income entry form. */
@@ -809,6 +1207,80 @@ export type FinncaError =
 	path: string,
 } };
 
+/**  Multi-currency FX exposure summary returned by [`get_fx_exposure`]. */
+export type FxExposureReport = FxExposureReport_Serialize | FxExposureReport_Deserialize;
+
+/**  Multi-currency FX exposure summary returned by [`get_fx_exposure`]. */
+export type FxExposureReport_Deserialize = {
+	/**  Vault base reporting currency code. */
+	baseCurrency: string,
+	/**  Display symbol of `base_currency`. */
+	baseSymbol: string,
+	/**  Minor-unit exponent of `base_currency`. */
+	baseExponent: number,
+	/**  Per-currency asset/liability/trading exposure rows sorted by currency code. */
+	items: CurrencyExposureItem_Deserialize[],
+	/**  Foreign currencies lacking a reachable FX rate to `base_currency`. */
+	missingFxCurrencies: string[],
+};
+
+/**  Multi-currency FX exposure summary returned by [`get_fx_exposure`]. */
+export type FxExposureReport_Serialize = {
+	/**  Vault base reporting currency code. */
+	baseCurrency: string,
+	/**  Display symbol of `base_currency`. */
+	baseSymbol: string,
+	/**  Minor-unit exponent of `base_currency`. */
+	baseExponent: number,
+	/**  Per-currency asset/liability/trading exposure rows sorted by currency code. */
+	items: CurrencyExposureItem_Serialize[],
+	/**  Foreign currencies lacking a reachable FX rate to `base_currency`. */
+	missingFxCurrencies: string[],
+};
+
+/**  Filter parameters for [`list_fx_rates`]. */
+export type FxRateFilter = FxRateFilter_Serialize | FxRateFilter_Deserialize;
+
+/**  Filter parameters for [`list_fx_rates`]. */
+export type FxRateFilter_Deserialize = {
+	/**  Optional source currency filter. */
+	fromCurrency?: string | null,
+	/**  Optional destination currency filter. */
+	toCurrency?: string | null,
+	/**  Maximum rows to return (`0` defaults to `100`, clamped to `500`). */
+	limit: number,
+};
+
+/**  Filter parameters for [`list_fx_rates`]. */
+export type FxRateFilter_Serialize = {
+	/**  Optional source currency filter. */
+	fromCurrency: string | null,
+	/**  Optional destination currency filter. */
+	toCurrency: string | null,
+	/**  Maximum rows to return (`0` defaults to `100`, clamped to `500`). */
+	limit: number,
+};
+
+/**  Recorded foreign-exchange rate row returned by [`list_fx_rates`] and [`record_fx_rate`]. */
+export type FxRateRecord = {
+	/**  Unique rate identifier (`UUID v7`). */
+	id: string,
+	/**  Source currency code. */
+	fromCurrency: string,
+	/**  Destination currency code. */
+	toCurrency: string,
+	/**  Normalized positive decimal rate string. */
+	rateDecimal: string,
+	/**  Provenance classification. */
+	rateType: FxRateType,
+	/**  Effective observation date (`YYYY-MM-DD`). */
+	observedAt: string,
+	/**  Rate origin (`manual` or `transaction`). */
+	source: string,
+	/**  `true` when `source == "manual"` and no ledger posting references this rate. */
+	canDelete: boolean,
+};
+
 /**  Provenance classification for a foreign-exchange conversion rate. */
 export type FxRateType = 
 /**  Actual rate implied or recorded when a transaction executed. */
@@ -834,6 +1306,77 @@ export type FxSnapshotInfo = {
 	rateType: FxRateType,
 	/**  Effective date (`YYYY-MM-DD`) of the FX rate observation. */
 	observedAt: string,
+};
+
+/**  Period Profit & Loss / Income Statement report. */
+export type IncomeStatementReport = IncomeStatementReport_Serialize | IncomeStatementReport_Deserialize;
+
+/**  Period Profit & Loss / Income Statement report. */
+export type IncomeStatementReport_Deserialize = {
+	/**  Base reporting currency code. */
+	baseCurrency: string,
+	/**  Display symbol of `base_currency`. */
+	baseSymbol: string,
+	/**  Minor-unit exponent of `base_currency`. */
+	baseExponent: number,
+	/**  Inclusive period start (`YYYY-MM-DD`). */
+	dateFrom: string,
+	/**  Inclusive period end (`YYYY-MM-DD`). */
+	dateTo: string,
+	/**  Prior comparison start date, if `compare_prior` was requested. */
+	priorDateFrom?: string | null,
+	/**  Prior comparison end date, if `compare_prior` was requested. */
+	priorDateTo?: string | null,
+	/**  Revenue account lines sorted by path. */
+	incomeLines: StatementLine_Deserialize[],
+	/**  Expense account lines sorted by path. */
+	expenseLines: StatementLine_Deserialize[],
+	/**  Sum of `income_lines` in `base_currency`. */
+	totalIncomeMinor: number,
+	/**  Sum of `expense_lines` in `base_currency`. */
+	totalExpenseMinor: number,
+	/**  Net income (`total_income_minor - total_expense_minor`). */
+	netIncomeMinor: number,
+	/**  Prior period net income, if `compare_prior` was requested. */
+	priorNetIncomeMinor?: number | null,
+	/**  Percentage change in net income vs prior period. */
+	netIncomeDeltaPct?: string | null,
+	/**  Foreign currencies missing reachable FX rates. */
+	missingFxCurrencies: string[],
+};
+
+/**  Period Profit & Loss / Income Statement report. */
+export type IncomeStatementReport_Serialize = {
+	/**  Base reporting currency code. */
+	baseCurrency: string,
+	/**  Display symbol of `base_currency`. */
+	baseSymbol: string,
+	/**  Minor-unit exponent of `base_currency`. */
+	baseExponent: number,
+	/**  Inclusive period start (`YYYY-MM-DD`). */
+	dateFrom: string,
+	/**  Inclusive period end (`YYYY-MM-DD`). */
+	dateTo: string,
+	/**  Prior comparison start date, if `compare_prior` was requested. */
+	priorDateFrom: string | null,
+	/**  Prior comparison end date, if `compare_prior` was requested. */
+	priorDateTo: string | null,
+	/**  Revenue account lines sorted by path. */
+	incomeLines: StatementLine_Serialize[],
+	/**  Expense account lines sorted by path. */
+	expenseLines: StatementLine_Serialize[],
+	/**  Sum of `income_lines` in `base_currency`. */
+	totalIncomeMinor: number,
+	/**  Sum of `expense_lines` in `base_currency`. */
+	totalExpenseMinor: number,
+	/**  Net income (`total_income_minor - total_expense_minor`). */
+	netIncomeMinor: number,
+	/**  Prior period net income, if `compare_prior` was requested. */
+	priorNetIncomeMinor: number | null,
+	/**  Percentage change in net income vs prior period. */
+	netIncomeDeltaPct: string | null,
+	/**  Foreign currencies missing reachable FX rates. */
+	missingFxCurrencies: string[],
 };
 
 /**  Verification summary produced by [`VaultConnection::verify_integrity`]. */
@@ -1042,6 +1585,121 @@ export type LockReason =
 /**  Currently unlocked vault was permanently deleted. */
 "Deleted";
 
+/**  Single point in [`NetWorthSeries`]. */
+export type NetWorthPoint = {
+	/**  Valuation date (`YYYY-MM-DD`). */
+	date: string,
+	/**  Net worth (`assets_minor - liabilities_minor`) in `base_currency`. */
+	netWorthMinor: number,
+	/**  Total assets in `base_currency`. */
+	assetsMinor: number,
+	/**  Total liabilities magnitude in `base_currency`. */
+	liabilitiesMinor: number,
+};
+
+/**  Chronological net worth time series returned by [`get_net_worth_series`]. */
+export type NetWorthSeries = {
+	/**  Base reporting currency code. */
+	baseCurrency: string,
+	/**  Display symbol of `base_currency`. */
+	baseSymbol: string,
+	/**  Minor-unit exponent of `base_currency`. */
+	baseExponent: number,
+	/**  Ordered valuation points. */
+	points: NetWorthPoint[],
+	/**  Currencies missing reachable FX rates across the series. */
+	missingFxCurrencies: string[],
+};
+
+/**  Executive overview KPI metrics and top-line breakdowns. */
+export type OverviewMetrics = OverviewMetrics_Serialize | OverviewMetrics_Deserialize;
+
+/**  Executive overview KPI metrics and top-line breakdowns. */
+export type OverviewMetrics_Deserialize = {
+	/**  Base reporting currency code. */
+	baseCurrency: string,
+	/**  Display symbol of `base_currency`. */
+	baseSymbol: string,
+	/**  Minor-unit exponent of `base_currency`. */
+	baseExponent: number,
+	/**  Valuation date (`YYYY-MM-DD`). */
+	asOfDate: string,
+	/**  Consolidated net worth (`total_assets_minor - total_liabilities_minor`). */
+	netWorthMinor: number,
+	/**  Consolidated asset balance as of `as_of_date`. */
+	totalAssetsMinor: number,
+	/**  Consolidated liability obligation magnitude as of `as_of_date`. */
+	totalLiabilitiesMinor: number,
+	/**  Period-to-date operating income (`Income` accounts) in `base_currency`. */
+	periodInflowMinor: number,
+	/**  Period-to-date operating expenses (`Expense` accounts) in `base_currency`. */
+	periodOutflowMinor: number,
+	/**  Net period cashflow (`period_inflow_minor - period_outflow_minor`). */
+	netCashflowMinor: number,
+	/**  Exact savings rate percentage (`(inflow - outflow) / inflow * 100`) to 1 decimal place. */
+	savingsRatePct?: string | null,
+	/**  Percentage delta vs prior month end net worth. */
+	netWorthDeltaPct?: string | null,
+	/**  Percentage delta vs prior month inflow. */
+	inflowDeltaPct?: string | null,
+	/**  Percentage delta vs prior month outflow. */
+	outflowDeltaPct?: string | null,
+	/**  Top expense groups for the current period. */
+	topExpensePaths: PathBreakdownItem[],
+	/**  Non-archived asset and liability accounts ordered by balance relevance. */
+	liquidityAccounts: AccountLiquidityItem_Deserialize[],
+	/**  Foreign currencies lacking reachable FX rates during valuation. */
+	missingFxCurrencies: string[],
+};
+
+/**  Executive overview KPI metrics and top-line breakdowns. */
+export type OverviewMetrics_Serialize = {
+	/**  Base reporting currency code. */
+	baseCurrency: string,
+	/**  Display symbol of `base_currency`. */
+	baseSymbol: string,
+	/**  Minor-unit exponent of `base_currency`. */
+	baseExponent: number,
+	/**  Valuation date (`YYYY-MM-DD`). */
+	asOfDate: string,
+	/**  Consolidated net worth (`total_assets_minor - total_liabilities_minor`). */
+	netWorthMinor: number,
+	/**  Consolidated asset balance as of `as_of_date`. */
+	totalAssetsMinor: number,
+	/**  Consolidated liability obligation magnitude as of `as_of_date`. */
+	totalLiabilitiesMinor: number,
+	/**  Period-to-date operating income (`Income` accounts) in `base_currency`. */
+	periodInflowMinor: number,
+	/**  Period-to-date operating expenses (`Expense` accounts) in `base_currency`. */
+	periodOutflowMinor: number,
+	/**  Net period cashflow (`period_inflow_minor - period_outflow_minor`). */
+	netCashflowMinor: number,
+	/**  Exact savings rate percentage (`(inflow - outflow) / inflow * 100`) to 1 decimal place. */
+	savingsRatePct: string | null,
+	/**  Percentage delta vs prior month end net worth. */
+	netWorthDeltaPct: string | null,
+	/**  Percentage delta vs prior month inflow. */
+	inflowDeltaPct: string | null,
+	/**  Percentage delta vs prior month outflow. */
+	outflowDeltaPct: string | null,
+	/**  Top expense groups for the current period. */
+	topExpensePaths: PathBreakdownItem[],
+	/**  Non-archived asset and liability accounts ordered by balance relevance. */
+	liquidityAccounts: AccountLiquidityItem_Serialize[],
+	/**  Foreign currencies lacking reachable FX rates during valuation. */
+	missingFxCurrencies: string[],
+};
+
+/**  Aggregated category spending or inflow share row. */
+export type PathBreakdownItem = {
+	/**  Colon-delimited category prefix (typically depth 2, e.g. `Expenses:Business`). */
+	pathPrefix: string,
+	/**  Signed base-currency minor units for this category. */
+	amountMinor: number,
+	/**  Percentage share of total formatted to 1 decimal place (e.g. `"42.5"`). */
+	sharePct: string,
+};
+
 /**  Detailed ledger posting line item returned as part of [`LedgerEntryDetail`]. */
 export type PostingDetail = PostingDetail_Serialize | PostingDetail_Deserialize;
 
@@ -1123,6 +1781,20 @@ export type ReconcileState =
 /**  Posting is locked as part of a completed statement reconciliation. */
 "Reconciled";
 
+/**  Input payload for [`record_fx_rate`]. */
+export type RecordFxRateInput = {
+	/**  Source currency code. */
+	fromCurrency: string,
+	/**  Destination currency code. */
+	toCurrency: string,
+	/**  Strictly positive decimal rate string (`1 from_currency = rate to_currency`). */
+	rateDecimal: string,
+	/**  Provenance classification (`Spot`, `Closing`, `Average`, `Executed`). */
+	rateType: FxRateType,
+	/**  Observation date (`YYYY-MM-DD`). */
+	observedAt: string,
+};
+
 /**  Input payload for [`reverse_entry`]. */
 export type ReverseEntryInput = ReverseEntryInput_Serialize | ReverseEntryInput_Deserialize;
 
@@ -1190,6 +1862,57 @@ export type StarterTemplate =
 /**  Blank ledger with zero user accounts. */
 "EmptyLedger";
 
+/**  Line item used across Income Statement, Balance Sheet, and Cash Flow Statement reports. */
+export type StatementLine = StatementLine_Serialize | StatementLine_Deserialize;
+
+/**  Line item used across Income Statement, Balance Sheet, and Cash Flow Statement reports. */
+export type StatementLine_Deserialize = {
+	/**  Underlying account ID when representing a single ledger account. */
+	accountId?: string | null,
+	/**  Full colon-delimited account path. */
+	path: string,
+	/**  Category prefix (`path_group_prefix(path, 2)`). */
+	groupPrefix: string,
+	/**  Single native currency code when unambiguous for this account. */
+	nativeCurrency?: string | null,
+	/**  Native display symbol when `native_currency` is present. */
+	nativeSymbol?: string | null,
+	/**  Native exponent when `native_currency` is present. */
+	nativeExponent?: number | null,
+	/**  Native signed/normalized minor balance when single-currency. */
+	nativeMinor?: number | null,
+	/**  Base-currency amount in minor units. */
+	baseMinor: number,
+	/**  Comparative prior-period base amount when requested. */
+	priorBaseMinor?: number | null,
+	/**  Percentage delta vs `prior_base_minor`. */
+	deltaPct?: string | null,
+};
+
+/**  Line item used across Income Statement, Balance Sheet, and Cash Flow Statement reports. */
+export type StatementLine_Serialize = {
+	/**  Underlying account ID when representing a single ledger account. */
+	accountId: string | null,
+	/**  Full colon-delimited account path. */
+	path: string,
+	/**  Category prefix (`path_group_prefix(path, 2)`). */
+	groupPrefix: string,
+	/**  Single native currency code when unambiguous for this account. */
+	nativeCurrency: string | null,
+	/**  Native display symbol when `native_currency` is present. */
+	nativeSymbol: string | null,
+	/**  Native exponent when `native_currency` is present. */
+	nativeExponent: number | null,
+	/**  Native signed/normalized minor balance when single-currency. */
+	nativeMinor: number | null,
+	/**  Base-currency amount in minor units. */
+	baseMinor: number,
+	/**  Comparative prior-period base amount when requested. */
+	priorBaseMinor: number | null,
+	/**  Percentage delta vs `prior_base_minor`. */
+	deltaPct: string | null,
+};
+
 /**  Tag metadata attached to ledger journal entries. */
 export type TagItem = {
 	/**  Unique tag identifier (`UUID v7`). */
@@ -1198,6 +1921,73 @@ export type TagItem = {
 	name: string,
 	/**  Semantic UI badge color token (default `"neutral"`). */
 	colorToken: string,
+};
+
+/**  Relative time-window presets for net worth and cashflow time-series charts. */
+export type TimeRange = 
+/**  Trailing 1-month window. */
+"OneMonth" | 
+/**  Trailing 3-month window. */
+"ThreeMonths" | 
+/**  Trailing 6-month window. */
+"SixMonths" | 
+/**  Current fiscal year to `as_of_date`. */
+"YearToDate" | 
+/**  Trailing 12-month window. */
+"OneYear" | 
+/**  Full ledger history since the earliest non-`Draft` entry. */
+"All";
+
+/**  Per-currency debit/credit footing check in [`TrialBalanceReport`]. */
+export type TrialBalanceCurrencyTotal = {
+	/**  Currency code. */
+	currencyCode: string,
+	/**  Display symbol. */
+	symbol: string,
+	/**  Minor-unit exponent (`0..=8`). */
+	exponent: number,
+	/**  Sum of debits across all accounts in `currency_code`. */
+	totalDebitMinor: number,
+	/**  Sum of credits across all accounts in `currency_code`. */
+	totalCreditMinor: number,
+	/**  `true` when `total_debit_minor == total_credit_minor`. */
+	balanced: boolean,
+};
+
+/**  Native multi-currency Trial Balance as of `as_of_date`. */
+export type TrialBalanceReport = {
+	/**  Valuation cutoff date (`YYYY-MM-DD`). */
+	asOfDate: string,
+	/**  Account rows ordered by `path ASC, currency_code ASC`. */
+	rows: TrialBalanceRow[],
+	/**  Per-currency debit/credit parity summaries. */
+	totals: TrialBalanceCurrencyTotal[],
+	/**  `true` when every currency total is balanced. */
+	allBalanced: boolean,
+};
+
+/**  Native per-currency row in [`TrialBalanceReport`]. */
+export type TrialBalanceRow = {
+	/**  Account identifier. */
+	accountId: string,
+	/**  Colon-delimited account path. */
+	path: string,
+	/**  Account classification. */
+	accountType: AccountType,
+	/**  Whether this is a system-managed account (e.g. `Trading:FX:<CCY>`). */
+	isSystem: boolean,
+	/**  Posting currency code. */
+	currencyCode: string,
+	/**  Currency display symbol. */
+	symbol: string,
+	/**  Currency minor-unit exponent (`0..=8`). */
+	exponent: number,
+	/**  Cumulative positive debits (`>= 0`). */
+	debitMinor: number,
+	/**  Cumulative positive credit magnitude (`>= 0`). */
+	creditMinor: number,
+	/**  Net ending balance (`debit_minor - credit_minor`). */
+	endingBalanceMinor: number,
 };
 
 /**  UI layout spacing density preference. */
@@ -1254,6 +2044,26 @@ export type UpdateEntryInput_Serialize = {
 	lines: SplitLineInput_Serialize[],
 	/**  Replacement tag names for this entry. */
 	tags: string[],
+};
+
+/**  Complete vault currency entry including activation status and posting usage. */
+export type VaultCurrencyItem = {
+	/**  Canonical uppercase ISO-4217 or custom currency code. */
+	code: string,
+	/**  Display name of the currency. */
+	name: string,
+	/**  Display currency symbol. */
+	symbol: string,
+	/**  Minor-unit decimal exponent (`0..=8`). */
+	exponent: number,
+	/**  `true` if added by the user rather than seeded from ISO-4217. */
+	isCustom: boolean,
+	/**  Whether this currency is active in entry and account selectors. */
+	isActive: boolean,
+	/**  `true` when this currency is the vault's configured base reporting currency. */
+	isBase: boolean,
+	/**  Number of ledger postings referencing this currency. */
+	postingCount: number,
 };
 
 /**  Event emitted whenever a vault session locks. */
@@ -1374,6 +2184,65 @@ export type VaultSummary_Serialize = {
 	isActive: boolean,
 	/**  Dynamic check indicating whether `file_path` currently exists on disk. */
 	fileExists: boolean,
+};
+
+/**  Visual spending analytics, runway, and FX exposure bundle for analytics dashboards. */
+export type VisualAnalyticsReport = VisualAnalyticsReport_Serialize | VisualAnalyticsReport_Deserialize;
+
+/**  Visual spending analytics, runway, and FX exposure bundle for analytics dashboards. */
+export type VisualAnalyticsReport_Deserialize = {
+	/**  Base reporting currency code. */
+	baseCurrency: string,
+	/**  Display symbol of `base_currency`. */
+	baseSymbol: string,
+	/**  Minor-unit exponent of `base_currency`. */
+	baseExponent: number,
+	/**  Inclusive period start (`YYYY-MM-DD`). */
+	dateFrom: string,
+	/**  Inclusive period end (`YYYY-MM-DD`). */
+	dateTo: string,
+	/**  Expense breakdown grouped by 2-segment path prefix. */
+	expenseBreakdown: PathBreakdownItem[],
+	/**  Daily spending series over `[date_from, date_to]`. */
+	dailySpending: DailySpendPoint[],
+	/**  Multi-currency asset/liability/trading exposure. */
+	currencyExposure: CurrencyExposureItem_Deserialize[],
+	/**  Average monthly expense burn in `base_currency`. */
+	avgMonthlyBurnMinor: number,
+	/**  Consolidated assets as of `date_to`. */
+	liquidAssetsMinor: number,
+	/**  Estimated cash runway in months formatted to 1 decimal place, or `None` when burn `<= 0`. */
+	runwayMonths?: string | null,
+	/**  Foreign currencies missing reachable FX rates. */
+	missingFxCurrencies: string[],
+};
+
+/**  Visual spending analytics, runway, and FX exposure bundle for analytics dashboards. */
+export type VisualAnalyticsReport_Serialize = {
+	/**  Base reporting currency code. */
+	baseCurrency: string,
+	/**  Display symbol of `base_currency`. */
+	baseSymbol: string,
+	/**  Minor-unit exponent of `base_currency`. */
+	baseExponent: number,
+	/**  Inclusive period start (`YYYY-MM-DD`). */
+	dateFrom: string,
+	/**  Inclusive period end (`YYYY-MM-DD`). */
+	dateTo: string,
+	/**  Expense breakdown grouped by 2-segment path prefix. */
+	expenseBreakdown: PathBreakdownItem[],
+	/**  Daily spending series over `[date_from, date_to]`. */
+	dailySpending: DailySpendPoint[],
+	/**  Multi-currency asset/liability/trading exposure. */
+	currencyExposure: CurrencyExposureItem_Serialize[],
+	/**  Average monthly expense burn in `base_currency`. */
+	avgMonthlyBurnMinor: number,
+	/**  Consolidated assets as of `date_to`. */
+	liquidAssetsMinor: number,
+	/**  Estimated cash runway in months formatted to 1 decimal place, or `None` when burn `<= 0`. */
+	runwayMonths: string | null,
+	/**  Foreign currencies missing reachable FX rates. */
+	missingFxCurrencies: string[],
 };
 
 /* Tauri Specta runtime */

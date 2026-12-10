@@ -5,6 +5,7 @@ pub mod accounts;
 pub mod currency;
 pub mod error;
 pub mod expression;
+pub mod reports;
 
 pub use accounting::{
     CompiledJournal, CompiledPosting, FxRateDraft, FxRateType, JournalStatus, PostingDraft,
@@ -21,6 +22,10 @@ pub use currency::{
 };
 pub use error::FinncaError;
 pub use expression::evaluate_expression;
+pub use reports::{
+    FxRatePoint, compute_delta_pct, compute_savings_rate_pct, fiscal_year_start_date,
+    path_group_prefix, resolve_fx_conversion, resolve_fx_rate_decimal,
+};
 
 use serde::Serialize;
 use specta::Type;

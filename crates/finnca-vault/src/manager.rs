@@ -21,9 +21,17 @@ use crate::repositories;
 use crate::repositories::accounts::{
     AccountDetail, AccountFilter, AccountListItem, CreateAccountInput, UpdateAccountInput,
 };
+use crate::repositories::currencies::{
+    AddCustomCurrencyInput, FxExposureReport, FxRateFilter, FxRateRecord, RecordFxRateInput,
+    VaultCurrencyItem,
+};
 use crate::repositories::ledger::{
     CreateQuickEntryInput, CreateSplitEntryInput, LedgerEntryDetail, LedgerQueryFilter,
     LedgerQueryPage, ReverseEntryInput, UpdateEntryInput,
+};
+use crate::repositories::reports::{
+    BalanceSheetReport, CashFlowStatementReport, CashflowSeries, IncomeStatementReport,
+    NetWorthSeries, OverviewMetrics, TimeRange, TrialBalanceReport, VisualAnalyticsReport,
 };
 use crate::repositories::tags::TagItem;
 use crate::settings::{VaultSettings, load_settings, save_settings, validate_and_normalize};
@@ -791,6 +799,190 @@ impl VaultManager {
     pub fn list_tags(&self) -> Result<Vec<TagItem>, FinncaError> {
         let conn = self.active_connection()?.conn();
         repositories::tags::list_tags(conn)
+    }
+
+    /// Lists all currencies in the active vault (active and inactive) ordered by code.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`FinncaError::VaultLocked`] if locked, or propagates errors from [`repositories::currencies::list_all_currencies`].
+    pub fn list_all_currencies(&self) -> Result<Vec<VaultCurrencyItem>, FinncaError> {
+        let conn = self.active_connection()?.conn();
+        repositories::currencies::list_all_currencies(conn)
+    }
+
+    /// Activates or deactivates a currency in the active vault catalog.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`FinncaError::VaultLocked`] if locked, or propagates errors from [`repositories::currencies::set_currency_active`].
+    pub fn set_currency_active(
+        &mut self,
+        code: &str,
+        active: bool,
+    ) -> Result<VaultCurrencyItem, FinncaError> {
+        let conn = self.active_connection_mut()?.conn();
+        repositories::currencies::set_currency_active(conn, code, active)
+    }
+
+    /// Adds a new custom currency to the active vault catalog.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`FinncaError::VaultLocked`] if locked, or propagates errors from [`repositories::currencies::add_custom_currency`].
+    pub fn add_custom_currency(
+        &mut self,
+        input: &AddCustomCurrencyInput,
+    ) -> Result<VaultCurrencyItem, FinncaError> {
+        let conn = self.active_connection_mut()?.conn();
+        repositories::currencies::add_custom_currency(conn, input)
+    }
+
+    /// Records a manual foreign-exchange rate snapshot in the active vault.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`FinncaError::VaultLocked`] if locked, or propagates errors from [`repositories::currencies::record_fx_rate`].
+    pub fn record_fx_rate(
+        &mut self,
+        input: &RecordFxRateInput,
+    ) -> Result<FxRateRecord, FinncaError> {
+        let conn = self.active_connection_mut()?.conn();
+        repositories::currencies::record_fx_rate(conn, input)
+    }
+
+    /// Lists non-draft FX rate snapshots matching `filter`.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`FinncaError::VaultLocked`] if locked, or propagates errors from [`repositories::currencies::list_fx_rates`].
+    pub fn list_fx_rates(&self, filter: &FxRateFilter) -> Result<Vec<FxRateRecord>, FinncaError> {
+        let conn = self.active_connection()?.conn();
+        repositories::currencies::list_fx_rates(conn, filter)
+    }
+
+    /// Deletes an unreferenced manual FX rate from the active vault.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`FinncaError::VaultLocked`] if locked, or propagates errors from [`repositories::currencies::delete_fx_rate`].
+    pub fn delete_fx_rate(&mut self, rate_id: &str) -> Result<(), FinncaError> {
+        let conn = self.active_connection_mut()?.conn();
+        repositories::currencies::delete_fx_rate(conn, rate_id)
+    }
+
+    /// Computes multi-currency asset, liability, and Selinger trading exposure in the active vault.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`FinncaError::VaultLocked`] if locked, or propagates errors from [`repositories::currencies::get_fx_exposure`].
+    pub fn get_fx_exposure(&self) -> Result<FxExposureReport, FinncaError> {
+        let conn = self.active_connection()?.conn();
+        repositories::currencies::get_fx_exposure(conn)
+    }
+
+    /// Computes executive overview KPI metrics for the active vault.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`FinncaError::VaultLocked`] if locked, or propagates errors from [`repositories::reports::get_overview_metrics`].
+    pub fn get_overview_metrics(
+        &self,
+        as_of_date: Option<&str>,
+    ) -> Result<OverviewMetrics, FinncaError> {
+        let conn = self.active_connection()?.conn();
+        repositories::reports::get_overview_metrics(conn, as_of_date)
+    }
+
+    /// Computes chronological net worth series for `range` in the active vault.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`FinncaError::VaultLocked`] if locked, or propagates errors from [`repositories::reports::get_net_worth_series`].
+    pub fn get_net_worth_series(
+        &self,
+        range: TimeRange,
+        as_of_date: Option<&str>,
+    ) -> Result<NetWorthSeries, FinncaError> {
+        let conn = self.active_connection()?.conn();
+        repositories::reports::get_net_worth_series(conn, range, as_of_date)
+    }
+
+    /// Computes chronological cashflow inflow/outflow buckets for `range` in the active vault.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`FinncaError::VaultLocked`] if locked, or propagates errors from [`repositories::reports::get_cashflow_series`].
+    pub fn get_cashflow_series(
+        &self,
+        range: TimeRange,
+        as_of_date: Option<&str>,
+    ) -> Result<CashflowSeries, FinncaError> {
+        let conn = self.active_connection()?.conn();
+        repositories::reports::get_cashflow_series(conn, range, as_of_date)
+    }
+
+    /// Computes the Profit & Loss / Income Statement over `[date_from, date_to]`.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`FinncaError::VaultLocked`] if locked, or propagates errors from [`repositories::reports::get_income_statement`].
+    pub fn get_income_statement(
+        &self,
+        date_from: &str,
+        date_to: &str,
+        compare_prior: bool,
+    ) -> Result<IncomeStatementReport, FinncaError> {
+        let conn = self.active_connection()?.conn();
+        repositories::reports::get_income_statement(conn, date_from, date_to, compare_prior)
+    }
+
+    /// Computes the Balance Sheet as of `as_of_date` in the active vault.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`FinncaError::VaultLocked`] if locked, or propagates errors from [`repositories::reports::get_balance_sheet`].
+    pub fn get_balance_sheet(&self, as_of_date: &str) -> Result<BalanceSheetReport, FinncaError> {
+        let conn = self.active_connection()?.conn();
+        repositories::reports::get_balance_sheet(conn, as_of_date)
+    }
+
+    /// Computes the Direct Cash Flow Statement over `[date_from, date_to]`.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`FinncaError::VaultLocked`] if locked, or propagates errors from [`repositories::reports::get_cash_flow_statement`].
+    pub fn get_cash_flow_statement(
+        &self,
+        date_from: &str,
+        date_to: &str,
+    ) -> Result<CashFlowStatementReport, FinncaError> {
+        let conn = self.active_connection()?.conn();
+        repositories::reports::get_cash_flow_statement(conn, date_from, date_to)
+    }
+
+    /// Computes the native per-currency Trial Balance as of `as_of_date`.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`FinncaError::VaultLocked`] if locked, or propagates errors from [`repositories::reports::get_trial_balance`].
+    pub fn get_trial_balance(&self, as_of_date: &str) -> Result<TrialBalanceReport, FinncaError> {
+        let conn = self.active_connection()?.conn();
+        repositories::reports::get_trial_balance(conn, as_of_date)
+    }
+
+    /// Computes visual spending analytics, burn rate, runway, and FX exposure over `[date_from, date_to]`.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`FinncaError::VaultLocked`] if locked, or propagates errors from [`repositories::reports::get_visual_analytics`].
+    pub fn get_visual_analytics(
+        &self,
+        date_from: &str,
+        date_to: &str,
+    ) -> Result<VisualAnalyticsReport, FinncaError> {
+        let conn = self.active_connection()?.conn();
+        repositories::reports::get_visual_analytics(conn, date_from, date_to)
     }
 
     /// Returns a shared reference to the active [`VaultConnection`].

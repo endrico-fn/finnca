@@ -19,10 +19,20 @@ pub use repositories::accounts::{
     AccountDetail, AccountFilter, AccountListItem, AccountPostingSummary, CreateAccountInput,
     CurrencyBalance, UpdateAccountInput,
 };
+pub use repositories::currencies::{
+    AddCustomCurrencyInput, CurrencyExposureItem, FxExposureReport, FxRateFilter, FxRateRecord,
+    RecordFxRateInput, VaultCurrencyItem,
+};
 pub use repositories::ledger::{
     CreateQuickEntryInput, CreateSplitEntryInput, FxSnapshotInfo, LedgerEntryDetail,
     LedgerEntryRow, LedgerQueryFilter, LedgerQueryPage, PostingDetail, ReverseEntryInput,
     SplitLineInput, UpdateEntryInput,
+};
+pub use repositories::reports::{
+    AccountLiquidityItem, BalanceSheetReport, CashFlowStatementReport, CashflowPoint,
+    CashflowSeries, DailySpendPoint, IncomeStatementReport, NetWorthPoint, NetWorthSeries,
+    OverviewMetrics, PathBreakdownItem, StatementLine, TimeRange, TrialBalanceCurrencyTotal,
+    TrialBalanceReport, TrialBalanceRow, VisualAnalyticsReport,
 };
 pub use repositories::tags::TagItem;
 pub use session::SessionWatchdog;

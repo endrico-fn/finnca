@@ -3,6 +3,7 @@
 pub mod accounts;
 pub mod currencies;
 pub mod ledger;
+pub mod reports;
 pub mod settings;
 pub mod vault;
 
