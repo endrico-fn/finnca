@@ -59,7 +59,13 @@ cargo test --workspace
 cargo clippy --workspace --all-targets -- -D warnings
 ```
 
-Run the desktop frontend development server or full Tauri app:
+Run the desktop application in development mode (starts Vite + Tauri desktop window):
+
+```bash
+pnpm tauri dev
+```
+
+Or run only the frontend Vite dev server:
 
 ```bash
 pnpm --filter finnca-desktop dev
