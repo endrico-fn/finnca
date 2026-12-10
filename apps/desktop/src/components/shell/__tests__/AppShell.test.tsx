@@ -1,0 +1,314 @@
+import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import {
+  AppShell,
+  CommandPalette,
+  LockCurtain,
+  SessionTimeoutBanner,
+  Sidebar,
+  Statusline,
+  Topbar,
+} from "@/components/shell";
+import { useGlobalShortcuts } from "@/hooks/useGlobalShortcuts";
+import {
+  commands,
+  events,
+  type LedgerMutated,
+  type SessionTimeoutWarning,
+  type VaultLocked,
+} from "@/lib/bindings";
+import { queryClient } from "@/lib/queryClient";
+import { useSessionStore } from "@/stores/sessionStore";
+import { useUiStore } from "@/stores/uiStore";
+
+const UNLOCKED_SESSION = {
+  vaultId: "vault-1",
+  vaultName: "Personal Ledger",
+  filePath: "/tmp/personal.finnca",
+  baseCurrency: "IDR",
+  timeoutSeconds: 900,
+  accountCount: 6,
+};
+
+function ShortcutHarness() {
+  useGlobalShortcuts();
+  return <input aria-label="Ledger filter" placeholder="Filter entries" />;
+}
+
+describe("Utilitarian App Shell", () => {
+  beforeEach(() => {
+    queryClient.clear();
+    useSessionStore.setState({
+      status: "unlocked",
+      session: UNLOCKED_SESSION,
+      vaults: [
+        {
+          id: "vault-1",
+          name: "Personal Ledger",
+          filePath: "/tmp/personal.finnca",
+          createdAt: "2026-01-01T00:00:00Z",
+          lastOpenedAt: "2026-01-02T00:00:00Z",
+          isActive: true,
+          fileExists: true,
+        },
+      ],
+      activeVaultId: "vault-1",
+      warningSeconds: null,
+      lockReason: null,
+    });
+    useUiStore.setState({
+      activeRoute: "overview",
+      sidebarCollapsed: false,
+      privacyMode: false,
+      commandPaletteOpen: false,
+      vaultManagerOpen: false,
+      toasts: [],
+    });
+  });
+
+  afterEach(() => {
+    vi.restoreAllMocks();
+    queryClient.clear();
+  });
+
+  it("vault_locked_event_clears_query_cache_and_shows_lock_curtain", async () => {
+    let lockCallback: ((event: { payload: VaultLocked }) => void) | undefined;
+
+    vi.spyOn(events.vaultLocked, "listen").mockImplementation(async (cb) => {
+      lockCallback = cb as (event: { payload: VaultLocked }) => void;
+      return () => {};
+    });
+    vi.spyOn(events.sessionTimeoutWarning, "listen").mockResolvedValue(() => {});
+    vi.spyOn(events.ledgerMutated, "listen").mockResolvedValue(() => {});
+
+    queryClient.setQueryData(["sensitive-ledger"], [{ amount: 50000 }]);
+    expect(queryClient.getQueryCache().getAll()).toHaveLength(1);
+
+    render(
+      <AppShell>
+        <div data-testid="sensitive-workspace">Confidential Balances</div>
+      </AppShell>,
+    );
+
+    expect(screen.getByTestId("sensitive-workspace")).toBeInTheDocument();
+
+    await waitFor(() => {
+      expect(lockCallback).toBeDefined();
+    });
+
+    act(() => {
+      lockCallback?.({ payload: { reason: "Timeout" } });
+    });
+
+    expect(queryClient.getQueryCache().getAll()).toHaveLength(0);
+    expect(screen.queryByTestId("sensitive-workspace")).not.toBeInTheDocument();
+    expect(useSessionStore.getState().status).toBe("locked");
+    expect(useSessionStore.getState().lockReason).toBe("Timeout");
+    expect(screen.getByText("Locked automatically after inactivity")).toBeInTheDocument();
+  });
+
+  it("statusline_displays_vault_security_and_timeout_warning", () => {
+    useSessionStore.getState().setWarningSeconds(25);
+
+    const { rerender } = render(<Statusline />);
+
+    expect(screen.getByText("AES-256 UNLOCKED")).toBeInTheDocument();
+    expect(screen.getByText("BASE: IDR")).toBeInTheDocument();
+    expect(screen.getByText("BOOKS: BALANCED")).toBeInTheDocument();
+    expect(screen.getByText("ACCOUNTS: 6")).toBeInTheDocument();
+
+    const warningBadge = screen.getByText("LOCK IN 00:25");
+    expect(warningBadge).toBeVisible();
+    expect(warningBadge.closest("[data-warning='true']")).not.toBeNull();
+
+    useSessionStore.getState().setWarningSeconds(null);
+    rerender(<Statusline />);
+    expect(screen.getByText("TIMEOUT: 15:00")).toBeInTheDocument();
+
+    useSessionStore.getState().setUnlocked({ ...UNLOCKED_SESSION, timeoutSeconds: 0 });
+    rerender(<Statusline />);
+    expect(screen.getByText("AUTO-LOCK: OFF")).toBeInTheDocument();
+  });
+
+  it("shortcuts_toggle_command_palette_and_privacy_mode", () => {
+    render(<ShortcutHarness />);
+
+    fireEvent.keyDown(window, { key: "k", ctrlKey: true });
+    expect(useUiStore.getState().commandPaletteOpen).toBe(true);
+
+    fireEvent.keyDown(window, { key: "P", ctrlKey: true, shiftKey: true });
+    expect(useUiStore.getState().privacyMode).toBe(true);
+
+    fireEvent.keyDown(window, { key: "b", ctrlKey: true });
+    expect(useUiStore.getState().sidebarCollapsed).toBe(true);
+
+    fireEvent.keyDown(window, { key: "g" });
+    fireEvent.keyDown(window, { key: "a" });
+    expect(useUiStore.getState().activeRoute).toBe("accounts");
+
+    const input = screen.getByLabelText("Ledger filter");
+    input.focus();
+    fireEvent.keyDown(input, { key: "g" });
+    fireEvent.keyDown(input, { key: "r" });
+    expect(useUiStore.getState().activeRoute).toBe("accounts");
+  });
+
+  it("command_palette_filters_and_navigates", async () => {
+    const user = userEvent.setup();
+    useUiStore.getState().setCommandPaletteOpen(true);
+
+    render(<CommandPalette />);
+
+    const searchInput = screen.getByRole("combobox", { name: "Command search" });
+    await user.type(searchInput, "Accounts");
+    await user.keyboard("{Enter}");
+
+    expect(useUiStore.getState().activeRoute).toBe("accounts");
+    expect(useUiStore.getState().commandPaletteOpen).toBe(false);
+  });
+
+  it("command_palette_runs_integrity_audit_and_pushes_toast", async () => {
+    const user = userEvent.setup();
+    vi.spyOn(commands, "auditVaultIntegrity").mockResolvedValue({
+      status: "ok",
+      data: {
+        cipherOk: true,
+        sqliteOk: true,
+        cipherVersion: "4.6.1",
+        details: [],
+      },
+    });
+
+    useUiStore.getState().setCommandPaletteOpen(true);
+    render(<CommandPalette />);
+
+    const searchInput = screen.getByRole("combobox", { name: "Command search" });
+    await user.type(searchInput, "Integrity Audit");
+    await user.keyboard("{Enter}");
+
+    await waitFor(() => {
+      expect(commands.auditVaultIntegrity).toHaveBeenCalledTimes(1);
+    });
+    expect(useUiStore.getState().toasts).toHaveLength(1);
+    expect(useUiStore.getState().toasts[0]?.tone).toBe("positive");
+    expect(useUiStore.getState().commandPaletteOpen).toBe(false);
+  });
+
+  it("session_timeout_banner_heartbeats_and_locks", async () => {
+    const user = userEvent.setup();
+    vi.spyOn(commands, "heartbeatActivity").mockResolvedValue({ status: "ok", data: null });
+    vi.spyOn(commands, "lockVault").mockResolvedValue({ status: "ok", data: null });
+
+    useSessionStore.getState().setWarningSeconds(18);
+    render(<SessionTimeoutBanner />);
+
+    expect(screen.getByText("Session locking in 00:18 due to inactivity")).toBeInTheDocument();
+
+    await user.click(screen.getByRole("button", { name: "Stay Unlocked" }));
+    expect(commands.heartbeatActivity).toHaveBeenCalledTimes(1);
+    expect(useSessionStore.getState().warningSeconds).toBeNull();
+
+    useSessionStore.getState().setWarningSeconds(10);
+    await user.click(screen.getByRole("button", { name: "Lock Now" }));
+    expect(commands.lockVault).toHaveBeenCalledTimes(1);
+  });
+
+  it("topbar_and_sidebar_navigate_and_collapse_cleanly", async () => {
+    const user = userEvent.setup();
+    render(
+      <div>
+        <Topbar />
+        <Sidebar />
+      </div>,
+    );
+
+    await user.click(screen.getByRole("button", { name: /Manage vaults/i }));
+    expect(useUiStore.getState().vaultManagerOpen).toBe(true);
+
+    await user.click(screen.getByRole("button", { name: /Ledger/i }));
+    expect(useUiStore.getState().activeRoute).toBe("ledger");
+
+    await user.click(screen.getByRole("button", { name: "Collapse sidebar" }));
+    expect(useUiStore.getState().sidebarCollapsed).toBe(true);
+    expect(screen.getByRole("button", { name: "Expand sidebar" })).toBeInTheDocument();
+
+    await user.click(screen.getByRole("button", { name: "Toggle privacy mode" }));
+    expect(useUiStore.getState().privacyMode).toBe(true);
+  });
+
+  it("session_bridge_handles_warning_mutation_events_and_throttled_heartbeats", async () => {
+    let warningCallback: ((event: { payload: SessionTimeoutWarning }) => void) | undefined;
+    let mutatedCallback: ((event: { payload: LedgerMutated }) => void) | undefined;
+
+    vi.spyOn(events.vaultLocked, "listen").mockResolvedValue(() => {});
+    vi.spyOn(events.sessionTimeoutWarning, "listen").mockImplementation(async (cb) => {
+      warningCallback = cb as (event: { payload: SessionTimeoutWarning }) => void;
+      return () => {};
+    });
+    vi.spyOn(events.ledgerMutated, "listen").mockImplementation(async (cb) => {
+      mutatedCallback = cb as (event: { payload: LedgerMutated }) => void;
+      return () => {};
+    });
+
+    const invalidateSpy = vi.spyOn(queryClient, "invalidateQueries").mockResolvedValue();
+    const heartbeatSpy = vi
+      .spyOn(commands, "heartbeatActivity")
+      .mockResolvedValue({ status: "ok", data: null });
+    const nowSpy = vi.spyOn(Date, "now");
+    nowSpy.mockReturnValue(10_000);
+
+    render(
+      <AppShell>
+        <div data-testid="workspace-ready">Ready</div>
+      </AppShell>,
+    );
+
+    await waitFor(() => {
+      expect(warningCallback).toBeDefined();
+      expect(mutatedCallback).toBeDefined();
+    });
+
+    act(() => {
+      warningCallback?.({ payload: { secondsRemaining: 42 } });
+    });
+    expect(useSessionStore.getState().warningSeconds).toBe(42);
+    expect(screen.getByText("LOCK IN 00:42")).toBeInTheDocument();
+
+    act(() => {
+      mutatedCallback?.({ payload: { affectedAccounts: ["Assets:Cash"], mutationKind: "post" } });
+    });
+    expect(invalidateSpy).toHaveBeenCalledTimes(1);
+
+    // First pointer activity sends heartbeat & clears timeout warning
+    fireEvent.pointerDown(window);
+    expect(heartbeatSpy).toHaveBeenCalledTimes(1);
+    expect(useSessionStore.getState().warningSeconds).toBeNull();
+
+    // Activity within 5s throttle window does not fire another IPC call
+    nowSpy.mockReturnValue(12_000);
+    fireEvent.keyDown(window, { key: "Enter" });
+    expect(heartbeatSpy).toHaveBeenCalledTimes(1);
+
+    // Activity after 5s throttle window fires next heartbeat
+    nowSpy.mockReturnValue(16_000);
+    fireEvent.keyDown(window, { key: "Enter" });
+    expect(heartbeatSpy).toHaveBeenCalledTimes(2);
+  });
+
+  it("statusline_shows_privacy_and_unbalanced_indicators_and_lock_curtain_renders_custom_unlock_slot", () => {
+    useUiStore.getState().setPrivacyMode(true);
+    render(<Statusline booksBalanced={false} />);
+
+    expect(screen.getByText("PRIVACY ON")).toBeInTheDocument();
+    expect(screen.getByText("BOOKS: UNBALANCED")).toBeInTheDocument();
+
+    render(
+      <LockCurtain lockReason="Manual">
+        <div data-testid="unlock-slot">Passphrase Prompt</div>
+      </LockCurtain>,
+    );
+    expect(screen.getByText("Locked manually")).toBeInTheDocument();
+    expect(screen.getByTestId("unlock-slot")).toBeInTheDocument();
+  });
+});
