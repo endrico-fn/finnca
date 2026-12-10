@@ -15,7 +15,7 @@ import { Badge, Button, Input, Panel, PanelBody, PanelHeader, Status } from "@/c
 import { AccountsPage } from "@/features/accounts";
 import { LedgerPage } from "@/features/ledger";
 import { type AccountingPolicy, commands } from "@/lib/bindings";
-import { CURRENCIES_QUERY_KEY, fetchCurrenciesFromIpc } from "@/lib/currencies";
+import { currenciesCatalogQueryKey, fetchCurrenciesFromIpc } from "@/lib/currencies";
 import { formatCountdown, formatFinncaError } from "@/lib/format";
 import { useSessionStore } from "@/stores/sessionStore";
 import { type AppRoute, useUiStore } from "@/stores/uiStore";
@@ -76,9 +76,10 @@ interface CurrenciesWorkbenchProps {
 }
 
 function CurrenciesWorkbench({ baseCurrency, onOpenSettings }: CurrenciesWorkbenchProps) {
+  const vaultId = useSessionStore((state) => state.session?.vaultId);
   const [filter, setFilter] = useState("");
   const currenciesQuery = useQuery({
-    queryKey: CURRENCIES_QUERY_KEY,
+    queryKey: currenciesCatalogQueryKey(vaultId),
     queryFn: fetchCurrenciesFromIpc,
   });
 
@@ -234,18 +235,24 @@ export function WorkspaceRouter() {
 
   const syncedVaultIdRef = useRef<string | null>(null);
   const prevVaultIdRef = useRef<string | null>(session?.vaultId ?? null);
-  const [pendingLedgerEntryId, setPendingLedgerEntryId] = useState<string | null>(null);
+  const [pendingLedgerEntry, setPendingLedgerEntry] = useState<{
+    vaultId: string;
+    entryId: string;
+  } | null>(null);
 
   const handleInitialEntryConsumed = useCallback(() => {
-    setPendingLedgerEntryId(null);
+    setPendingLedgerEntry(null);
   }, []);
 
   useEffect(() => {
     const nextVaultId = session?.vaultId ?? null;
     if (prevVaultIdRef.current !== nextVaultId) {
       prevVaultIdRef.current = nextVaultId;
-      setPendingLedgerEntryId(null);
-      useUiStore.getState().clearLedgerAccountPrefixFilter();
+      setPendingLedgerEntry(null);
+      const uiState = useUiStore.getState();
+      uiState.clearQuickEntryFocus();
+      uiState.clearCreateAccountRequest();
+      uiState.clearLedgerAccountPrefixFilter();
     }
   }, [session?.vaultId]);
 
@@ -303,7 +310,7 @@ export function WorkspaceRouter() {
         key={session.vaultId}
         baseCurrency={resolvedBaseCurrency}
         onOpenEntry={(entryId) => {
-          setPendingLedgerEntryId(entryId);
+          setPendingLedgerEntry({ vaultId: session.vaultId, entryId });
           setActiveRoute("ledger");
         }}
       />
@@ -315,7 +322,9 @@ export function WorkspaceRouter() {
       <LedgerPage
         key={session.vaultId}
         baseCurrency={resolvedBaseCurrency}
-        initialEntryId={pendingLedgerEntryId}
+        initialEntryId={
+          pendingLedgerEntry?.vaultId === session.vaultId ? pendingLedgerEntry.entryId : null
+        }
         onInitialEntryConsumed={handleInitialEntryConsumed}
       />
     );

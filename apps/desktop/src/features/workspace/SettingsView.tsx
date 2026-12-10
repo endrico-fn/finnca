@@ -39,7 +39,7 @@ import {
 } from "@/lib/bindings";
 import { cn } from "@/lib/cn";
 import {
-  CURRENCIES_QUERY_KEY,
+  currenciesCatalogQueryKey,
   fetchCurrenciesFromIpc,
   toCurrencyComboboxOptions,
 } from "@/lib/currencies";
@@ -257,7 +257,7 @@ export function SettingsView() {
   });
 
   const currenciesQuery = useQuery({
-    queryKey: CURRENCIES_QUERY_KEY,
+    queryKey: currenciesCatalogQueryKey(session?.vaultId),
     queryFn: fetchCurrenciesFromIpc,
   });
 

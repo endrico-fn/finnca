@@ -15,6 +15,7 @@ export {
   ledgerEntryQueryKey,
   ledgerPageQueryKey,
   TAGS_QUERY_KEY,
+  tagsQueryKey,
   vaultSettingsQueryKey,
 } from "./queryKeys";
 export { ReverseEntryDialog, type ReverseEntryDialogProps } from "./ReverseEntryDialog";

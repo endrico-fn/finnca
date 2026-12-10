@@ -16,7 +16,7 @@ import {
 import { commands, type StarterTemplate, type VaultSummary_Serialize } from "@/lib/bindings";
 import { cn } from "@/lib/cn";
 import {
-  CURRENCIES_QUERY_KEY,
+  currenciesCatalogQueryKey,
   fetchCurrenciesFromIpc,
   toCurrencyComboboxOptions,
 } from "@/lib/currencies";
@@ -75,7 +75,7 @@ export function RegisterVault({ onOpenExistingVault, className }: RegisterVaultP
   const [formError, setFormError] = useState<string | null>(null);
 
   const currenciesQuery = useQuery({
-    queryKey: CURRENCIES_QUERY_KEY,
+    queryKey: currenciesCatalogQueryKey(null),
     queryFn: fetchCurrenciesFromIpc,
   });
 
@@ -143,6 +143,7 @@ export function RegisterVault({ onOpenExistingVault, className }: RegisterVaultP
       setPassword("");
       setConfirmPassword("");
       queryClient.clear();
+      useUiStore.getState().resetTransientUi();
       setUnlocked(result.data, updatedVaults);
     } catch (error) {
       setFormError(

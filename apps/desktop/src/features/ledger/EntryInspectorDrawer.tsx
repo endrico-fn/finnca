@@ -30,6 +30,7 @@ import {
 import { cn } from "@/lib/cn";
 import { formatFinncaError, formatMinorMoney } from "@/lib/format";
 import { queryClient } from "@/lib/queryClient";
+import { useSessionStore } from "@/stores/sessionStore";
 import { useUiStore } from "@/stores/uiStore";
 import { LEDGER_QUERY_KEY, ledgerEntryQueryKey, TAGS_QUERY_KEY } from "./queryKeys";
 import { ReverseEntryDialog } from "./ReverseEntryDialog";
@@ -114,6 +115,7 @@ function EntryInspectorDrawerBody({
   onEditEntry,
   onDuplicateEntry,
 }: EntryInspectorDrawerProps) {
+  const session = useSessionStore((state) => state.session);
   const privacyMode = useUiStore((state) => state.privacyMode);
   const pushToast = useUiStore((state) => state.pushToast);
 
@@ -125,7 +127,7 @@ function EntryInspectorDrawerBody({
   const [isDeleting, setIsDeleting] = useState(false);
 
   const detailQuery = useQuery({
-    queryKey: ledgerEntryQueryKey(entryId ?? ""),
+    queryKey: ledgerEntryQueryKey(session?.vaultId, entryId ?? ""),
     enabled: Boolean(entryId),
     queryFn: async () => {
       if (!entryId) {
@@ -182,7 +184,9 @@ function EntryInspectorDrawerBody({
       await Promise.all([
         queryClient.invalidateQueries({ queryKey: LEDGER_QUERY_KEY }),
         queryClient.invalidateQueries({ queryKey: ACCOUNTS_QUERY_KEY }),
-        queryClient.invalidateQueries({ queryKey: ledgerEntryQueryKey(entry.id) }),
+        queryClient.invalidateQueries({
+          queryKey: ledgerEntryQueryKey(session?.vaultId, entry.id),
+        }),
       ]);
     } catch (err) {
       setActionError(err instanceof Error ? err.message : "Failed to update reconcile state.");
@@ -208,7 +212,9 @@ function EntryInspectorDrawerBody({
       await Promise.all([
         queryClient.invalidateQueries({ queryKey: LEDGER_QUERY_KEY }),
         queryClient.invalidateQueries({ queryKey: ACCOUNTS_QUERY_KEY }),
-        queryClient.invalidateQueries({ queryKey: ledgerEntryQueryKey(entry.id) }),
+        queryClient.invalidateQueries({
+          queryKey: ledgerEntryQueryKey(session?.vaultId, entry.id),
+        }),
       ]);
 
       pushToast({

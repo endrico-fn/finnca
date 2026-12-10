@@ -30,7 +30,7 @@ import {
 } from "@/components/ui";
 import { type AccountListItem, type AccountType, type CurrencyDef, commands } from "@/lib/bindings";
 import { cn } from "@/lib/cn";
-import { CURRENCIES_QUERY_KEY, fetchCurrenciesFromIpc } from "@/lib/currencies";
+import { currenciesCatalogQueryKey, fetchCurrenciesFromIpc } from "@/lib/currencies";
 import { formatFinncaError, formatMinorMoney } from "@/lib/format";
 import { matchesFuzzyPath } from "@/lib/pathFilter";
 import { useSessionStore } from "@/stores/sessionStore";
@@ -75,7 +75,8 @@ const columnHelper = createColumnHelper<typeof accountsTableFeatures, AccountLis
  * Flat searchable, sortable, virtualized Chart of Accounts directory with zero tree UI.
  */
 export function AccountsPage({ baseCurrency: propBaseCurrency, onOpenEntry }: AccountsPageProps) {
-  const sessionBaseCurrency = useSessionStore((state) => state.session?.baseCurrency ?? "");
+  const session = useSessionStore((state) => state.session);
+  const sessionBaseCurrency = session?.baseCurrency ?? "";
   const baseCurrency = propBaseCurrency ?? sessionBaseCurrency;
   const privacyMode = useUiStore((state) => state.privacyMode);
   const createAccountRequestNonce = useUiStore((state) => state.createAccountRequestNonce);
@@ -104,7 +105,7 @@ export function AccountsPage({ baseCurrency: propBaseCurrency, onOpenEntry }: Ac
   }, [createAccountRequestNonce, pendingCreateAccount, clearCreateAccountRequest]);
 
   const accountsQuery = useQuery({
-    queryKey: accountListQueryKey(includeArchived, includeSystem),
+    queryKey: accountListQueryKey(session?.vaultId, includeArchived, includeSystem),
     queryFn: async () => {
       const result = await commands.listAccounts({
         accountType: null,
@@ -120,7 +121,7 @@ export function AccountsPage({ baseCurrency: propBaseCurrency, onOpenEntry }: Ac
   });
 
   const currenciesQuery = useQuery({
-    queryKey: CURRENCIES_QUERY_KEY,
+    queryKey: currenciesCatalogQueryKey(session?.vaultId),
     queryFn: fetchCurrenciesFromIpc,
   });
 

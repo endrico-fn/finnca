@@ -3,7 +3,22 @@ import { act, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { useState } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { LedgerPage } from "@/features/ledger";
+import {
+  ACCOUNTS_QUERY_KEY,
+  accountDetailQueryKey,
+  accountListQueryKey,
+} from "@/features/accounts/queryKeys";
+import { VaultManagerModal } from "@/features/auth/VaultManagerModal";
+import {
+  DEFAULT_LEDGER_FILTER,
+  LEDGER_QUERY_KEY,
+  LedgerPage,
+  ledgerEntryQueryKey,
+  ledgerPageQueryKey,
+  TAGS_QUERY_KEY,
+  tagsQueryKey,
+  toLedgerQueryFilter,
+} from "@/features/ledger";
 import { computeSplitCurrencyDeltas } from "@/features/ledger/splitMath";
 import { WorkspaceRouter } from "@/features/workspace/WorkspaceRouter";
 import {
@@ -15,6 +30,7 @@ import {
   type TagItem,
   type VaultSettings_Serialize,
 } from "@/lib/bindings";
+import { CURRENCIES_QUERY_KEY, currenciesCatalogQueryKey } from "@/lib/currencies";
 import { queryClient } from "@/lib/queryClient";
 import { useSessionStore } from "@/stores/sessionStore";
 import { useUiStore } from "@/stores/uiStore";
@@ -1162,5 +1178,242 @@ describe("LedgerPage Virtualized Workbench", () => {
       expect(screen.getByRole("heading", { name: "Accounts" })).toBeInTheDocument();
     });
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+  });
+
+  it("direct_vault_switch_clears_transient_ui_and_isolates_query_keys_by_vault_id", async () => {
+    const user = userEvent.setup();
+    const defaultFilter = toLedgerQueryFilter(DEFAULT_LEDGER_FILTER, 50, 0);
+
+    // Query keys include vaultId while retaining root prefixes for invalidateQueries
+    expect(accountListQueryKey("vault-1", false, false)).not.toEqual(
+      accountListQueryKey("vault-2", false, false),
+    );
+    expect(accountListQueryKey("vault-1", false, false)[0]).toBe(ACCOUNTS_QUERY_KEY[0]);
+    expect(accountDetailQueryKey("vault-1", "acc-1")).not.toEqual(
+      accountDetailQueryKey("vault-2", "acc-1"),
+    );
+    expect(accountDetailQueryKey("vault-1", "acc-1")[0]).toBe(ACCOUNTS_QUERY_KEY[0]);
+    expect(ledgerPageQueryKey("vault-1", defaultFilter)).not.toEqual(
+      ledgerPageQueryKey("vault-2", defaultFilter),
+    );
+    expect(ledgerPageQueryKey("vault-1", defaultFilter)[0]).toBe(LEDGER_QUERY_KEY[0]);
+    expect(ledgerEntryQueryKey("vault-1", "e-1")).not.toEqual(
+      ledgerEntryQueryKey("vault-2", "e-1"),
+    );
+    expect(ledgerEntryQueryKey("vault-1", "e-1")[0]).toBe(LEDGER_QUERY_KEY[0]);
+    expect(tagsQueryKey("vault-1")).not.toEqual(tagsQueryKey("vault-2"));
+    expect(tagsQueryKey("vault-1")[0]).toBe(TAGS_QUERY_KEY[0]);
+    expect(currenciesCatalogQueryKey("vault-1")).not.toEqual(currenciesCatalogQueryKey("vault-2"));
+    expect(currenciesCatalogQueryKey("vault-1")[0]).toBe(CURRENCIES_QUERY_KEY[0]);
+
+    const vaultOneSummary = {
+      id: "vault-1",
+      name: "Studio Books",
+      filePath: "/tmp/studio.finnca",
+      createdAt: "2026-01-01T00:00:00Z",
+      lastOpenedAt: "2026-03-01T00:00:00Z",
+      isActive: true,
+      fileExists: true,
+    };
+    const vaultTwoSummary = {
+      id: "vault-2",
+      name: "Personal Archive",
+      filePath: "/tmp/personal-archive.finnca",
+      createdAt: "2026-01-02T00:00:00Z",
+      lastOpenedAt: "2026-03-05T00:00:00Z",
+      isActive: true,
+      fileExists: true,
+    };
+    const vaultTwoRow: LedgerEntryRow = {
+      ...FX_ENTRY_ROW,
+      id: "entry-vault-2",
+      description: "Vault Two Payroll",
+      payee: "Employer",
+      isMultiCurrency: false,
+    };
+
+    vi.spyOn(commands, "listVaults").mockResolvedValue({
+      status: "ok",
+      data: [vaultOneSummary, vaultTwoSummary],
+    });
+    vi.spyOn(commands, "registerExistingVault").mockResolvedValue({
+      status: "ok",
+      data: {
+        vaultId: "vault-2",
+        vaultName: "Personal Archive",
+        filePath: "/tmp/personal-archive.finnca",
+        baseCurrency: "USD",
+        timeoutSeconds: 900,
+        accountCount: 4,
+      },
+    });
+    const queryEntriesSpy = vi.spyOn(commands, "queryEntries").mockImplementation(async () => ({
+      status: "ok",
+      data: {
+        items:
+          useSessionStore.getState().session?.vaultId === "vault-2"
+            ? [vaultTwoRow]
+            : [FX_ENTRY_ROW],
+        totalCount: 1,
+        booksBalanced: true,
+      },
+    }));
+
+    const vaultOneLedgerKey = ledgerPageQueryKey("vault-1", defaultFilter);
+    queryClient.setQueryData(vaultOneLedgerKey, {
+      items: [FX_ENTRY_ROW],
+      totalCount: 1,
+      booksBalanced: true,
+    });
+
+    useSessionStore.setState({ vaults: [vaultOneSummary] });
+    useUiStore.setState({
+      activeRoute: "overview",
+      vaultManagerOpen: true,
+      ledgerAccountPrefixFilter: "Assets:Bank:BCA",
+      pendingQuickEntryFocus: true,
+      pendingCreateAccount: true,
+    });
+    useUiStore.getState().pushToast({
+      tone: "positive",
+      title: "Vault 1 toast",
+      description: "Should clear on vault switch",
+    });
+
+    render(
+      <QueryClientProvider client={queryClient}>
+        <WorkspaceRouter />
+        <VaultManagerModal />
+      </QueryClientProvider>,
+    );
+
+    await user.click(screen.getByRole("button", { name: "Open Existing .finnca" }));
+    await user.type(screen.getByLabelText(/Vault File Path/i), "/tmp/personal-archive.finnca");
+    await user.type(screen.getByLabelText(/Display Name/i), "Personal Archive");
+    await user.type(screen.getByLabelText(/Master Password/i), "archive-passphrase-2");
+    await user.click(screen.getByRole("button", { name: "Open & Unlock Vault" }));
+
+    await waitFor(() => {
+      expect(useSessionStore.getState().session?.vaultId).toBe("vault-2");
+    });
+
+    expect(useUiStore.getState().toasts).toHaveLength(0);
+    expect(useUiStore.getState().ledgerAccountPrefixFilter).toBeNull();
+    expect(useUiStore.getState().pendingQuickEntryFocus).toBe(false);
+    expect(useUiStore.getState().pendingCreateAccount).toBe(false);
+    expect(useUiStore.getState().vaultManagerOpen).toBe(false);
+    expect(queryClient.getQueryData(vaultOneLedgerKey)).toBeUndefined();
+
+    act(() => {
+      useUiStore.getState().setActiveRoute("ledger");
+    });
+
+    await waitFor(() => {
+      expect(screen.getByText("Vault Two Payroll")).toBeInTheDocument();
+    });
+    expect(screen.queryByText("USD Treasury Funding")).not.toBeInTheDocument();
+    expect((screen.getByLabelText("Account path prefix") as HTMLInputElement).value).toBe("");
+
+    const cachedKeys = queryClient
+      .getQueryCache()
+      .getAll()
+      .map((query) => query.queryKey);
+    expect(cachedKeys.some((key) => key.includes("vault-1"))).toBe(false);
+    expect(cachedKeys.some((key) => key[0] === "ledger" && key.includes("vault-2"))).toBe(true);
+    expect(cachedKeys.some((key) => key[0] === "accounts" && key.includes("vault-2"))).toBe(true);
+    expect(cachedKeys.some((key) => key[0] === "tags" && key.includes("vault-2"))).toBe(true);
+    expect(cachedKeys.some((key) => key[0] === "currencies" && key.includes("vault-2"))).toBe(true);
+
+    const callsBeforeInvalidate = queryEntriesSpy.mock.calls.length;
+    await act(async () => {
+      await queryClient.invalidateQueries({ queryKey: LEDGER_QUERY_KEY });
+    });
+    await waitFor(() => {
+      expect(queryEntriesSpy.mock.calls.length).toBeGreaterThan(callsBeforeInvalidate);
+    });
+  });
+
+  it("clamps_out_of_range_pagination_offset_and_avoids_all_filter_sentinel_collision", async () => {
+    const user = userEvent.setup();
+    let currentTotal = 51;
+
+    vi.spyOn(commands, "listCurrencies").mockResolvedValue({
+      status: "ok",
+      data: [
+        ...TEST_CURRENCIES,
+        { code: "ALL", name: "Albanian Lek", symbol: "L", exponent: 0, isCustom: false },
+      ],
+    });
+    vi.spyOn(commands, "listTags").mockResolvedValue({
+      status: "ok",
+      data: [...TEST_TAGS, { id: "tag-all", name: "ALL", colorToken: "neutral" }],
+    });
+
+    const queryEntriesSpy = vi
+      .spyOn(commands, "queryEntries")
+      .mockImplementation(async (filter) => {
+        if (filter.offset >= currentTotal) {
+          return {
+            status: "ok",
+            data: {
+              items: [],
+              totalCount: currentTotal,
+              booksBalanced: true,
+            },
+          };
+        }
+        return {
+          status: "ok",
+          data: {
+            items: [FX_ENTRY_ROW],
+            totalCount: currentTotal,
+            booksBalanced: true,
+          },
+        };
+      });
+
+    renderLedgerPage();
+
+    await waitFor(() => {
+      expect(screen.getByText("Showing 1–1 of 51 entries")).toBeInTheDocument();
+    });
+
+    // Advance to page 2 (offset=50)
+    await user.click(screen.getByRole("button", { name: "Next" }));
+
+    await waitFor(() => {
+      expect(screen.getByText("Showing 51–51 of 51 entries")).toBeInTheDocument();
+    });
+
+    // Simulate deleting the 51st entry and invalidating LEDGER_QUERY_KEY -> clamps offset back to 0
+    currentTotal = 50;
+    await act(async () => {
+      await queryClient.invalidateQueries({ queryKey: LEDGER_QUERY_KEY });
+    });
+
+    await waitFor(() => {
+      expect(screen.getByText("Showing 1–1 of 50 entries")).toBeInTheDocument();
+      expect(queryEntriesSpy).toHaveBeenLastCalledWith(expect.objectContaining({ offset: 0 }));
+    });
+    expect(screen.queryByText(/Showing 51–50/)).not.toBeInTheDocument();
+
+    // Selecting currency "ALL" and tag "ALL" works without colliding with "__ALL__" sentinel
+    await user.click(screen.getByRole("combobox", { name: "Filter by currency" }));
+    await user.click(screen.getByRole("option", { name: "ALL" }));
+
+    await waitFor(() => {
+      expect(queryEntriesSpy).toHaveBeenLastCalledWith(
+        expect.objectContaining({ currencyCode: "ALL" }),
+      );
+    });
+
+    await user.click(screen.getByRole("combobox", { name: "Filter by tag" }));
+    await user.click(screen.getByRole("option", { name: "#ALL" }));
+
+    await waitFor(() => {
+      expect(queryEntriesSpy).toHaveBeenLastCalledWith(
+        expect.objectContaining({ currencyCode: "ALL", tagName: "ALL" }),
+      );
+    });
   });
 });

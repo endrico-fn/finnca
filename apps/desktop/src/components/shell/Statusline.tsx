@@ -33,7 +33,7 @@ export function Statusline({ booksBalanced, className }: StatuslineProps) {
   const accountsTelemetryQuery = useQuery(
     {
       queryKey: [...ACCOUNTS_QUERY_KEY, "telemetry", session?.vaultId ?? null] as const,
-      enabled: status === "unlocked",
+      enabled: status === "unlocked" && Boolean(session?.vaultId),
       staleTime: 10_000,
       queryFn: async () => {
         try {
@@ -58,7 +58,7 @@ export function Statusline({ booksBalanced, className }: StatuslineProps) {
   const entriesTelemetryQuery = useQuery(
     {
       queryKey: [...LEDGER_QUERY_KEY, "telemetry", session?.vaultId ?? null] as const,
-      enabled: status === "unlocked",
+      enabled: status === "unlocked" && Boolean(session?.vaultId),
       staleTime: 10_000,
       queryFn: async () => {
         try {

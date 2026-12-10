@@ -165,6 +165,7 @@ export function VaultManagerModal({ initialView = "list", onCloseReset }: VaultM
         }));
 
       queryClient.clear();
+      useUiStore.getState().resetTransientUi();
       setBootState(nextVaults, {
         activeVaultId: vault.id,
         status: "locked",
@@ -182,6 +183,7 @@ export function VaultManagerModal({ initialView = "list", onCloseReset }: VaultM
     handleOpenChange(false);
     if (status === "unlocked") {
       queryClient.clear();
+      useUiStore.getState().resetTransientUi();
       try {
         await commands.lockVault();
       } catch {
@@ -225,6 +227,7 @@ export function VaultManagerModal({ initialView = "list", onCloseReset }: VaultM
 
       if (remainingVaults.length === 0) {
         queryClient.clear();
+        useUiStore.getState().resetTransientUi();
         setBootState([], { status: "register" });
         handleOpenChange(false);
         pushToast({
@@ -237,6 +240,7 @@ export function VaultManagerModal({ initialView = "list", onCloseReset }: VaultM
 
       if (vault.id === activeVaultId) {
         queryClient.clear();
+        useUiStore.getState().resetTransientUi();
         setBootState(remainingVaults, {
           status: "locked",
           lockReason: "Deleted",
@@ -302,6 +306,7 @@ export function VaultManagerModal({ initialView = "list", onCloseReset }: VaultM
       const refreshed = await safelyRefreshVaults();
       setImportPassword("");
       queryClient.clear();
+      useUiStore.getState().resetTransientUi();
       setUnlocked(result.data, refreshed ?? undefined);
       handleOpenChange(false);
     } catch (error) {

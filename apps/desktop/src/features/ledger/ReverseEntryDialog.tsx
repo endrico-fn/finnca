@@ -19,6 +19,7 @@ import { ACCOUNTS_QUERY_KEY } from "@/features/accounts/queryKeys";
 import { commands, type LedgerEntryDetail } from "@/lib/bindings";
 import { formatFinncaError } from "@/lib/format";
 import { queryClient } from "@/lib/queryClient";
+import { useSessionStore } from "@/stores/sessionStore";
 import { useUiStore } from "@/stores/uiStore";
 import { LEDGER_QUERY_KEY, ledgerEntryQueryKey } from "./queryKeys";
 
@@ -39,6 +40,7 @@ export function ReverseEntryDialog({
   onOpenChange,
   onReversed,
 }: ReverseEntryDialogProps) {
+  const session = useSessionStore((state) => state.session);
   const pushToast = useUiStore((state) => state.pushToast);
 
   const [reversalDate, setReversalDate] = useState(getTodayIsoDate);
@@ -91,7 +93,9 @@ export function ReverseEntryDialog({
       await Promise.all([
         queryClient.invalidateQueries({ queryKey: LEDGER_QUERY_KEY }),
         queryClient.invalidateQueries({ queryKey: ACCOUNTS_QUERY_KEY }),
-        queryClient.invalidateQueries({ queryKey: ledgerEntryQueryKey(entry.id) }),
+        queryClient.invalidateQueries({
+          queryKey: ledgerEntryQueryKey(session?.vaultId, entry.id),
+        }),
       ]);
 
       pushToast({

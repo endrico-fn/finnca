@@ -10,7 +10,7 @@ import {
   type LedgerEntryDetail,
   type QuickEntryKind,
 } from "@/lib/bindings";
-import { CURRENCIES_QUERY_KEY, fetchCurrenciesFromIpc } from "@/lib/currencies";
+import { currenciesCatalogQueryKey, fetchCurrenciesFromIpc } from "@/lib/currencies";
 import { formatFinncaError } from "@/lib/format";
 import { queryClient } from "@/lib/queryClient";
 import { useSessionStore } from "@/stores/sessionStore";
@@ -28,7 +28,7 @@ import { type QuickDraftSeed, QuickInputBar } from "./QuickInputBar";
 import {
   LEDGER_QUERY_KEY,
   ledgerPageQueryKey,
-  TAGS_QUERY_KEY,
+  tagsQueryKey,
   vaultSettingsQueryKey,
 } from "./queryKeys";
 import { type SplitDraftSeed, SplitJournalComposer } from "./SplitJournalComposer";
@@ -230,7 +230,7 @@ export function LedgerPage({
   }, [hasToggledMode, editingEntry, settingsQuery.data?.defaultEntryMode]);
 
   const accountsQuery = useQuery({
-    queryKey: accountListQueryKey(false, false),
+    queryKey: accountListQueryKey(session?.vaultId, false, false),
     queryFn: async () => {
       const result = await commands.listAccounts({
         accountType: null,
@@ -246,12 +246,12 @@ export function LedgerPage({
   });
 
   const currenciesQuery = useQuery({
-    queryKey: CURRENCIES_QUERY_KEY,
+    queryKey: currenciesCatalogQueryKey(session?.vaultId),
     queryFn: fetchCurrenciesFromIpc,
   });
 
   const tagsQuery = useQuery({
-    queryKey: TAGS_QUERY_KEY,
+    queryKey: tagsQueryKey(session?.vaultId),
     queryFn: async () => {
       const result = await commands.listTags();
       if (result.status === "error") {
@@ -267,7 +267,7 @@ export function LedgerPage({
   );
 
   const ledgerQuery = useQuery({
-    queryKey: ledgerPageQueryKey(queryFilter),
+    queryKey: ledgerPageQueryKey(session?.vaultId, queryFilter),
     queryFn: async () => {
       const result = await commands.queryEntries(queryFilter);
       if (result.status === "error") {
@@ -288,6 +288,22 @@ export function LedgerPage({
   const items = ledgerQuery.data?.items ?? [];
   const totalCount = ledgerQuery.data?.totalCount ?? 0;
   const booksBalanced = ledgerQuery.data?.booksBalanced ?? true;
+
+  useEffect(() => {
+    if (!ledgerQuery.data) {
+      return;
+    }
+    if (totalCount === 0 && offset !== 0) {
+      setOffset(0);
+      setSelectedEntryIds([]);
+      return;
+    }
+    if (totalCount > 0 && offset >= totalCount) {
+      const lastValidOffset = Math.floor((totalCount - 1) / PAGE_SIZE) * PAGE_SIZE;
+      setOffset(lastValidOffset);
+      setSelectedEntryIds([]);
+    }
+  }, [ledgerQuery.data, offset, totalCount]);
 
   const currencyByCode = useMemo(() => {
     const map = new Map<string, CurrencyDef>();

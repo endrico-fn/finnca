@@ -966,3 +966,152 @@ fn query_entries_supports_prefix_search_tag_status_and_pagination()
     )?;
     Ok(())
 }
+
+fn usd_base_equivalent(
+    manager: &VaultManager,
+    account_id: &str,
+) -> Result<Option<i64>, Box<dyn std::error::Error>> {
+    let detail = manager.get_account_detail(account_id, 10)?;
+    let usd_balance = detail
+        .account
+        .balances
+        .iter()
+        .find(|b| b.currency_code == "USD")
+        .ok_or("missing USD balance on account")?;
+    Ok(usd_balance.base_equivalent_minor)
+}
+
+fn count_transaction_fx_rates(manager: &VaultManager) -> Result<i64, Box<dyn std::error::Error>> {
+    let count: i64 = manager.active_connection()?.conn().query_row(
+        "SELECT COUNT(*) FROM fx_rates WHERE source = 'transaction'",
+        [],
+        |row| row.get(0),
+    )?;
+    Ok(count)
+}
+
+fn quick_fx_transfer(
+    date: &str,
+    description: &str,
+    from_id: &str,
+    to_id: &str,
+    amount_expression: &str,
+    fx_rate_decimal: &str,
+    save_as_draft: bool,
+) -> CreateQuickEntryInput {
+    CreateQuickEntryInput {
+        kind: QuickEntryKind::Transfer,
+        entry_date: date.to_string(),
+        description: description.to_string(),
+        payee: String::new(),
+        from_account_id: from_id.to_string(),
+        to_account_id: to_id.to_string(),
+        amount_expression: amount_expression.to_string(),
+        currency_code: None,
+        target_amount_expression: None,
+        fx_rate_decimal: Some(fx_rate_decimal.to_string()),
+        tags: Vec::new(),
+        save_as_draft,
+        reference_no: None,
+        idempotency_key: None,
+    }
+}
+
+#[test]
+fn draft_and_deleted_fx_snapshots_do_not_skew_base_equivalent_while_posted_do()
+-> Result<(), Box<dyn std::error::Error>> {
+    let dir = tempdir()?;
+    let mut manager = setup_empty_vault(dir.path(), "IDR")?;
+    let bank_usd = create_acct(&mut manager, "Assets:Bank:USD", Some("USD"), "USD bank")?;
+    let bank_idr = create_acct(&mut manager, "Assets:Bank:IDR", Some("IDR"), "IDR bank")?;
+    let income_usd = create_acct(&mut manager, "Income:USD", None, "USD income")?;
+
+    manager.create_quick_entry(CreateQuickEntryInput {
+        kind: QuickEntryKind::Income,
+        entry_date: "2026-01-15".to_string(),
+        description: "Initial USD funding".to_string(),
+        payee: "Client".to_string(),
+        from_account_id: income_usd.clone(),
+        to_account_id: bank_usd.clone(),
+        amount_expression: "100.00".to_string(),
+        currency_code: Some("USD".to_string()),
+        target_amount_expression: None,
+        fx_rate_decimal: None,
+        tags: Vec::new(),
+        save_as_draft: false,
+        reference_no: None,
+        idempotency_key: None,
+    })?;
+    assert_eq!(usd_base_equivalent(&manager, &bank_usd)?, None);
+
+    let draft_fx = manager.create_quick_entry(quick_fx_transfer(
+        "2026-02-10",
+        "Draft FX outlier",
+        &bank_usd,
+        &bank_idr,
+        "10.00",
+        "20000",
+        true,
+    ))?;
+    assert_eq!(count_transaction_fx_rates(&manager)?, 1);
+    assert_eq!(usd_base_equivalent(&manager, &bank_usd)?, None);
+
+    let _posted_base = manager.create_quick_entry(quick_fx_transfer(
+        "2026-02-01",
+        "Posted FX 15500",
+        &bank_usd,
+        &bank_idr,
+        "10.00",
+        "15500",
+        false,
+    ))?;
+    assert_eq!(count_transaction_fx_rates(&manager)?, 2);
+    assert_eq!(usd_base_equivalent(&manager, &bank_usd)?, Some(1_395_000));
+
+    let posted_deletable = manager.create_quick_entry(quick_fx_transfer(
+        "2026-02-05",
+        "Posted FX 16000 to delete",
+        &bank_usd,
+        &bank_idr,
+        "10.00",
+        "16000",
+        false,
+    ))?;
+    assert_eq!(count_transaction_fx_rates(&manager)?, 3);
+    assert_eq!(usd_base_equivalent(&manager, &bank_usd)?, Some(1_280_000));
+
+    manager.delete_entry(&posted_deletable.id)?;
+    assert_eq!(count_transaction_fx_rates(&manager)?, 2);
+    assert_eq!(usd_base_equivalent(&manager, &bank_usd)?, Some(1_395_000));
+
+    let posted_updatable = manager.create_quick_entry(quick_fx_transfer(
+        "2026-02-08",
+        "Posted FX 16500 to update",
+        &bank_usd,
+        &bank_idr,
+        "10.00",
+        "16500",
+        false,
+    ))?;
+    assert_eq!(count_transaction_fx_rates(&manager)?, 3);
+    assert_eq!(usd_base_equivalent(&manager, &bank_usd)?, Some(1_320_000));
+
+    manager.update_entry(UpdateEntryInput {
+        id: posted_updatable.id,
+        entry_date: "2026-02-08".to_string(),
+        description: "Converted to same-currency USD".to_string(),
+        payee: String::new(),
+        reference_no: String::new(),
+        lines: vec![
+            split_line(&bank_usd, "USD", None, Some("10.00"), "USD outflow"),
+            split_line(&income_usd, "USD", Some("10.00"), None, "USD reversal"),
+        ],
+        tags: Vec::new(),
+    })?;
+    assert_eq!(count_transaction_fx_rates(&manager)?, 2);
+    assert_eq!(usd_base_equivalent(&manager, &bank_usd)?, Some(1_240_000));
+
+    manager.post_draft_entry(&draft_fx.id)?;
+    assert_eq!(usd_base_equivalent(&manager, &bank_usd)?, Some(1_400_000));
+    Ok(())
+}

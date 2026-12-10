@@ -347,6 +347,14 @@ fn query_latest_fx_rate(
             "SELECT rate_decimal
              FROM fx_rates
              WHERE from_currency = ?1 AND to_currency = ?2
+               AND (
+                 source != 'transaction'
+                 OR EXISTS (
+                   SELECT 1 FROM postings p
+                   JOIN journal_entries je ON je.id = p.entry_id
+                   WHERE p.fx_rate_id = fx_rates.id AND je.status != 'Draft'
+                 )
+               )
              ORDER BY observed_at DESC, id DESC
              LIMIT 1",
             params![from_ccy, to_ccy],

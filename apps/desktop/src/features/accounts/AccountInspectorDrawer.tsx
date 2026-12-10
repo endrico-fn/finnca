@@ -22,6 +22,7 @@ import {
 import { cn } from "@/lib/cn";
 import { formatFinncaError, formatMinorMoney } from "@/lib/format";
 import { queryClient } from "@/lib/queryClient";
+import { useSessionStore } from "@/stores/sessionStore";
 import { useUiStore } from "@/stores/uiStore";
 import { formatBaseEquivalent, getAccountTypeMeta, validateAccountPathInput } from "./accountMeta";
 import { ACCOUNTS_QUERY_KEY, accountDetailQueryKey } from "./queryKeys";
@@ -137,12 +138,13 @@ export function AccountInspectorDrawer({
   onClose,
   onOpenEntry,
 }: AccountInspectorDrawerProps) {
+  const session = useSessionStore((state) => state.session);
   const privacyMode = useUiStore((state) => state.privacyMode);
   const pushToast = useUiStore((state) => state.pushToast);
   const openLedgerForAccount = useUiStore((state) => state.openLedgerForAccount);
 
   const detailQuery = useQuery({
-    queryKey: accountDetailQueryKey(accountId ?? ""),
+    queryKey: accountDetailQueryKey(session?.vaultId, accountId ?? ""),
     enabled: Boolean(accountId),
     queryFn: async () => {
       if (!accountId) {

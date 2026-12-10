@@ -24,6 +24,7 @@ import {
 import { toCurrencyComboboxOptions } from "@/lib/currencies";
 import { formatFinncaError } from "@/lib/format";
 import { queryClient } from "@/lib/queryClient";
+import { useSessionStore } from "@/stores/sessionStore";
 import { useUiStore } from "@/stores/uiStore";
 import { LEDGER_QUERY_KEY, ledgerEntryQueryKey, TAGS_QUERY_KEY } from "./queryKeys";
 import {
@@ -123,6 +124,7 @@ export function SplitJournalComposer({
   onSaved,
   onCancelEdit,
 }: SplitJournalComposerProps) {
+  const session = useSessionStore((state) => state.session);
   const pushToast = useUiStore((state) => state.pushToast);
 
   const [entryDate, setEntryDate] = useState(getTodayIsoDate);
@@ -314,7 +316,9 @@ export function SplitJournalComposer({
           queryClient.invalidateQueries({ queryKey: LEDGER_QUERY_KEY }),
           queryClient.invalidateQueries({ queryKey: ACCOUNTS_QUERY_KEY }),
           queryClient.invalidateQueries({ queryKey: TAGS_QUERY_KEY }),
-          queryClient.invalidateQueries({ queryKey: ledgerEntryQueryKey(editingEntry.id) }),
+          queryClient.invalidateQueries({
+            queryKey: ledgerEntryQueryKey(session?.vaultId, editingEntry.id),
+          }),
         ]);
 
         pushToast({

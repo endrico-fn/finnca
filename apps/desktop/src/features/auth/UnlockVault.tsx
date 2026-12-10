@@ -106,6 +106,7 @@ export function UnlockVault({ className }: UnlockVaultProps) {
 
       setPassword("");
       queryClient.clear();
+      useUiStore.getState().resetTransientUi();
       setUnlocked(result.data, updatedVaults);
     } catch (error) {
       setErrorMessage(error instanceof Error ? error.message : "Failed to unlock vault.");

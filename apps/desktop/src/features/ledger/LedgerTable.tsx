@@ -363,10 +363,14 @@ export function LedgerTable({
     }
   };
 
-  const rangeStart = totalCount === 0 ? 0 : offset + 1;
-  const rangeEnd = Math.min(offset + items.length, totalCount);
-  const canPrev = offset > 0;
-  const canNext = offset + items.length < totalCount;
+  const effectiveOffset =
+    totalCount > 0 && offset >= totalCount
+      ? Math.floor((totalCount - 1) / Math.max(1, limit)) * Math.max(1, limit)
+      : offset;
+  const rangeStart = totalCount === 0 || items.length === 0 ? 0 : effectiveOffset + 1;
+  const rangeEnd = items.length === 0 ? 0 : Math.min(effectiveOffset + items.length, totalCount);
+  const canPrev = effectiveOffset > 0;
+  const canNext = items.length > 0 && effectiveOffset + items.length < totalCount;
 
   return (
     <Panel className="relative overflow-hidden">
@@ -553,8 +557,8 @@ export function LedgerTable({
 
       <footer className="flex flex-wrap items-center justify-between gap-2 border-t border-hairline bg-surface px-3.5 py-2 text-[11px] text-ink-muted">
         <span className="font-mono tabular-nums">
-          {totalCount === 0
-            ? "Showing 0 of 0 entries"
+          {totalCount === 0 || items.length === 0
+            ? `Showing 0 of ${totalCount} entries`
             : `Showing ${rangeStart}–${rangeEnd} of ${totalCount} entries`}
         </span>
 
@@ -565,7 +569,7 @@ export function LedgerTable({
             size="xs"
             leftIcon={<ChevronLeft className="h-3 w-3" />}
             disabled={!canPrev || isLoading}
-            onClick={() => onPageChange(Math.max(0, offset - limit))}
+            onClick={() => onPageChange(Math.max(0, effectiveOffset - limit))}
           >
             Previous
           </Button>
@@ -575,7 +579,7 @@ export function LedgerTable({
             size="xs"
             rightIcon={<ChevronRight className="h-3 w-3" />}
             disabled={!canNext || isLoading}
-            onClick={() => onPageChange(offset + limit)}
+            onClick={() => onPageChange(effectiveOffset + limit)}
           >
             Next
           </Button>

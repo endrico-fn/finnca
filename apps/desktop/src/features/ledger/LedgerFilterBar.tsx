@@ -33,12 +33,14 @@ export interface LedgerFilterState {
   dateTo: string;
 }
 
+const ALL_SELECT_SENTINEL = "__ALL__";
+
 export const DEFAULT_LEDGER_FILTER: LedgerFilterState = {
   search: "",
   accountPathPrefix: "",
-  currencyCode: "ALL",
+  currencyCode: ALL_SELECT_SENTINEL,
   status: "ALL",
-  tagName: "ALL",
+  tagName: ALL_SELECT_SENTINEL,
   dateFrom: "",
   dateTo: "",
 };
@@ -50,9 +52,9 @@ export function countActiveLedgerFilters(filter: LedgerFilterState): number {
   let count = 0;
   if (filter.search.trim().length > 0) count += 1;
   if (filter.accountPathPrefix.trim().length > 0) count += 1;
-  if (filter.currencyCode !== "ALL") count += 1;
+  if (filter.currencyCode !== ALL_SELECT_SENTINEL) count += 1;
   if (filter.status !== "ALL") count += 1;
-  if (filter.tagName !== "ALL") count += 1;
+  if (filter.tagName !== ALL_SELECT_SENTINEL) count += 1;
   if (filter.dateFrom.trim().length > 0) count += 1;
   if (filter.dateTo.trim().length > 0) count += 1;
   return count;
@@ -74,10 +76,10 @@ export function toLedgerQueryFilter(
   return {
     search: search.length > 0 ? search : null,
     accountPathPrefix: accountPathPrefix.length > 0 ? accountPathPrefix : null,
-    currencyCode: filter.currencyCode !== "ALL" ? filter.currencyCode : null,
+    currencyCode: filter.currencyCode !== ALL_SELECT_SENTINEL ? filter.currencyCode : null,
     status: filter.status !== "ALL" ? filter.status : null,
     reconcileState: null,
-    tagName: filter.tagName !== "ALL" ? filter.tagName : null,
+    tagName: filter.tagName !== ALL_SELECT_SENTINEL ? filter.tagName : null,
     dateFrom: dateFrom.length > 0 ? dateFrom : null,
     dateTo: dateTo.length > 0 ? dateTo : null,
     limit,
@@ -175,7 +177,7 @@ export function LedgerFilterBar({
               <SelectValue placeholder="Currency" />
             </SelectTrigger>
             <SelectContent>
-              <SelectItem value="ALL">All currencies</SelectItem>
+              <SelectItem value={ALL_SELECT_SENTINEL}>All currencies</SelectItem>
               {currencies.map((currency) => (
                 <SelectItem key={currency.code} value={currency.code}>
                   {currency.code}
@@ -206,7 +208,7 @@ export function LedgerFilterBar({
               <SelectValue placeholder="Tag" />
             </SelectTrigger>
             <SelectContent>
-              <SelectItem value="ALL">All tags</SelectItem>
+              <SelectItem value={ALL_SELECT_SENTINEL}>All tags</SelectItem>
               {tags.map((tag) => (
                 <SelectItem key={tag.id} value={tag.name}>
                   #{tag.name}

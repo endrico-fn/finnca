@@ -18,7 +18,7 @@ import {
 import { type AccountListItem, commands } from "@/lib/bindings";
 import { cn } from "@/lib/cn";
 import {
-  CURRENCIES_QUERY_KEY,
+  currenciesCatalogQueryKey,
   fetchCurrenciesFromIpc,
   toCurrencyComboboxOptions,
 } from "@/lib/currencies";
@@ -62,6 +62,7 @@ export function AccountCreateModal({
   defaultAccountType = "Asset",
   onCreated,
 }: AccountCreateModalProps) {
+  const session = useSessionStore((state) => state.session);
   const pushToast = useUiStore((state) => state.pushToast);
   const pathInputRef = useRef<HTMLInputElement>(null);
 
@@ -79,7 +80,7 @@ export function AccountCreateModal({
   const [formError, setFormError] = useState<string | null>(null);
 
   const currenciesQuery = useQuery({
-    queryKey: CURRENCIES_QUERY_KEY,
+    queryKey: currenciesCatalogQueryKey(session?.vaultId),
     queryFn: fetchCurrenciesFromIpc,
     enabled: open,
   });

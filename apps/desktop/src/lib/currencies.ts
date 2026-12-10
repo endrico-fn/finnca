@@ -2,7 +2,10 @@ import type { ComboboxOption } from "@/components/ui";
 import { type CurrencyDef, commands } from "@/lib/bindings";
 import { formatFinncaError } from "@/lib/format";
 
-export const CURRENCIES_QUERY_KEY = ["currencies", "catalog"] as const;
+export const CURRENCIES_QUERY_KEY = ["currencies"] as const;
+
+export const currenciesCatalogQueryKey = (vaultId: string | null | undefined) =>
+  ["currencies", "catalog", vaultId ?? null] as const;
 
 /**
  * Fetches the active or ISO-4217 currency catalog directly from Rust IPC.

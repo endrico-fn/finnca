@@ -688,6 +688,7 @@ pub fn update_entry(
             .map_err(|err| map_sqlite_error("failed to clear existing postings on update", &err))?;
 
         insert_split_postings(&tx, &id, &drafts)?;
+        prune_orphaned_transaction_fx_rates(&tx)?;
         sync_entry_tags(&tx, &id, &tags)?;
 
         let now_iso = Utc::now().to_rfc3339();
@@ -989,6 +990,7 @@ pub fn delete_entry(conn: &mut Connection, entry_id: &str) -> Result<Vec<String>
         params![entry_id],
     )
     .map_err(|err| map_sqlite_error("failed to delete journal entry", &err))?;
+    prune_orphaned_transaction_fx_rates(&tx)?;
 
     tx.commit()
         .map_err(|err| map_sqlite_error("failed to commit delete_entry transaction", &err))?;
@@ -1415,6 +1417,17 @@ fn insert_quick_fx_rate(
     .map_err(|err| map_sqlite_error("failed to persist executed FX rate snapshot", &err))?;
 
     Ok(Some(fx_id))
+}
+
+fn prune_orphaned_transaction_fx_rates(tx: &Transaction<'_>) -> Result<(), FinncaError> {
+    tx.execute(
+        "DELETE FROM fx_rates
+         WHERE source = 'transaction'
+           AND NOT EXISTS (SELECT 1 FROM postings p WHERE p.fx_rate_id = fx_rates.id)",
+        [],
+    )
+    .map_err(|err| map_sqlite_error("failed to prune orphaned transaction FX rates", &err))?;
+    Ok(())
 }
 
 fn insert_quick_postings(
