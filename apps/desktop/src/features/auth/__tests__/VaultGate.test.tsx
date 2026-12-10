@@ -1,0 +1,483 @@
+import { QueryClientProvider } from "@tanstack/react-query";
+import { render, screen, waitFor } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { App } from "@/App";
+import { evaluatePasswordStrength } from "@/features/auth/passwordStrength";
+import { VaultManagerModal } from "@/features/auth/VaultManagerModal";
+import {
+  type CurrencyDef,
+  commands,
+  events,
+  type VaultSessionInfo,
+  type VaultSettings_Serialize,
+  type VaultSummary_Serialize,
+} from "@/lib/bindings";
+import { queryClient } from "@/lib/queryClient";
+import { useSessionStore } from "@/stores/sessionStore";
+import { useUiStore } from "@/stores/uiStore";
+
+const TEST_CURRENCIES: CurrencyDef[] = [
+  { code: "IDR", name: "Indonesian Rupiah", symbol: "Rp", exponent: 0, isCustom: false },
+  { code: "USD", name: "US Dollar", symbol: "$", exponent: 2, isCustom: false },
+  { code: "EUR", name: "Euro", symbol: "€", exponent: 2, isCustom: false },
+];
+
+const ACTIVE_VAULT: VaultSummary_Serialize = {
+  id: "vault-personal",
+  name: "Personal",
+  filePath: "/home/user/.local/share/finnca/vaults/personal.finnca",
+  createdAt: "2026-01-01T00:00:00Z",
+  lastOpenedAt: "2026-01-10T08:30:00Z",
+  isActive: true,
+  fileExists: true,
+};
+
+const SECONDARY_VAULT: VaultSummary_Serialize = {
+  id: "vault-studio",
+  name: "Studio",
+  filePath: "/home/user/.local/share/finnca/vaults/studio.finnca",
+  createdAt: "2026-01-05T00:00:00Z",
+  lastOpenedAt: null,
+  isActive: false,
+  fileExists: true,
+};
+
+function makeSettings(overrides?: Partial<VaultSettings_Serialize>): VaultSettings_Serialize {
+  return {
+    baseCurrency: "USD",
+    fiscalYearStartMonth: 1,
+    accountingPolicy: "FlexiblePersonal",
+    dateFormat: "YYYY-MM-DD",
+    defaultEntryMode: "Quick",
+    timeoutSeconds: 900,
+    lockOnMinimize: false,
+    lockOnSuspend: true,
+    density: "Compact",
+    animationLevel: "Full",
+    privacyModeDefault: false,
+    lockBeforeDate: null,
+    ...overrides,
+  };
+}
+
+function stubTauriEventListeners() {
+  vi.spyOn(events.vaultLocked, "listen").mockResolvedValue(() => {});
+  vi.spyOn(events.sessionTimeoutWarning, "listen").mockResolvedValue(() => {});
+  vi.spyOn(events.ledgerMutated, "listen").mockResolvedValue(() => {});
+}
+
+describe("VaultGate, Auth Flows, VaultManagerModal & Settings", () => {
+  const originalHasPointerCapture = Element.prototype.hasPointerCapture;
+  const originalReleasePointerCapture = Element.prototype.releasePointerCapture;
+  const originalScrollIntoView = HTMLElement.prototype.scrollIntoView;
+  const originalWindowScrollTo = window.scrollTo;
+
+  beforeEach(() => {
+    queryClient.clear();
+    document.documentElement.removeAttribute("data-motion");
+
+    Element.prototype.hasPointerCapture = () => false;
+    Element.prototype.releasePointerCapture = () => {};
+    HTMLElement.prototype.scrollIntoView = () => {};
+    window.scrollTo = () => {};
+
+    useSessionStore.setState({
+      status: "booting",
+      session: null,
+      vaults: [],
+      activeVaultId: null,
+      warningSeconds: null,
+      lockReason: null,
+    });
+    useUiStore.setState({
+      activeRoute: "overview",
+      sidebarCollapsed: false,
+      privacyMode: false,
+      commandPaletteOpen: false,
+      vaultManagerOpen: false,
+      toasts: [],
+    });
+  });
+
+  afterEach(() => {
+    vi.restoreAllMocks();
+    queryClient.clear();
+    document.documentElement.removeAttribute("data-motion");
+
+    Element.prototype.hasPointerCapture = originalHasPointerCapture;
+    Element.prototype.releasePointerCapture = originalReleasePointerCapture;
+    HTMLElement.prototype.scrollIntoView = originalScrollIntoView;
+    window.scrollTo = originalWindowScrollTo;
+  });
+
+  it("first_run_mounts_register_vault_and_loads_currencies_from_ipc", async () => {
+    const user = userEvent.setup();
+    stubTauriEventListeners();
+
+    const createdSession: VaultSessionInfo = {
+      vaultId: "vault-new",
+      vaultName: "Studio Books",
+      filePath: "/tmp/studio-books.finnca",
+      baseCurrency: "IDR",
+      timeoutSeconds: 900,
+      accountCount: 6,
+    };
+
+    const listVaultsSpy = vi
+      .spyOn(commands, "listVaults")
+      .mockResolvedValueOnce({ status: "ok", data: [] })
+      .mockResolvedValueOnce({
+        status: "ok",
+        data: [
+          {
+            id: "vault-new",
+            name: "Studio Books",
+            filePath: "/tmp/studio-books.finnca",
+            createdAt: "2026-01-12T00:00:00Z",
+            lastOpenedAt: "2026-01-12T00:00:00Z",
+            isActive: true,
+            fileExists: true,
+          },
+        ],
+      });
+    const listCurrenciesSpy = vi
+      .spyOn(commands, "listCurrencies")
+      .mockResolvedValue({ status: "ok", data: TEST_CURRENCIES });
+    const createVaultSpy = vi
+      .spyOn(commands, "createVault")
+      .mockResolvedValue({ status: "ok", data: createdSession });
+    vi.spyOn(commands, "getSettings").mockResolvedValue({
+      status: "ok",
+      data: makeSettings({ baseCurrency: "IDR" }),
+    });
+
+    render(<App />);
+
+    await waitFor(() => {
+      expect(screen.getByRole("heading", { name: "Create Encrypted Vault" })).toBeInTheDocument();
+    });
+    expect(listVaultsSpy).toHaveBeenCalledTimes(1);
+    await waitFor(() => {
+      expect(listCurrenciesSpy).toHaveBeenCalled();
+    });
+
+    await user.type(screen.getByLabelText(/Vault Name/i), "Studio Books");
+    await user.type(screen.getByLabelText(/^Master Password/i), "StrongVault!2026");
+    await user.type(screen.getByLabelText(/^Confirm Password/i), "MismatchVault!2026");
+
+    await user.click(screen.getByRole("combobox", { name: "Primary Currency" }));
+    await user.click(screen.getByRole("option", { name: /Indonesian Rupiah/i }));
+
+    await user.click(screen.getByRole("button", { name: "Create Encrypted Vault" }));
+
+    expect(screen.getByText(/Passwords do not match/i)).toBeInTheDocument();
+    expect(createVaultSpy).not.toHaveBeenCalled();
+
+    const confirmInput = screen.getByLabelText(/^Confirm Password/i);
+    await user.clear(confirmInput);
+    await user.type(confirmInput, "StrongVault!2026");
+    await user.click(screen.getByRole("radio", { name: /Empty Ledger/i }));
+
+    await user.click(screen.getByRole("button", { name: "Create Encrypted Vault" }));
+
+    await waitFor(() => {
+      expect(createVaultSpy).toHaveBeenCalledWith({
+        name: "Studio Books",
+        password: "StrongVault!2026",
+        confirmPassword: "StrongVault!2026",
+        baseCurrency: "IDR",
+        template: "EmptyLedger",
+        customDir: null,
+      });
+    });
+
+    await waitFor(() => {
+      expect(screen.getByText("AES-256 UNLOCKED")).toBeInTheDocument();
+    });
+    expect(screen.getByText("BASE: IDR")).toBeInTheDocument();
+  });
+
+  it("returning_user_mounts_unlock_vault_and_shows_invalid_passphrase_error", async () => {
+    const user = userEvent.setup();
+    vi.spyOn(commands, "listVaults").mockResolvedValue({ status: "ok", data: [ACTIVE_VAULT] });
+    const unlockSpy = vi
+      .spyOn(commands, "unlockVault")
+      .mockResolvedValue({ status: "error", error: { code: "InvalidPassphrase" } });
+
+    render(<App />);
+
+    const passwordInput = await screen.findByLabelText(/Master Password/i);
+    await waitFor(() => {
+      expect(passwordInput).toHaveFocus();
+    });
+
+    await user.type(passwordInput, "wrong-passphrase{Enter}");
+
+    await waitFor(() => {
+      expect(unlockSpy).toHaveBeenCalledWith(ACTIVE_VAULT.id, "wrong-passphrase");
+    });
+    expect(screen.getByRole("alert")).toHaveTextContent(/Invalid master passphrase/i);
+  });
+
+  it("vault_manager_delete_requires_password_and_exact_name_match", async () => {
+    const user = userEvent.setup();
+    vi.spyOn(commands, "listVaults").mockResolvedValue({ status: "ok", data: [ACTIVE_VAULT] });
+    const deleteSpy = vi.spyOn(commands, "deleteVault").mockResolvedValue({
+      status: "ok",
+      data: null,
+    });
+
+    useSessionStore.setState({
+      status: "locked",
+      vaults: [ACTIVE_VAULT],
+      activeVaultId: ACTIVE_VAULT.id,
+      session: null,
+      warningSeconds: null,
+      lockReason: null,
+    });
+    useUiStore.setState({ vaultManagerOpen: true });
+
+    render(
+      <QueryClientProvider client={queryClient}>
+        <VaultManagerModal />
+      </QueryClientProvider>,
+    );
+
+    await user.click(screen.getByRole("button", { name: `Delete ${ACTIVE_VAULT.name}` }));
+
+    const deletePermanentlyButton = screen.getByRole("button", { name: "Delete Permanently" });
+    expect(deletePermanentlyButton).toBeDisabled();
+
+    const passwordInput = screen.getByLabelText(/Master Password/i);
+    const confirmNameInput = screen.getByLabelText(/Confirm Vault Name/i);
+
+    await user.type(passwordInput, "correct-horse-99");
+    expect(deletePermanentlyButton).toBeDisabled();
+
+    await user.type(confirmNameInput, "personal");
+    expect(deletePermanentlyButton).toBeDisabled();
+
+    await user.clear(confirmNameInput);
+    await user.type(confirmNameInput, "Personal");
+    expect(deletePermanentlyButton).toBeEnabled();
+
+    await user.click(deletePermanentlyButton);
+
+    await waitFor(() => {
+      expect(deleteSpy).toHaveBeenCalledWith(ACTIVE_VAULT.id, "correct-horse-99", "Personal");
+    });
+  });
+
+  it("successful_unlock_mounts_workspace_and_settings_update_persists", async () => {
+    const user = userEvent.setup();
+    stubTauriEventListeners();
+
+    const unlockedSession: VaultSessionInfo = {
+      vaultId: ACTIVE_VAULT.id,
+      vaultName: ACTIVE_VAULT.name,
+      filePath: ACTIVE_VAULT.filePath,
+      baseCurrency: "USD",
+      timeoutSeconds: 900,
+      accountCount: 6,
+    };
+
+    const initialSettings = makeSettings({
+      baseCurrency: "USD",
+      accountingPolicy: "FlexiblePersonal",
+      timeoutSeconds: 900,
+    });
+    const updatedSettings = makeSettings({
+      baseCurrency: "USD",
+      accountingPolicy: "StrictAudit",
+      timeoutSeconds: 300,
+    });
+
+    vi.spyOn(commands, "listVaults").mockResolvedValue({ status: "ok", data: [ACTIVE_VAULT] });
+    vi.spyOn(commands, "listCurrencies").mockResolvedValue({
+      status: "ok",
+      data: TEST_CURRENCIES,
+    });
+    vi.spyOn(commands, "unlockVault").mockResolvedValue({ status: "ok", data: unlockedSession });
+    vi.spyOn(commands, "getSettings").mockResolvedValue({ status: "ok", data: initialSettings });
+    const updateSettingsSpy = vi
+      .spyOn(commands, "updateSettings")
+      .mockResolvedValue({ status: "ok", data: updatedSettings });
+
+    render(<App />);
+
+    const passwordInput = await screen.findByLabelText(/Master Password/i);
+    await user.type(passwordInput, "valid-master-passphrase");
+    await user.click(screen.getByRole("button", { name: "Unlock Vault" }));
+
+    await waitFor(() => {
+      expect(screen.getByText("AES-256 UNLOCKED")).toBeInTheDocument();
+    });
+    expect(screen.getByText("BASE: USD")).toBeInTheDocument();
+    expect(screen.getByText("TIMEOUT: 15:00")).toBeInTheDocument();
+
+    await user.click(screen.getByRole("button", { name: "Settings" }));
+
+    await waitFor(() => {
+      expect(screen.getByRole("heading", { name: "Settings" })).toBeInTheDocument();
+    });
+
+    await user.click(screen.getByRole("radio", { name: /Strict Audit/i }));
+    await user.click(screen.getByRole("combobox", { name: "Session Timeout" }));
+    await user.click(screen.getByRole("option", { name: "5 minutes" }));
+
+    await user.click(screen.getByRole("button", { name: "Save Settings" }));
+
+    await waitFor(() => {
+      expect(updateSettingsSpy).toHaveBeenCalledWith(
+        expect.objectContaining({
+          baseCurrency: "USD",
+          accountingPolicy: "StrictAudit",
+          timeoutSeconds: 300,
+        }),
+      );
+    });
+
+    expect(screen.getByText("TIMEOUT: 05:00")).toBeInTheDocument();
+  });
+
+  it("password_strength_evaluates_length_diversity_and_repetitions", () => {
+    expect(evaluatePasswordStrength("short").label).toBe("Too Short");
+    expect(evaluatePasswordStrength("short").score).toBe(0);
+    expect(evaluatePasswordStrength("aaaaaaaaaaaa").score).toBeLessThanOrEqual(1);
+    expect(evaluatePasswordStrength("abcdefgh").label).toBe("Weak");
+    expect(evaluatePasswordStrength("AlphaBeta12").score).toBeGreaterThanOrEqual(2);
+    expect(evaluatePasswordStrength("Correct-Horse-99!Battery").label).toBe("Very Strong");
+  });
+
+  it("vault_manager_switches_vaults_and_registers_existing_file", async () => {
+    const user = userEvent.setup();
+    vi.spyOn(commands, "listVaults").mockResolvedValue({
+      status: "ok",
+      data: [ACTIVE_VAULT, SECONDARY_VAULT],
+    });
+    const switchSpy = vi.spyOn(commands, "switchVault").mockResolvedValue({
+      status: "ok",
+      data: { ...SECONDARY_VAULT, isActive: true },
+    });
+    const registerSpy = vi.spyOn(commands, "registerExistingVault").mockResolvedValue({
+      status: "ok",
+      data: {
+        vaultId: "vault-imported",
+        vaultName: "Archive",
+        filePath: "/tmp/archive.finnca",
+        baseCurrency: "EUR",
+        timeoutSeconds: 900,
+        accountCount: 6,
+      },
+    });
+
+    useSessionStore.setState({
+      status: "locked",
+      vaults: [ACTIVE_VAULT, SECONDARY_VAULT],
+      activeVaultId: ACTIVE_VAULT.id,
+      session: null,
+      warningSeconds: null,
+      lockReason: null,
+    });
+    useUiStore.setState({ vaultManagerOpen: true });
+
+    render(
+      <QueryClientProvider client={queryClient}>
+        <VaultManagerModal />
+      </QueryClientProvider>,
+    );
+
+    await user.click(screen.getByRole("button", { name: `Switch to ${SECONDARY_VAULT.name}` }));
+    await waitFor(() => {
+      expect(switchSpy).toHaveBeenCalledWith(SECONDARY_VAULT.id);
+    });
+
+    useUiStore.setState({ vaultManagerOpen: true });
+    await user.click(screen.getByRole("button", { name: "Open Existing .finnca" }));
+
+    await user.type(screen.getByLabelText(/Vault File Path/i), "/tmp/archive.finnca");
+    await user.type(screen.getByLabelText(/Display Name/i), "Archive");
+    await user.type(screen.getByLabelText(/Master Password/i), "archive-passphrase-1");
+    await user.click(screen.getByRole("button", { name: "Open & Unlock Vault" }));
+
+    await waitFor(() => {
+      expect(registerSpy).toHaveBeenCalledWith(
+        "Archive",
+        "/tmp/archive.finnca",
+        "archive-passphrase-1",
+      );
+    });
+  });
+
+  it("settings_rekey_and_integrity_audit_execute_via_ipc", async () => {
+    const user = userEvent.setup();
+    stubTauriEventListeners();
+
+    vi.spyOn(commands, "listVaults").mockResolvedValue({ status: "ok", data: [ACTIVE_VAULT] });
+    vi.spyOn(commands, "listCurrencies").mockResolvedValue({
+      status: "ok",
+      data: TEST_CURRENCIES,
+    });
+    vi.spyOn(commands, "unlockVault").mockResolvedValue({
+      status: "ok",
+      data: {
+        vaultId: ACTIVE_VAULT.id,
+        vaultName: ACTIVE_VAULT.name,
+        filePath: ACTIVE_VAULT.filePath,
+        baseCurrency: "USD",
+        timeoutSeconds: 900,
+        accountCount: 6,
+      },
+    });
+    vi.spyOn(commands, "getSettings").mockResolvedValue({
+      status: "ok",
+      data: makeSettings(),
+    });
+    const rekeySpy = vi.spyOn(commands, "rekeyVault").mockResolvedValue({
+      status: "ok",
+      data: null,
+    });
+    const auditSpy = vi.spyOn(commands, "auditVaultIntegrity").mockResolvedValue({
+      status: "ok",
+      data: {
+        cipherOk: true,
+        sqliteOk: true,
+        cipherVersion: "4.6.1",
+        details: [],
+      },
+    });
+
+    render(<App />);
+
+    await user.type(await screen.findByLabelText(/Master Password/i), "old-passphrase");
+    await user.click(screen.getByRole("button", { name: "Unlock Vault" }));
+    await waitFor(() => {
+      expect(screen.getByText("AES-256 UNLOCKED")).toBeInTheDocument();
+    });
+
+    await user.click(screen.getByRole("button", { name: "Settings" }));
+    await waitFor(() => {
+      expect(screen.getByRole("heading", { name: "Settings" })).toBeInTheDocument();
+    });
+
+    await user.click(screen.getByRole("button", { name: "Run Integrity Audit" }));
+    await waitFor(() => {
+      expect(auditSpy).toHaveBeenCalledTimes(1);
+    });
+    expect(screen.getByText(/CIPHER OK/i)).toBeInTheDocument();
+
+    await user.type(screen.getByLabelText(/Current Password/i), "old-passphrase");
+    await user.type(screen.getByLabelText(/^New Password/i), "New-Strong-Pass!2026");
+    await user.type(screen.getByLabelText(/Confirm New Password/i), "New-Strong-Pass!2026");
+    await user.click(screen.getByRole("button", { name: "Update Master Password" }));
+
+    await waitFor(() => {
+      expect(rekeySpy).toHaveBeenCalledWith(
+        "old-passphrase",
+        "New-Strong-Pass!2026",
+        "New-Strong-Pass!2026",
+      );
+    });
+  });
+});
