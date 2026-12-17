@@ -430,7 +430,8 @@ pub fn list_scheduled(
 ///
 /// Returns [`FinncaError::AccountNotFound`], [`FinncaError::AccountArchived`],
 /// [`FinncaError::InvalidAccountPath`], [`FinncaError::CurrencyNotFound`],
-/// [`FinncaError::InvalidExpression`], [`FinncaError::InvalidAmount`], or [`FinncaError::StorageError`].
+/// [`FinncaError::CurrencyMismatch`], [`FinncaError::InvalidExpression`],
+/// [`FinncaError::InvalidAmount`], or [`FinncaError::StorageError`].
 pub fn upsert_scheduled(
     conn: &mut Connection,
     input: UpsertScheduledInput,
@@ -1025,6 +1026,11 @@ fn classify_budget_status(spent_minor: i64, effective_limit_minor: i64) -> Budge
     BudgetStatus::OnTrack
 }
 
+struct ScheduledAccountInfo {
+    path: String,
+    currency_code: Option<String>,
+}
+
 fn validate_scheduled_template(
     conn: &Connection,
     mut template: ScheduledEntryTemplate,
@@ -1036,8 +1042,8 @@ fn validate_scheduled_template(
         });
     }
 
-    ensure_user_account_active(conn, &template.from_account_id)?;
-    ensure_user_account_active(conn, &template.to_account_id)?;
+    let from_acct = ensure_user_account_active(conn, &template.from_account_id)?;
+    let to_acct = ensure_user_account_active(conn, &template.to_account_id)?;
 
     let evaluated = evaluate_expression(&template.amount_expression)?;
     if evaluated <= Decimal::ZERO {
@@ -1051,23 +1057,69 @@ fn validate_scheduled_template(
         Some(code) => Some(lookup_currency(conn, code)?.code),
         None => None,
     };
+
+    validate_scheduled_currency_alignment(&from_acct, &to_acct, template.currency_code.as_deref())?;
+
     template.description = template.description.trim().to_string();
     template.payee = template.payee.trim().to_string();
     template.amount_expression = template.amount_expression.trim().to_string();
     Ok(template)
 }
 
-fn ensure_user_account_active(conn: &Connection, account_id: &str) -> Result<(), FinncaError> {
-    let row_opt: Option<(String, i64, i64)> = conn
+fn validate_scheduled_currency_alignment(
+    from_acct: &ScheduledAccountInfo,
+    to_acct: &ScheduledAccountInfo,
+    explicit_ccy: Option<&str>,
+) -> Result<(), FinncaError> {
+    if let (Some(from_ccy), Some(to_ccy)) = (
+        from_acct.currency_code.as_deref(),
+        to_acct.currency_code.as_deref(),
+    ) && from_ccy != to_ccy
+    {
+        return Err(FinncaError::CurrencyMismatch {
+            account_path: to_acct.path.clone(),
+            expected: from_ccy.to_string(),
+            actual: to_ccy.to_string(),
+        });
+    }
+
+    if let (Some(from_ccy), Some(explicit)) = (from_acct.currency_code.as_deref(), explicit_ccy)
+        && from_ccy != explicit
+    {
+        return Err(FinncaError::CurrencyMismatch {
+            account_path: from_acct.path.clone(),
+            expected: from_ccy.to_string(),
+            actual: explicit.to_string(),
+        });
+    }
+
+    if let (Some(to_ccy), Some(explicit)) = (to_acct.currency_code.as_deref(), explicit_ccy)
+        && to_ccy != explicit
+    {
+        return Err(FinncaError::CurrencyMismatch {
+            account_path: to_acct.path.clone(),
+            expected: to_ccy.to_string(),
+            actual: explicit.to_string(),
+        });
+    }
+
+    Ok(())
+}
+
+fn ensure_user_account_active(
+    conn: &Connection,
+    account_id: &str,
+) -> Result<ScheduledAccountInfo, FinncaError> {
+    let row_opt: Option<(String, Option<String>, i64, i64)> = conn
         .query_row(
-            "SELECT path, is_system, is_archived FROM accounts WHERE id = ?1",
+            "SELECT path, currency_code, is_system, is_archived FROM accounts WHERE id = ?1",
             params![account_id],
-            |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
+            |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?)),
         )
         .optional()
         .map_err(|err| map_sqlite_error("failed to validate scheduled account", &err))?;
 
-    let Some((path, is_system, is_archived)) = row_opt else {
+    let Some((path, currency_code, is_system, is_archived)) = row_opt else {
         return Err(FinncaError::AccountNotFound {
             id: account_id.to_string(),
         });
@@ -1081,7 +1133,10 @@ fn ensure_user_account_active(conn: &Connection, account_id: &str) -> Result<(),
     if is_archived != 0 {
         return Err(FinncaError::AccountArchived { path });
     }
-    Ok(())
+    Ok(ScheduledAccountInfo {
+        path,
+        currency_code,
+    })
 }
 
 fn load_stored_scheduled(

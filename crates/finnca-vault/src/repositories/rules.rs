@@ -221,6 +221,80 @@ pub fn delete_rule(conn: &mut Connection, rule_id: &str) -> Result<(), FinncaErr
     Ok(())
 }
 
+enum CompiledPattern {
+    Regex(Regex),
+    LowerSubstring(String),
+}
+
+struct CompiledRule<'a> {
+    rule: &'a AutomationRuleItem,
+    pattern: CompiledPattern,
+}
+
+/// Pre-compiled active automation rules for batch matching without recompiling regexes per row.
+pub struct CompiledRuleMatcher<'a> {
+    rules: Vec<CompiledRule<'a>>,
+}
+
+impl<'a> CompiledRuleMatcher<'a> {
+    /// Compiles all active rules once and sorts them highest priority first, preserving relative
+    /// order on equal priorities.
+    #[must_use]
+    pub fn compile(rules: &'a [AutomationRuleItem]) -> Self {
+        let mut compiled: Vec<CompiledRule<'a>> = rules
+            .iter()
+            .filter(|rule| rule.is_active)
+            .map(|rule| {
+                let pattern = match compile_rule_regex(&rule.match_pattern) {
+                    Ok(regex) => CompiledPattern::Regex(regex),
+                    Err(_) => CompiledPattern::LowerSubstring(rule.match_pattern.to_lowercase()),
+                };
+                CompiledRule { rule, pattern }
+            })
+            .collect();
+        compiled.sort_by_key(|a| std::cmp::Reverse(a.rule.priority));
+        Self { rules: compiled }
+    }
+
+    /// Returns the highest-priority active rule matching `payee` and `description`.
+    #[must_use]
+    pub fn match_text(&self, payee: &str, description: &str) -> Option<&'a AutomationRuleItem> {
+        let mut payee_lower: Option<String> = None;
+        let mut desc_lower: Option<String> = None;
+
+        for entry in &self.rules {
+            let matched = match &entry.pattern {
+                CompiledPattern::Regex(regex) => match entry.rule.match_field {
+                    RuleMatchField::Payee => regex.is_match(payee),
+                    RuleMatchField::Description => regex.is_match(description),
+                    RuleMatchField::Any => regex.is_match(payee) || regex.is_match(description),
+                },
+                CompiledPattern::LowerSubstring(needle) => match entry.rule.match_field {
+                    RuleMatchField::Payee => payee_lower
+                        .get_or_insert_with(|| payee.to_lowercase())
+                        .contains(needle.as_str()),
+                    RuleMatchField::Description => desc_lower
+                        .get_or_insert_with(|| description.to_lowercase())
+                        .contains(needle.as_str()),
+                    RuleMatchField::Any => {
+                        payee_lower
+                            .get_or_insert_with(|| payee.to_lowercase())
+                            .contains(needle.as_str())
+                            || desc_lower
+                                .get_or_insert_with(|| description.to_lowercase())
+                                .contains(needle.as_str())
+                    }
+                },
+            };
+            if matched {
+                return Some(entry.rule);
+            }
+        }
+
+        None
+    }
+}
+
 /// Returns the highest-priority active rule matching `payee` and `description`.
 ///
 /// Supports case-insensitive regex and substring patterns bounded against `ReDoS`.
@@ -230,23 +304,7 @@ pub fn match_rule_for_text<'a>(
     payee: &str,
     description: &str,
 ) -> Option<&'a AutomationRuleItem> {
-    let mut best: Option<&'a AutomationRuleItem> = None;
-
-    for rule in rules {
-        if !rule.is_active {
-            continue;
-        }
-        if let Some(current_best) = best
-            && rule.priority <= current_best.priority
-        {
-            continue;
-        }
-        if rule_matches(rule, payee, description) {
-            best = Some(rule);
-        }
-    }
-
-    best
+    CompiledRuleMatcher::compile(rules).match_text(payee, description)
 }
 
 pub(crate) fn compile_rule_regex(pattern: &str) -> Result<Regex, FinncaError> {
@@ -257,26 +315,6 @@ pub(crate) fn compile_rule_regex(pattern: &str) -> Result<Regex, FinncaError> {
         .map_err(|err| FinncaError::StorageError {
             message: format!("Invalid automation rule pattern '{pattern}': {err}"),
         })
-}
-
-fn rule_matches(rule: &AutomationRuleItem, payee: &str, description: &str) -> bool {
-    let Ok(regex) = compile_rule_regex(&rule.match_pattern) else {
-        let needle = rule.match_pattern.to_lowercase();
-        return match rule.match_field {
-            RuleMatchField::Payee => payee.to_lowercase().contains(&needle),
-            RuleMatchField::Description => description.to_lowercase().contains(&needle),
-            RuleMatchField::Any => {
-                payee.to_lowercase().contains(&needle)
-                    || description.to_lowercase().contains(&needle)
-            }
-        };
-    };
-
-    match rule.match_field {
-        RuleMatchField::Payee => regex.is_match(payee),
-        RuleMatchField::Description => regex.is_match(description),
-        RuleMatchField::Any => regex.is_match(payee) || regex.is_match(description),
-    }
 }
 
 fn ensure_target_account_valid(conn: &Connection, account_id: &str) -> Result<(), FinncaError> {

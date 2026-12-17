@@ -513,11 +513,11 @@ export function PlanningPage({ baseCurrency: propBaseCurrency }: PlanningPagePro
                           {budget.rollover && (
                             <Badge tone="info" mono size="xs">
                               {budget.rolloverCarryMinor > 0
-                                ? `Rollover +${formatMinorMoney(
+                                ? `Rollover ${formatMinorMoney(
                                     budget.rolloverCarryMinor,
                                     budget.exponent,
                                     budget.symbol,
-                                    { privacyBlur: privacyMode },
+                                    { showSign: true, privacyBlur: privacyMode },
                                   )}`
                                 : "Rollover"}
                             </Badge>

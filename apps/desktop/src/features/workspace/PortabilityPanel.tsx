@@ -485,6 +485,18 @@ export function PortabilityPanel() {
         ? 100
         : 0;
 
+  const keyedImportWarnings = useMemo(() => {
+    if (!importSummary || importSummary.warnings.length === 0) {
+      return [];
+    }
+    const counts = new Map<string, number>();
+    return importSummary.warnings.map((text) => {
+      const occurrence = (counts.get(text) ?? 0) + 1;
+      counts.set(text, occurrence);
+      return { key: `${text}#${occurrence}`, text };
+    });
+  }, [importSummary]);
+
   return (
     <div className="space-y-5">
       {/* 1. Streaming Import Wizard */}
@@ -814,15 +826,32 @@ export function PortabilityPanel() {
           )}
 
           {importSummary && (
-            <div className="flex flex-wrap items-center justify-between gap-2 rounded-sm border border-positive-border bg-positive-subtle px-3 py-2 text-xs text-positive">
-              <span>
-                Import finished: {importSummary.imported} entry(ies) saved,{" "}
-                {importSummary.skippedDuplicates} duplicate(s) skipped.
-              </span>
+            <div className="space-y-2 rounded-sm border border-positive-border bg-positive-subtle px-3 py-2 text-xs text-positive">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <span>
+                  Import finished: {importSummary.imported} entry(ies) saved,{" "}
+                  {importSummary.skippedDuplicates} duplicate(s) skipped.
+                </span>
+                {importSummary.warnings.length > 0 && (
+                  <Badge tone="warning" mono size="xs">
+                    {importSummary.warnings.length} warning(s)
+                  </Badge>
+                )}
+              </div>
               {importSummary.warnings.length > 0 && (
-                <Badge tone="warning" mono size="xs">
-                  {importSummary.warnings.length} warning(s)
-                </Badge>
+                <details
+                  open
+                  className="rounded-sm border border-warning-border bg-warning-subtle px-2.5 py-2 text-[11px] text-warning"
+                >
+                  <summary className="cursor-pointer font-mono text-[10px] font-medium uppercase tracking-wider">
+                    Import warnings ({importSummary.warnings.length})
+                  </summary>
+                  <ul className="mt-1.5 list-disc space-y-0.5 pl-4">
+                    {keyedImportWarnings.map((item) => (
+                      <li key={item.key}>{item.text}</li>
+                    ))}
+                  </ul>
+                </details>
               )}
             </div>
           )}

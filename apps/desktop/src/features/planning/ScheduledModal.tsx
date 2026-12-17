@@ -159,9 +159,18 @@ export function ScheduledModal({
 
   const fromAccount = fromAccountId ? accountsById.get(fromAccountId) : undefined;
   const toAccount = toAccountId ? accountsById.get(toAccountId) : undefined;
-  const isCurrencyLocked = Boolean(fromAccount?.currencyCode);
-  const resolvedCurrencyCode =
-    fromAccount?.currencyCode ?? currencyOverride ?? toAccount?.currencyCode ?? baseCurrency;
+  const fromCurrencyCode = fromAccount?.currencyCode ?? null;
+  const toCurrencyCode = toAccount?.currencyCode ?? null;
+  const hasCurrencyMismatch =
+    fromCurrencyCode !== null && toCurrencyCode !== null && fromCurrencyCode !== toCurrencyCode;
+  const lockedCurrencyCode = hasCurrencyMismatch
+    ? fromCurrencyCode
+    : (fromCurrencyCode ?? toCurrencyCode);
+  const isCurrencyLocked = lockedCurrencyCode !== null;
+  const resolvedCurrencyCode = lockedCurrencyCode ?? currencyOverride ?? baseCurrency;
+  const currencyMismatchMessage = hasCurrencyMismatch
+    ? `Scheduled entries require matching account currencies (${fromCurrencyCode} ≠ ${toCurrencyCode}).`
+    : null;
   const resolvedCurrency = currencyByCode.get(resolvedCurrencyCode);
   const resolvedExponent = resolvedCurrency?.exponent ?? 2;
   const resolvedSymbol = resolvedCurrency?.symbol ?? resolvedCurrencyCode;
@@ -222,6 +231,7 @@ export function ScheduledModal({
     }
     if (toAccount && !allowed.to.includes(toAccount.accountType)) {
       setToAccountId("");
+      setCurrencyOverride(null);
     }
   };
 
@@ -247,6 +257,10 @@ export function ScheduledModal({
       setFormError("From and To accounts must be different.");
       return;
     }
+    if (currencyMismatchMessage) {
+      setFormError(currencyMismatchMessage);
+      return;
+    }
     if (trimmedAmount.length === 0) {
       setFormError("Enter a positive amount or arithmetic expression.");
       return;
@@ -267,7 +281,7 @@ export function ScheduledModal({
           fromAccountId,
           toAccountId,
           amountExpression: trimmedAmount,
-          currencyCode: isCurrencyLocked ? null : resolvedCurrencyCode,
+          currencyCode: resolvedCurrencyCode,
           tags: entryTags,
         },
         autoPost,
@@ -427,7 +441,11 @@ export function ScheduledModal({
                     excludeAccountIds={fromAccountId ? [fromAccountId] : undefined}
                     value={toAccountId}
                     onValueChange={(nextId) => {
+                      const nextAcct = accountsById.get(nextId);
                       setToAccountId(nextId);
+                      if (nextAcct?.currencyCode) {
+                        setCurrencyOverride(null);
+                      }
                       setFormError(null);
                     }}
                     placeholder="Select destination account..."
@@ -435,6 +453,8 @@ export function ScheduledModal({
                   />
                 </div>
               </div>
+
+              <FieldError>{currencyMismatchMessage}</FieldError>
 
               <div className="grid grid-cols-1 gap-3 sm:grid-cols-12">
                 <div className="space-y-1.5 sm:col-span-4">
@@ -546,7 +566,7 @@ export function ScheduledModal({
               </div>
             </div>
 
-            <FieldError>{formError}</FieldError>
+            <FieldError>{formError !== currencyMismatchMessage ? formError : null}</FieldError>
           </DialogBody>
 
           <DialogFooter>
@@ -559,7 +579,13 @@ export function ScheduledModal({
             >
               Cancel
             </Button>
-            <Button type="submit" variant="primary" size="sm" loading={isSubmitting}>
+            <Button
+              type="submit"
+              variant="primary"
+              size="sm"
+              loading={isSubmitting}
+              disabled={hasCurrencyMismatch}
+            >
               {editingScheduled ? "Save Schedule" : "Create Schedule"}
             </Button>
           </DialogFooter>

@@ -39,6 +39,32 @@ const TEST_ACCOUNTS: AccountListItem_Serialize[] = [
     lastActivityDate: "2026-03-10",
   },
   {
+    id: "acc-bank-eur",
+    path: "Assets:Bank:WiseEUR",
+    accountType: "Asset",
+    currencyCode: "EUR",
+    description: "Euro operating account",
+    isSystem: false,
+    isArchived: false,
+    createdAt: "2026-01-01T00:00:00Z",
+    balances: [],
+    postingCount: 2,
+    lastActivityDate: "2026-03-10",
+  },
+  {
+    id: "acc-salary",
+    path: "Income:Salary:Primary",
+    accountType: "Income",
+    currencyCode: null,
+    description: "Primary salary",
+    isSystem: false,
+    isArchived: false,
+    createdAt: "2026-01-01T00:00:00Z",
+    balances: [],
+    postingCount: 1,
+    lastActivityDate: "2026-03-10",
+  },
+  {
     id: "acc-cloud",
     path: "Expenses:Operations:Cloud",
     accountType: "Expense",
@@ -364,6 +390,8 @@ describe("PlanningPage Budgets & Scheduled Workbench", () => {
     await waitFor(() => {
       expect(screen.queryByText("$440.00")).not.toBeInTheDocument();
       expect(screen.queryByText("Rollover +$50.00")).not.toBeInTheDocument();
+      expect(screen.queryByText("Rollover +••••••")).not.toBeInTheDocument();
+      expect(screen.getByText("Rollover ••••••")).toBeInTheDocument();
       expect(screen.queryByText("80.0%")).not.toBeInTheDocument();
     });
     expect(screen.getAllByText("••••••").length).toBeGreaterThanOrEqual(8);
@@ -373,5 +401,40 @@ describe("PlanningPage Budgets & Scheduled Workbench", () => {
       expect(screen.queryByText("$89.50")).not.toBeInTheDocument();
       expect(screen.queryByText("$120.00")).not.toBeInTheDocument();
     });
+  });
+
+  it("enforces_single_currency_alignment_in_scheduled_modal", async () => {
+    const user = userEvent.setup();
+    const upsertSpy = vi.spyOn(commands, "upsertScheduled");
+
+    renderPlanningPage();
+
+    await user.click(screen.getByRole("tab", { name: /Scheduled/i }));
+    await user.click(screen.getByRole("button", { name: /New Schedule/i }));
+    const dialog = await screen.findByRole("dialog");
+
+    // Income mode: selecting EUR destination locks currency to EUR.
+    await user.click(within(dialog).getByRole("tab", { name: "Income" }));
+    await user.click(within(dialog).getByRole("combobox", { name: /Scheduled From Account/i }));
+    await user.click(await screen.findByRole("option", { name: /Income.*Salary.*Primary/i }));
+    await user.click(within(dialog).getByRole("combobox", { name: /Scheduled To Account/i }));
+    await user.click(await screen.findByRole("option", { name: /Assets.*Bank.*WiseEUR/i }));
+
+    const currencyCombo = within(dialog).getByRole("combobox", { name: /Scheduled Currency/i });
+    expect(currencyCombo).toBeDisabled();
+    expect(currencyCombo).toHaveTextContent("EUR");
+
+    // Transfer mode: mismatched USD -> EUR shows inline alert and blocks submit.
+    await user.click(within(dialog).getByRole("tab", { name: "Transfer" }));
+    await user.click(within(dialog).getByRole("combobox", { name: /Scheduled From Account/i }));
+    await user.click(await screen.findByRole("option", { name: /Assets.*Bank.*Mercury/i }));
+
+    expect(
+      within(dialog).getByText(
+        /Scheduled entries require matching account currencies \(USD ≠ EUR\)/i,
+      ),
+    ).toBeInTheDocument();
+    expect(within(dialog).getByRole("button", { name: /Create Schedule/i })).toBeDisabled();
+    expect(upsertSpy).not.toHaveBeenCalled();
   });
 });

@@ -914,30 +914,397 @@ fn import_and_scheduled_posting_reject_currency_mismatch_and_locked_period()
         Err(FinncaError::LockedPeriod { .. })
     ));
 
-    // Scheduled templates keep currency validation until post time.
-    let sched = manager.upsert_scheduled(UpsertScheduledInput {
-        id: None,
-        title: "Euro rent".to_string(),
-        frequency: RecurrenceFrequency::Monthly,
-        next_due_date: "2026-05-01".to_string(),
-        template: ScheduledEntryTemplate {
-            kind: QuickEntryKind::Expense,
-            description: "Euro rent".to_string(),
-            payee: String::new(),
-            from_account_id: checking,
-            to_account_id: uncat_exp,
-            amount_expression: "10.00".to_string(),
-            currency_code: Some("EUR".to_string()),
-            tags: Vec::new(),
-        },
-        auto_post: false,
-        is_active: true,
-    })?;
+    // Scheduled templates reject currency mismatches upfront during upsert.
     assert!(matches!(
-        manager.post_scheduled_now(&sched.id, None),
+        manager.upsert_scheduled(UpsertScheduledInput {
+            id: None,
+            title: "Euro rent".to_string(),
+            frequency: RecurrenceFrequency::Monthly,
+            next_due_date: "2026-05-01".to_string(),
+            template: ScheduledEntryTemplate {
+                kind: QuickEntryKind::Expense,
+                description: "Euro rent".to_string(),
+                payee: String::new(),
+                from_account_id: checking,
+                to_account_id: uncat_exp,
+                amount_expression: "10.00".to_string(),
+                currency_code: Some("EUR".to_string()),
+                tags: Vec::new(),
+            },
+            auto_post: false,
+            is_active: true,
+        }),
         Err(FinncaError::CurrencyMismatch { .. })
     ));
 
+    Ok(())
+}
+
+#[test]
+fn scheduled_template_rejects_cross_currency_income_and_transfer_pairs()
+-> Result<(), Box<dyn std::error::Error>> {
+    let dir = tempdir()?;
+    let mut manager = setup_empty_vault(dir.path(), "Scheduled Currency Vault", "USD")?;
+    let usd_checking = create_acct(&mut manager, "Assets:Bank:USD", Some("USD"), None, None)?;
+    let eur_checking = create_acct(&mut manager, "Assets:Bank:EUR", Some("EUR"), None, None)?;
+    let salary = create_acct(&mut manager, "Income:Salary", None, None, None)?;
+
+    // Income template with multi-currency source and pinned destination rejects mismatched currency.
+    assert!(matches!(
+        manager.upsert_scheduled(UpsertScheduledInput {
+            id: None,
+            title: "Euro salary into USD bank".to_string(),
+            frequency: RecurrenceFrequency::Monthly,
+            next_due_date: "2026-05-01".to_string(),
+            template: ScheduledEntryTemplate {
+                kind: QuickEntryKind::Income,
+                description: "Salary".to_string(),
+                payee: String::new(),
+                from_account_id: salary,
+                to_account_id: usd_checking.clone(),
+                amount_expression: "1000.00".to_string(),
+                currency_code: Some("EUR".to_string()),
+                tags: Vec::new(),
+            },
+            auto_post: false,
+            is_active: true,
+        }),
+        Err(FinncaError::CurrencyMismatch { .. })
+    ));
+
+    // Cross-currency transfer template between USD and EUR accounts is rejected upfront.
+    assert!(matches!(
+        manager.upsert_scheduled(UpsertScheduledInput {
+            id: None,
+            title: "FX sweep".to_string(),
+            frequency: RecurrenceFrequency::Monthly,
+            next_due_date: "2026-05-01".to_string(),
+            template: ScheduledEntryTemplate {
+                kind: QuickEntryKind::Transfer,
+                description: "USD to EUR".to_string(),
+                payee: String::new(),
+                from_account_id: usd_checking,
+                to_account_id: eur_checking,
+                amount_expression: "100.00".to_string(),
+                currency_code: None,
+                tags: Vec::new(),
+            },
+            auto_post: false,
+            is_active: true,
+        }),
+        Err(FinncaError::CurrencyMismatch { .. })
+    ));
+
+    Ok(())
+}
+
+#[test]
+fn beancount_two_leg_cross_currency_into_multi_currency_account_preserves_target_currency()
+-> Result<(), Box<dyn std::error::Error>> {
+    let dir = tempdir()?;
+    let mut manager = setup_empty_vault(dir.path(), "FX Beancount Vault", "USD")?;
+    let checking = create_acct(&mut manager, "Assets:Bank:USD", Some("USD"), None, None)?;
+    let uncat_exp = create_acct(&mut manager, "Expenses:Uncategorized", None, None, None)?;
+    let uncat_inc = create_acct(&mut manager, "Income:Uncategorized", None, None, None)?;
+
+    let bc_path = dir.path().join("cross-currency-expense.beancount");
+    fs::write(
+        &bc_path,
+        concat!(
+            "2026-01-01 open Assets:Bank:USD USD\n",
+            "2026-01-01 open Expenses:Cloud:Infra\n\n",
+            "2026-03-05 * \"Hetzner\" \"EU server bill\"\n",
+            "  Assets:Bank:USD      -10.00 USD @ 0.90 EUR ; billed in USD\n",
+            "  Expenses:Cloud:Infra  9.00 EUR ; EUR invoice\n",
+        ),
+    )?;
+
+    let summary = manager.execute_import(
+        &ExecuteImportInput {
+            format: ImportFormat::Beancount,
+            file_path: bc_path.to_string_lossy().into_owned(),
+            source_account_id: checking,
+            fallback_expense_account_id: uncat_exp,
+            fallback_income_account_id: uncat_inc,
+            csv_mapping: None,
+            skip_duplicates: true,
+            apply_rules: false,
+        },
+        |_| {},
+    )?;
+    assert_eq!(summary.imported, 1);
+    assert_eq!(summary.warnings, Vec::<String>::new());
+
+    let page = manager.query_entries(&LedgerQueryFilter::default())?;
+    assert_eq!(page.total_count, 1);
+    let detail = manager.get_entry(&page.items[0].id)?;
+    assert_eq!(detail.postings.len(), 4);
+
+    let exp_posting = detail
+        .postings
+        .iter()
+        .find(|p| p.account_path == "Expenses:Cloud:Infra")
+        .ok_or("missing Expenses:Cloud:Infra posting")?;
+    assert_eq!(exp_posting.currency_code, "EUR");
+    assert_eq!(exp_posting.amount_minor, 900);
+    assert_eq!(exp_posting.memo, "EUR invoice");
+    let fx = exp_posting
+        .fx_rate
+        .as_ref()
+        .ok_or("missing FX snapshot on cross-currency Beancount posting")?;
+    assert_eq!(fx.from_currency, "USD");
+    assert_eq!(fx.to_currency, "EUR");
+    assert_eq!(fx.rate_decimal, "0.9");
+
+    assert!(
+        detail
+            .postings
+            .iter()
+            .any(|p| p.account_path == "Trading:FX:USD" && p.amount_minor == 1000)
+    );
+    assert!(
+        detail
+            .postings
+            .iter()
+            .any(|p| p.account_path == "Trading:FX:EUR" && p.amount_minor == -900)
+    );
+    assert!(manager.audit_integrity()?.trial_balance_ok);
+    Ok(())
+}
+
+#[test]
+fn csv_import_rejects_foreign_inflow_and_filters_mismatched_rule_target()
+-> Result<(), Box<dyn std::error::Error>> {
+    let dir = tempdir()?;
+    let mut manager = setup_empty_vault(dir.path(), "CSV Currency Guard Vault", "USD")?;
+    let usd_bank = create_acct(&mut manager, "Assets:Bank:USD", Some("USD"), None, None)?;
+    let eur_bank = create_acct(&mut manager, "Assets:Bank:EUR", Some("EUR"), None, None)?;
+    let uncat_exp = create_acct(&mut manager, "Expenses:Uncategorized", None, None, None)?;
+    let uncat_inc = create_acct(&mut manager, "Income:Uncategorized", None, None, None)?;
+
+    // Rule targets a EUR-pinned account; during a USD import it must be filtered out instead of aborting.
+    let _rule = manager.upsert_rule(&UpsertRuleInput {
+        id: None,
+        name: "EUR Sweep Rule".to_string(),
+        priority: 100,
+        match_field: RuleMatchField::Payee,
+        match_pattern: "eurostar".to_string(),
+        target_account_id: eur_bank,
+        tag_names: vec!["travel".to_string()],
+        is_active: true,
+    })?;
+
+    // 1. Foreign-currency inflow (+50.00 EUR) into USD-pinned source account must fail with CurrencyMismatch.
+    let eur_csv = dir.path().join("foreign-inflow.csv");
+    fs::write(
+        &eur_csv,
+        "Date,Payee,Description,Amount,Currency\n\
+         2026-03-04,Client EU,Wire transfer,50.00,EUR\n",
+    )?;
+    assert!(matches!(
+        manager.execute_import(
+            &ExecuteImportInput {
+                format: ImportFormat::Csv,
+                file_path: eur_csv.to_string_lossy().into_owned(),
+                source_account_id: usd_bank.clone(),
+                fallback_expense_account_id: uncat_exp.clone(),
+                fallback_income_account_id: uncat_inc.clone(),
+                csv_mapping: None,
+                skip_duplicates: false,
+                apply_rules: true,
+            },
+            |_| {},
+        ),
+        Err(FinncaError::CurrencyMismatch { .. })
+    ));
+
+    // 2. USD outflow matching the EUR-pinned rule target falls back cleanly to Expenses:Uncategorized.
+    let usd_csv = dir.path().join("usd-with-eur-rule.csv");
+    fs::write(
+        &usd_csv,
+        "Date,Payee,Description,Amount,Currency\n\
+         2026-03-05,Eurostar,Rail ticket,-75.00,USD\n",
+    )?;
+    let summary = manager.execute_import(
+        &ExecuteImportInput {
+            format: ImportFormat::Csv,
+            file_path: usd_csv.to_string_lossy().into_owned(),
+            source_account_id: usd_bank,
+            fallback_expense_account_id: uncat_exp,
+            fallback_income_account_id: uncat_inc,
+            csv_mapping: None,
+            skip_duplicates: false,
+            apply_rules: true,
+        },
+        |_| {},
+    )?;
+    assert_eq!(summary.imported, 1);
+
+    let page = manager.query_entries(&LedgerQueryFilter::default())?;
+    assert_eq!(page.total_count, 1);
+    assert!(
+        page.items[0]
+            .account_paths
+            .contains(&"Expenses:Uncategorized".to_string())
+    );
+    assert!(
+        !page.items[0]
+            .account_paths
+            .contains(&"Assets:Bank:EUR".to_string())
+    );
+    assert!(manager.audit_integrity()?.trial_balance_ok);
+    Ok(())
+}
+
+#[test]
+fn beancount_preview_and_execute_match_for_dedup_and_unbalanced_multi_leg()
+-> Result<(), Box<dyn std::error::Error>> {
+    let dir = tempdir()?;
+    let mut manager = setup_empty_vault(dir.path(), "Beancount Parity Vault", "USD")?;
+    let unrelated_checking = create_acct(
+        &mut manager,
+        "Assets:Bank:Unrelated",
+        Some("USD"),
+        None,
+        None,
+    )?;
+    let uncat_exp = create_acct(&mut manager, "Expenses:Uncategorized", None, None, None)?;
+    let uncat_inc = create_acct(&mut manager, "Income:Uncategorized", None, None, None)?;
+
+    let bc_path = dir.path().join("parity.beancount");
+    fs::write(
+        &bc_path,
+        concat!(
+            "2026-01-01 open Assets:Bank:USD USD\n",
+            "2026-01-01 open Expenses:Cloud\n",
+            "2026-01-01 open Expenses:Fees\n",
+            "2026-01-01 open Expenses:Food\n\n",
+            "2026-03-01 * \"Bakery\" \"Bread\"\n",
+            "  Expenses:Food    12.00 USD\n",
+            "  Assets:Bank:USD -12.00 USD\n\n",
+            "2026-03-02 * \"Broken FX\" \"3-leg cross currency without Trading:FX\"\n",
+            "  Assets:Bank:USD -10.00 USD\n",
+            "  Expenses:Cloud    6.00 EUR\n",
+            "  Expenses:Fees     3.00 EUR\n",
+        ),
+    )?;
+
+    let preview1 = manager.preview_import(&PreviewImportInput {
+        format: ImportFormat::Beancount,
+        file_path: bc_path.to_string_lossy().into_owned(),
+        source_account_id: Some(unrelated_checking.clone()),
+        csv_mapping: None,
+    })?;
+    assert_eq!(preview1.total_rows, 1);
+    assert_eq!(preview1.duplicate_count, 0);
+    assert_eq!(preview1.warnings.len(), 1);
+    assert!(preview1.warnings[0].contains("unbalanced"));
+
+    let exec1 = manager.execute_import(
+        &ExecuteImportInput {
+            format: ImportFormat::Beancount,
+            file_path: bc_path.to_string_lossy().into_owned(),
+            source_account_id: unrelated_checking.clone(),
+            fallback_expense_account_id: uncat_exp.clone(),
+            fallback_income_account_id: uncat_inc.clone(),
+            csv_mapping: None,
+            skip_duplicates: true,
+            apply_rules: false,
+        },
+        |_| {},
+    )?;
+    assert_eq!(exec1.imported, 1);
+    assert_eq!(exec1.skipped_duplicates, 0);
+    assert_eq!(exec1.warnings.len(), 1);
+
+    // Second preview with an unrelated source_account_id must still detect vault-wide Beancount duplicate.
+    let preview2 = manager.preview_import(&PreviewImportInput {
+        format: ImportFormat::Beancount,
+        file_path: bc_path.to_string_lossy().into_owned(),
+        source_account_id: Some(unrelated_checking.clone()),
+        csv_mapping: None,
+    })?;
+    assert_eq!(preview2.total_rows, 1);
+    assert_eq!(preview2.duplicate_count, 1);
+
+    let exec2 = manager.execute_import(
+        &ExecuteImportInput {
+            format: ImportFormat::Beancount,
+            file_path: bc_path.to_string_lossy().into_owned(),
+            source_account_id: unrelated_checking,
+            fallback_expense_account_id: uncat_exp,
+            fallback_income_account_id: uncat_inc,
+            csv_mapping: None,
+            skip_duplicates: true,
+            apply_rules: false,
+        },
+        |_| {},
+    )?;
+    assert_eq!(exec2.imported, 0);
+    assert_eq!(exec2.skipped_duplicates, 1);
+    Ok(())
+}
+
+#[test]
+fn beancount_export_sanitizes_newlines_in_reference_and_posting_memos()
+-> Result<(), Box<dyn std::error::Error>> {
+    let dir = tempdir()?;
+    let mut manager = setup_empty_vault(dir.path(), "Export Sanitize Vault", "USD")?;
+    let checking = create_acct(
+        &mut manager,
+        "Assets:Bank:Checking",
+        Some("USD"),
+        None,
+        None,
+    )?;
+    let expense = create_acct(&mut manager, "Expenses:Office", None, None, None)?;
+
+    let _entry =
+        manager.create_split_entry(finnca_vault::repositories::ledger::CreateSplitEntryInput {
+            entry_date: "2026-03-10".to_string(),
+            description: "Stationery\norder".to_string(),
+            payee: "Paper Co".to_string(),
+            lines: vec![
+                SplitLineInput {
+                    account_id: expense.clone(),
+                    currency_code: "USD".to_string(),
+                    debit_expression: Some("42.00".to_string()),
+                    credit_expression: None,
+                    memo: "Line one\r\nLine two".to_string(),
+                },
+                SplitLineInput {
+                    account_id: checking.clone(),
+                    currency_code: "USD".to_string(),
+                    debit_expression: None,
+                    credit_expression: Some("42.00".to_string()),
+                    memo: "Bank\nmemo".to_string(),
+                },
+            ],
+            tags: Vec::new(),
+            save_as_draft: false,
+            reference_no: Some("INV-99\r\nPO-200".to_string()),
+            idempotency_key: None,
+        })?;
+
+    let bc_out = dir.path().join("sanitized.beancount");
+    let exported = manager.export_ledger(ExportFormat::Beancount, &bc_out, |_| {})?;
+    assert_eq!(exported.entry_count, 1);
+
+    let content = fs::read_to_string(&bc_out)?;
+    assert!(!content.contains('\r'));
+    assert!(content.contains("  ; ref: INV-99 PO-200\n"));
+    assert!(content.contains("  Expenses:Office  42.00 USD ; Line one Line two\n"));
+    assert!(content.contains("  Assets:Bank:Checking  -42.00 USD ; Bank memo\n"));
+
+    // Verify exported Beancount parses cleanly back into a single candidate with zero warnings.
+    let preview = manager.preview_import(&PreviewImportInput {
+        format: ImportFormat::Beancount,
+        file_path: bc_out.to_string_lossy().into_owned(),
+        source_account_id: Some(checking),
+        csv_mapping: None,
+    })?;
+    assert_eq!(preview.total_rows, 1);
+    assert_eq!(preview.warnings, Vec::<String>::new());
     Ok(())
 }
 

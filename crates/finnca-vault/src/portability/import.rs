@@ -1,24 +1,25 @@
 //! Streaming CSV, OFX/QFX, and Beancount import preview and transactional persistence.
 
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::fs::File;
 use std::io::{BufReader, Read};
 use std::path::Path;
 
 use chrono::{NaiveDate, Utc};
 use finnca_core::{
-    AccountPath, AccountType, FinncaError, QuickEntryKind, format_minor_to_decimal,
-    parse_decimal_to_minor, validate_iso_date,
+    AccountPath, AccountType, FinncaError, QuickCompileInput, QuickEntryKind, compile_quick_entry,
+    format_minor_to_decimal, parse_decimal_to_minor, validate_iso_date,
 };
 use rusqlite::{Connection, OptionalExtension, Transaction, TransactionBehavior, params};
 use rust_decimal::Decimal;
 use uuid::Uuid;
 
 use crate::repositories::ledger::{
-    CreateQuickEntryInput, CreateSplitEntryInput, SplitLineInput, create_quick_entry_in_tx,
-    create_split_entry_in_tx,
+    CreateQuickEntryInput, CreateSplitEntryInput, PersistQuickEntryMeta, SplitLineInput,
+    create_quick_entry_in_tx, create_split_entry_in_tx, load_quick_account_ref,
+    persist_compiled_quick_entry_in_tx,
 };
-use crate::repositories::rules::{AutomationRuleItem, list_rules, match_rule_for_text};
+use crate::repositories::rules::{AutomationRuleItem, CompiledRuleMatcher, list_rules};
 use crate::repositories::{
     CurrencyMeta, account_type_from_str, account_type_to_str, ensure_trading_fx_account,
     lookup_currency, map_sqlite_error, normalize_optional,
@@ -97,7 +98,8 @@ pub fn preview_import(
     input: &PreviewImportInput,
 ) -> Result<ImportPreviewResult, FinncaError> {
     let settings = load_settings(conn)?;
-    let default_currency = match normalize_optional(input.source_account_id.as_deref()) {
+    let normalized_source_id = normalize_optional(input.source_account_id.as_deref());
+    let default_currency = match normalized_source_id {
         Some(acct_id) => {
             let acct = load_account_info(conn, acct_id)?;
             acct.currency_code
@@ -115,7 +117,9 @@ pub fn preview_import(
     )?;
 
     let rules = list_rules(conn)?;
-    let dedupe = build_dedupe_index(conn, input.source_account_id.as_deref())?;
+    let rule_matcher = CompiledRuleMatcher::compile(&rules);
+    let dedupe = build_dedupe_index(conn, normalized_source_id)?;
+    let check_source = input.format != ImportFormat::Beancount && normalized_source_id.is_some();
 
     let mut rows = Vec::with_capacity(doc.candidates.len());
     let mut duplicate_count = 0_u32;
@@ -124,12 +128,12 @@ pub fn preview_import(
         let row_index = u32::try_from(idx).map_err(|err| FinncaError::StorageError {
             message: format!("import row index exceeds u32: {err}"),
         })?;
-        let is_duplicate = dedupe.is_duplicate(candidate, input.source_account_id.is_some());
+        let is_duplicate = dedupe.is_duplicate(candidate, check_source);
         if is_duplicate {
             duplicate_count += 1;
         }
 
-        let matched = match_rule_for_text(&rules, &candidate.payee, &candidate.description);
+        let matched = rule_matcher.match_text(&candidate.payee, &candidate.description);
         let suggested_tags = resolve_suggested_tags(candidate, matched);
 
         rows.push(ImportPreviewRow {
@@ -203,6 +207,7 @@ where
     } else {
         Vec::new()
     };
+    let rule_matcher = CompiledRuleMatcher::compile(&rules);
     let dedupe = build_dedupe_index(conn, Some(&input.source_account_id))?;
 
     let total = u32::try_from(doc.candidates.len()).map_err(|err| FinncaError::StorageError {
@@ -231,7 +236,7 @@ where
                 source_acct: &source_acct,
                 fallback_exp: &fallback_exp,
                 fallback_inc: &fallback_inc,
-                rules: &rules,
+                rule_matcher: &rule_matcher,
                 dedupe: &dedupe,
                 opened_accounts: &doc.opened_accounts,
                 total,
@@ -265,7 +270,7 @@ struct ImportExecutionContext<'a> {
     source_acct: &'a AccountInfo,
     fallback_exp: &'a AccountInfo,
     fallback_inc: &'a AccountInfo,
-    rules: &'a [AutomationRuleItem],
+    rule_matcher: &'a CompiledRuleMatcher<'a>,
     dedupe: &'a DeduplicationIndex,
     opened_accounts: &'a HashMap<String, Option<String>>,
     total: u32,
@@ -295,7 +300,8 @@ where
             skipped_duplicates += 1;
         } else {
             let matched_rule = if ctx.input.apply_rules {
-                match_rule_for_text(ctx.rules, &candidate.payee, &candidate.description)
+                ctx.rule_matcher
+                    .match_text(&candidate.payee, &candidate.description)
             } else {
                 None
             };
@@ -386,6 +392,16 @@ fn persist_cash_flow_entry(
     candidate: &ParsedCandidate,
 ) -> Result<(), FinncaError> {
     let ccy_meta = lookup_currency(tx, &candidate.currency_code)?;
+    if let Some(ref acct_ccy) = source_acct.currency_code
+        && acct_ccy != &ccy_meta.code
+    {
+        return Err(FinncaError::CurrencyMismatch {
+            account_path: source_acct.path.clone(),
+            expected: acct_ccy.clone(),
+            actual: ccy_meta.code,
+        });
+    }
+
     let abs_minor =
         candidate
             .amount_minor
@@ -402,7 +418,13 @@ fn persist_cash_flow_entry(
         }
         load_account_info(tx, &rule.target_account_id)
             .ok()
-            .filter(|a| !a.is_system && !a.is_archived)
+            .filter(|a| {
+                !a.is_system
+                    && !a.is_archived
+                    && a.currency_code
+                        .as_deref()
+                        .is_none_or(|target_ccy| target_ccy == ccy_meta.code)
+            })
     });
 
     let (kind, from_account_id, to_account_id) = if candidate.amount_minor < 0 {
@@ -493,58 +515,12 @@ fn persist_beancount_entry(
 
     // Two-leg cross-currency Beancount transaction -> Selinger 4-leg Quick Entry.
     if resolved_postings.len() == 2 && distinct_currencies.len() == 2 {
-        let (p0, p1) = (&resolved_postings[0], &resolved_postings[1]);
-        let (from_p, to_p) = if p0.2 < 0 && p1.2 > 0 {
-            (p0, p1)
-        } else if p1.2 < 0 && p0.2 > 0 {
-            (p1, p0)
-        } else {
-            return Err(FinncaError::UnbalancedJournal {
-                currency: p0.1.clone(),
-                delta_minor: p0.2,
-            });
-        };
-
-        let from_id = ensure_beancount_account(
+        return persist_beancount_cross_currency_pair(
             tx,
-            &from_p.0,
-            Some(&from_p.1),
-            input.opened_accounts,
-            input.account_cache,
-        )?;
-        let to_id = ensure_beancount_account(
-            tx,
-            &to_p.0,
-            Some(&to_p.1),
-            input.opened_accounts,
-            input.account_cache,
-        )?;
-        let from_meta = lookup_currency(tx, &from_p.1)?;
-        let to_meta = lookup_currency(tx, &to_p.1)?;
-
-        let src_expr = format_minor_to_decimal(from_p.2.abs(), from_meta.exponent);
-        let dst_expr = format_minor_to_decimal(to_p.2.abs(), to_meta.exponent);
-
-        let _ = create_quick_entry_in_tx(
-            tx,
-            CreateQuickEntryInput {
-                kind: QuickEntryKind::Transfer,
-                entry_date: input.entry_date.to_string(),
-                description: input.description.to_string(),
-                payee: input.payee.to_string(),
-                from_account_id: from_id,
-                to_account_id: to_id,
-                amount_expression: src_expr,
-                currency_code: Some(from_meta.code),
-                target_amount_expression: Some(dst_expr),
-                fx_rate_decimal: None,
-                tags: input.tags.to_vec(),
-                save_as_draft: input.save_as_draft,
-                reference_no: None,
-                idempotency_key: None,
-            },
-        )?;
-        return Ok(());
+            input,
+            &resolved_postings[0],
+            &resolved_postings[1],
+        );
     }
 
     let mut lines = Vec::with_capacity(resolved_postings.len());
@@ -586,6 +562,95 @@ fn persist_beancount_entry(
         },
     )?;
 
+    Ok(())
+}
+
+fn persist_beancount_cross_currency_pair(
+    tx: &Transaction<'_>,
+    input: &mut BeancountPersistInput<'_>,
+    p0: &(String, String, i64, String),
+    p1: &(String, String, i64, String),
+) -> Result<(), FinncaError> {
+    let (from_p, to_p) = if p0.2 < 0 && p1.2 > 0 {
+        (p0, p1)
+    } else if p1.2 < 0 && p0.2 > 0 {
+        (p1, p0)
+    } else {
+        return Err(FinncaError::UnbalancedJournal {
+            currency: p0.1.clone(),
+            delta_minor: p0.2,
+        });
+    };
+
+    let from_id = ensure_beancount_account(
+        tx,
+        &from_p.0,
+        Some(&from_p.1),
+        input.opened_accounts,
+        input.account_cache,
+    )?;
+    let to_id = ensure_beancount_account(
+        tx,
+        &to_p.0,
+        Some(&to_p.1),
+        input.opened_accounts,
+        input.account_cache,
+    )?;
+    let from_meta = lookup_currency(tx, &from_p.1)?;
+    let to_meta = lookup_currency(tx, &to_p.1)?;
+
+    let from_abs = from_p
+        .2
+        .checked_abs()
+        .ok_or_else(|| FinncaError::InvalidAmount {
+            input: from_p.2.to_string(),
+            reason: "Beancount source amount overflows signed 64-bit absolute value".to_string(),
+        })?;
+    let to_abs = to_p
+        .2
+        .checked_abs()
+        .ok_or_else(|| FinncaError::InvalidAmount {
+            input: to_p.2.to_string(),
+            reason: "Beancount target amount overflows signed 64-bit absolute value".to_string(),
+        })?;
+
+    let src_expr = format_minor_to_decimal(from_abs, from_meta.exponent);
+    let dst_expr = format_minor_to_decimal(to_abs, to_meta.exponent);
+
+    let from_account = load_quick_account_ref(tx, &from_id)?;
+    let to_account = load_quick_account_ref(tx, &to_id)?;
+    let mut compiled = compile_quick_entry(QuickCompileInput {
+        from_account,
+        to_account,
+        amount_expression: src_expr,
+        source_currency: from_meta.code,
+        source_exponent: from_meta.exponent,
+        target_currency: to_meta.code,
+        target_exponent: to_meta.exponent,
+        target_amount_expression: Some(dst_expr),
+        fx_rate_decimal: None,
+        memo: String::new(),
+    })?;
+    if let Some(first) = compiled.postings.first_mut() {
+        first.memo.clone_from(&from_p.3);
+    }
+    if let Some(last) = compiled.postings.last_mut() {
+        last.memo.clone_from(&to_p.3);
+    }
+
+    let _ = persist_compiled_quick_entry_in_tx(
+        tx,
+        &compiled,
+        &PersistQuickEntryMeta {
+            entry_date: input.entry_date,
+            description: input.description,
+            payee: input.payee,
+            tags: input.tags,
+            save_as_draft: input.save_as_draft,
+            reference_no: None,
+            idempotency_key: None,
+        },
+    )?;
     Ok(())
 }
 
@@ -1392,24 +1457,73 @@ fn resolve_beancount_postings_amounts(
         });
     }
 
-    if let Some(&elided_idx) = elided_indices.first() {
-        return resolve_elided_beancount_posting(conn, postings, elided_idx);
+    let resolved = if let Some(&elided_idx) = elided_indices.first() {
+        resolve_elided_beancount_posting(conn, postings, elided_idx)?
+    } else {
+        let mut out = Vec::with_capacity(postings.len());
+        for p in postings {
+            let ccy = p
+                .currency_code
+                .clone()
+                .ok_or_else(|| FinncaError::StorageError {
+                    message: "missing Beancount posting currency".to_string(),
+                })?;
+            let amt = p.amount_minor.ok_or_else(|| FinncaError::StorageError {
+                message: "missing Beancount posting amount".to_string(),
+            })?;
+            out.push((p.account_path.clone(), ccy, amt, p.memo.clone()));
+        }
+        out
+    };
+
+    validate_resolved_beancount_balance(&resolved)?;
+    Ok(resolved)
+}
+
+fn validate_resolved_beancount_balance(
+    resolved: &[(String, String, i64, String)],
+) -> Result<(), FinncaError> {
+    if resolved.len() < 2 {
+        return Err(FinncaError::InvalidAmount {
+            input: format!("{} posting(s)", resolved.len()),
+            reason: "beancount transaction must contain at least 2 postings".to_string(),
+        });
     }
 
-    let mut out = Vec::with_capacity(postings.len());
-    for p in postings {
-        let ccy = p
-            .currency_code
-            .clone()
-            .ok_or_else(|| FinncaError::StorageError {
-                message: "missing Beancount posting currency".to_string(),
-            })?;
-        let amt = p.amount_minor.ok_or_else(|| FinncaError::StorageError {
-            message: "missing Beancount posting amount".to_string(),
-        })?;
-        out.push((p.account_path.clone(), ccy, amt, p.memo.clone()));
+    let mut sums_by_ccy: BTreeMap<&str, i128> = BTreeMap::new();
+    for (_, ccy, amount_minor, _) in resolved {
+        if *amount_minor == 0 {
+            return Err(FinncaError::InvalidAmount {
+                input: "0".to_string(),
+                reason: "beancount posting amount cannot be zero".to_string(),
+            });
+        }
+        *sums_by_ccy.entry(ccy.as_str()).or_insert(0) += i128::from(*amount_minor);
     }
-    Ok(out)
+
+    if resolved.len() == 2 && sums_by_ccy.len() == 2 {
+        let (a0, a1) = (resolved[0].2, resolved[1].2);
+        if (a0 < 0 && a1 > 0) || (a1 < 0 && a0 > 0) {
+            return Ok(());
+        }
+        return Err(FinncaError::UnbalancedJournal {
+            currency: resolved[0].1.clone(),
+            delta_minor: a0,
+        });
+    }
+
+    for (ccy, sum) in sums_by_ccy {
+        if sum != 0 {
+            let delta_minor =
+                i64::try_from(sum).unwrap_or(if sum < 0 { i64::MIN } else { i64::MAX });
+            return Err(FinncaError::UnbalancedJournal {
+                currency: ccy.to_string(),
+                delta_minor,
+            });
+        }
+    }
+
+    Ok(())
 }
 
 fn resolve_elided_beancount_posting(

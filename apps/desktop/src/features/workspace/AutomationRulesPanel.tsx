@@ -33,6 +33,9 @@ import { useSessionStore } from "@/stores/sessionStore";
 import { useUiStore } from "@/stores/uiStore";
 import { RULES_QUERY_KEY, rulesListQueryKey } from "./queryKeys";
 
+const I32_MIN = -2_147_483_648;
+const I32_MAX = 2_147_483_647;
+
 const MATCH_FIELD_OPTIONS: ReadonlyArray<{
   value: RuleMatchField;
   label: string;
@@ -161,14 +164,15 @@ export function AutomationRulesPanel() {
     event.preventDefault();
     const trimmedName = name.trim();
     const trimmedPattern = matchPattern.trim();
-    const parsedPriority = Number(priorityText.trim());
+    const trimmedPriority = priorityText.trim();
+    const parsedPriority = trimmedPriority.length > 0 ? Number(trimmedPriority) : Number.NaN;
 
     if (trimmedName.length === 0) {
       setFormError("Rule name is required.");
       return;
     }
-    if (!Number.isInteger(parsedPriority)) {
-      setFormError("Priority must be a whole integer.");
+    if (!Number.isInteger(parsedPriority) || parsedPriority < I32_MIN || parsedPriority > I32_MAX) {
+      setFormError(`Priority must be a whole integer between ${I32_MIN} and ${I32_MAX}.`);
       return;
     }
     if (trimmedPattern.length === 0) {
@@ -427,6 +431,9 @@ export function AutomationRulesPanel() {
                   <Input
                     id="rule-priority"
                     type="number"
+                    min={I32_MIN}
+                    max={I32_MAX}
+                    step={1}
                     mono
                     value={priorityText}
                     onChange={(event) => {

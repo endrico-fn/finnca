@@ -370,23 +370,25 @@ fn write_beancount_export(
         })?;
 
         if !entry.reference_no.is_empty() {
-            writeln!(w, "  ; ref: {}", entry.reference_no).map_err(|err| {
-                FinncaError::StorageError {
+            let safe_ref = sanitize_beancount_comment(&entry.reference_no);
+            if !safe_ref.is_empty() {
+                writeln!(w, "  ; ref: {safe_ref}").map_err(|err| FinncaError::StorageError {
                     message: format!("failed to write Beancount ref comment: {err}"),
-                }
-            })?;
+                })?;
+            }
         }
 
         for posting in &entry.postings {
             let safe_path = sanitize_beancount_account(&posting.account_path);
             let amt_str = format_minor_to_decimal(posting.amount_minor, posting.exponent);
-            if posting.memo.is_empty() {
+            let safe_memo = sanitize_beancount_comment(&posting.memo);
+            if safe_memo.is_empty() {
                 writeln!(w, "  {safe_path}  {amt_str} {}", posting.currency_code)
             } else {
                 writeln!(
                     w,
-                    "  {safe_path}  {amt_str} {} ; {}",
-                    posting.currency_code, posting.memo
+                    "  {safe_path}  {amt_str} {} ; {safe_memo}",
+                    posting.currency_code
                 )
             }
             .map_err(|err| FinncaError::StorageError {
@@ -434,7 +436,15 @@ fn sanitize_beancount_tag(tag: &str) -> String {
 fn escape_beancount_str(raw: &str) -> String {
     raw.replace('\\', "\\\\")
         .replace('"', "\\\"")
+        .replace("\r\n", " ")
         .replace(['\r', '\n'], " ")
+}
+
+fn sanitize_beancount_comment(raw: &str) -> String {
+    raw.replace("\r\n", " ")
+        .replace(['\r', '\n'], " ")
+        .trim()
+        .to_string()
 }
 
 fn load_export_accounts(conn: &Connection) -> Result<Vec<ExportAccount>, FinncaError> {

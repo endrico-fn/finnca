@@ -285,6 +285,37 @@ describe("AutomationRulesPanel, PortabilityPanel, SettingsView & ScheduledDueNot
     });
   });
 
+  it("rejects_automation_rule_priority_outside_i32_bounds", async () => {
+    const user = userEvent.setup();
+    const upsertSpy = vi.spyOn(commands, "upsertRule");
+
+    render(
+      <QueryClientProvider client={queryClient}>
+        <AutomationRulesPanel />
+      </QueryClientProvider>,
+    );
+
+    await screen.findByText("Cloud Vendors");
+    await user.click(screen.getByRole("button", { name: /New Rule/i }));
+    const dialog = await screen.findByRole("dialog");
+
+    await user.type(within(dialog).getByLabelText(/Rule Name/i), "Overflow Priority Rule");
+    const priorityInput = within(dialog).getByLabelText(/Priority/i);
+    await user.clear(priorityInput);
+    await user.type(priorityInput, "2147483648");
+    await user.type(within(dialog).getByLabelText(/Match Pattern/i), "overflow");
+    await user.click(within(dialog).getByRole("combobox", { name: /Target Account/i }));
+    await user.click(await screen.findByRole("option", { name: /Expenses.*Living.*Misc/i }));
+    await user.click(within(dialog).getByRole("button", { name: /Create Rule/i }));
+
+    expect(
+      await within(dialog).findByText(
+        /Priority must be a whole integer between -2147483648 and 2147483647\./i,
+      ),
+    ).toBeInTheDocument();
+    expect(upsertSpy).not.toHaveBeenCalled();
+  });
+
   it("previews_and_streams_import_export_and_encrypted_backup_channels", async () => {
     const user = userEvent.setup();
     mockRuntime.openDialog.mockResolvedValue("/tmp/bank-march.csv");
@@ -340,7 +371,11 @@ describe("AutomationRulesPanel, PortabilityPanel, SettingsView & ScheduledDueNot
         });
         return {
           status: "ok",
-          data: { imported: 1, skippedDuplicates: 1, warnings: [] },
+          data: {
+            imported: 1,
+            skippedDuplicates: 1,
+            warnings: ["Row 3: skipped zero-amount row"],
+          },
         };
       });
 
@@ -413,6 +448,8 @@ describe("AutomationRulesPanel, PortabilityPanel, SettingsView & ScheduledDueNot
     expect(
       await screen.findByText(/Import finished: 1 entry\(ies\) saved, 1 duplicate\(s\) skipped\./i),
     ).toBeInTheDocument();
+    expect(screen.getByText("1 warning(s)")).toBeInTheDocument();
+    expect(screen.getByText("Row 3: skipped zero-amount row")).toBeInTheDocument();
 
     const saveAsButtons = screen.getAllByRole("button", { name: /Save As\.\.\./i });
     await user.click(saveAsButtons[0] as HTMLElement);
