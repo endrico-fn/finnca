@@ -113,7 +113,7 @@ function PostingRowItem({
       <button
         type="button"
         onClick={() => onOpenEntry(posting.entryId)}
-        className="group flex w-full items-start justify-between gap-3 rounded-sm border border-hairline bg-canvas/70 px-3 py-2 text-left transition-colors hover:border-hairline-strong hover:bg-hover/60 cursor-pointer"
+        className="group flex w-full items-start justify-between gap-3 rounded-xs border border-hairline bg-canvas/70 px-3 py-2 text-left transition-colors hover:border-hairline-strong hover:bg-hover/60 cursor-pointer"
       >
         {content}
       </button>
@@ -121,7 +121,7 @@ function PostingRowItem({
   }
 
   return (
-    <div className="flex items-start justify-between gap-3 rounded-sm border border-hairline bg-canvas/70 px-3 py-2">
+    <div className="flex items-start justify-between gap-3 rounded-xs border border-hairline bg-canvas/70 px-3 py-2">
       {content}
     </div>
   );
@@ -348,7 +348,7 @@ export function AccountInspectorDrawer({
       {detailQuery.isError && (
         <div
           role="alert"
-          className="mb-4 flex items-center justify-between gap-2 rounded-sm border border-negative-border bg-negative-subtle px-3 py-2 text-xs text-negative"
+          className="mb-4 flex items-center justify-between gap-2 rounded-xs border border-negative-border bg-negative-subtle px-3 py-2 text-xs text-negative"
         >
           <span>
             {detailQuery.error instanceof Error
@@ -428,7 +428,7 @@ export function AccountInspectorDrawer({
                   return (
                     <div
                       key={balance.currencyCode}
-                      className="flex items-baseline justify-between gap-2 rounded-sm border border-hairline bg-canvas px-3 py-2"
+                      className="flex items-baseline justify-between gap-2 rounded-xs border border-hairline bg-canvas px-3 py-2"
                     >
                       <Badge tone="neutral" mono size="xs">
                         {balance.currencyCode}
@@ -471,7 +471,7 @@ export function AccountInspectorDrawer({
             </div>
 
             {account.isSystem && (
-              <p className="rounded-sm border border-hairline bg-canvas px-2.5 py-2 text-[11px] text-ink-muted">
+              <p className="rounded-xs border border-hairline bg-canvas px-2.5 py-2 text-[11px] text-ink-muted">
                 System-managed FX clearing accounts cannot be renamed or archived.
               </p>
             )}
@@ -563,7 +563,7 @@ export function AccountInspectorDrawer({
             {detailQuery.isLoading ? (
               <p className="py-3 text-xs text-ink-muted">Loading recent postings...</p>
             ) : recentPostings.length === 0 ? (
-              <p className="rounded-sm border border-hairline bg-canvas px-3 py-4 text-center text-xs text-ink-muted">
+              <p className="rounded-xs border border-hairline bg-canvas px-3 py-4 text-center text-xs text-ink-muted">
                 No postings recorded for this account yet.
               </p>
             ) : (

@@ -526,7 +526,7 @@ export function CurrenciesPage({ baseCurrency: propBaseCurrency }: CurrenciesPag
               {fxExposureQuery.isError ? (
                 <div
                   role="alert"
-                  className="flex items-center justify-between gap-3 rounded-sm border border-negative-border bg-negative-subtle px-3 py-2 text-xs text-negative"
+                  className="flex items-center justify-between gap-3 rounded-xs border border-negative-border bg-negative-subtle px-3 py-2 text-xs text-negative"
                 >
                   <span>
                     {fxExposureQuery.error instanceof Error
@@ -661,7 +661,7 @@ export function CurrenciesPage({ baseCurrency: propBaseCurrency }: CurrenciesPag
               {fxRatesQuery.isError ? (
                 <div
                   role="alert"
-                  className="flex items-center justify-between gap-3 rounded-sm border border-negative-border bg-negative-subtle px-3 py-2 text-xs text-negative"
+                  className="flex items-center justify-between gap-3 rounded-xs border border-negative-border bg-negative-subtle px-3 py-2 text-xs text-negative"
                 >
                   <span>
                     {fxRatesQuery.error instanceof Error
@@ -760,7 +760,7 @@ export function CurrenciesPage({ baseCurrency: propBaseCurrency }: CurrenciesPag
               }
               actions={
                 <div className="flex flex-wrap items-center gap-2">
-                  <div className="inline-flex items-center rounded-sm border border-hairline bg-canvas p-0.5">
+                  <div className="inline-flex items-center rounded-xs border border-hairline bg-canvas p-0.5">
                     {(["all", "active", "custom"] as const).map((mode) => (
                       <button
                         key={mode}
@@ -794,7 +794,7 @@ export function CurrenciesPage({ baseCurrency: propBaseCurrency }: CurrenciesPag
               {allCurrenciesQuery.isError ? (
                 <div
                   role="alert"
-                  className="flex items-center justify-between gap-3 rounded-sm border border-negative-border bg-negative-subtle px-3 py-2 text-xs text-negative"
+                  className="flex items-center justify-between gap-3 rounded-xs border border-negative-border bg-negative-subtle px-3 py-2 text-xs text-negative"
                 >
                   <span>
                     {allCurrenciesQuery.error instanceof Error

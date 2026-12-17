@@ -416,7 +416,7 @@ export function CommandPalette({ onLock }: CommandPaletteProps) {
                           onMouseEnter={() => setHighlightedId(item.id)}
                           onClick={() => handleSelectItem(item)}
                           className={cn(
-                            "flex h-8 w-full items-center justify-between gap-3 rounded-sm px-2.5 text-left text-xs transition-colors duration-75 cursor-pointer",
+                            "flex h-8 w-full items-center justify-between gap-3 rounded-xs px-2.5 text-left text-xs transition-colors duration-75 cursor-pointer",
                             isActive
                               ? "bg-active text-ink"
                               : "text-ink-secondary hover:bg-hover hover:text-ink",

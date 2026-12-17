@@ -2,6 +2,7 @@ import { X } from "lucide-react";
 import { AnimatePresence, motion } from "motion/react";
 import { type ReactNode, useEffect, useId } from "react";
 import { cn } from "@/lib/cn";
+import { DURATION_FAST, EASE_IN_EXPO, SPRING_PANEL } from "@/lib/motion";
 import { Button } from "./Button";
 
 export interface InspectorDrawerProps {
@@ -17,7 +18,7 @@ export interface InspectorDrawerProps {
 
 /**
  * Modeless 380px right-docked utilitarian inspector panel with 1px left border,
- * 180ms horizontal slide animation, sticky header, Escape handling, and scrollable body.
+ * spring horizontal slide transition, sticky header, Escape handling, and scrollable body.
  */
 export function InspectorDrawer({
   open,
@@ -56,10 +57,10 @@ export function InspectorDrawer({
         <motion.aside
           role="complementary"
           aria-labelledby={titleId}
-          initial={{ opacity: 0, x: 24 }}
+          initial={{ opacity: 0, x: 28 }}
           animate={{ opacity: 1, x: 0 }}
-          exit={{ opacity: 0, x: 24 }}
-          transition={{ duration: 0.18, ease: [0.2, 0.8, 0.2, 1] }}
+          exit={{ opacity: 0, x: 20, transition: { duration: DURATION_FAST, ease: EASE_IN_EXPO } }}
+          transition={SPRING_PANEL}
           className={cn(
             "fixed top-9 right-0 bottom-6 z-30 flex w-[380px] max-w-[92vw] flex-col border-l border-hairline bg-surface text-ink shadow-modal",
             className,

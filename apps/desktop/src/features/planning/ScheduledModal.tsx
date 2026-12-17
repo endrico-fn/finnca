@@ -390,7 +390,7 @@ export function ScheduledModal({
               </div>
             </div>
 
-            <div className="space-y-3 rounded-sm border border-hairline bg-canvas/60 p-3">
+            <div className="space-y-3 rounded-xs border border-hairline bg-canvas/60 p-3">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <span className="font-mono text-[10px] font-medium uppercase tracking-wider text-ink-muted">
                   Entry Template

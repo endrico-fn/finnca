@@ -139,7 +139,7 @@ export function AddCustomCurrencyModal({ open, onOpenChange }: AddCustomCurrency
             {formError && (
               <div
                 role="alert"
-                className="rounded-sm border border-negative-border bg-negative-subtle px-3 py-2 text-xs text-negative"
+                className="rounded-xs border border-negative-border bg-negative-subtle px-3 py-2 text-xs text-negative"
               >
                 {formError}
               </div>

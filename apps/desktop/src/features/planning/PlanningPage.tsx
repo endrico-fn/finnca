@@ -445,7 +445,7 @@ export function PlanningPage({ baseCurrency: propBaseCurrency }: PlanningPagePro
           {budgetsQuery.isError && (
             <div
               role="alert"
-              className="flex items-center justify-between gap-3 rounded-sm border border-negative-border bg-negative-subtle px-4 py-3 text-xs text-negative"
+              className="flex items-center justify-between gap-3 rounded-xs border border-negative-border bg-negative-subtle px-4 py-3 text-xs text-negative"
             >
               <span>
                 {budgetsQuery.error instanceof Error
@@ -581,10 +581,10 @@ export function PlanningPage({ baseCurrency: propBaseCurrency }: PlanningPagePro
                             {formatPercentageValue(budget.usedPct, privacyMode)}
                           </span>
                         </div>
-                        <div className="h-1.5 w-full overflow-hidden rounded-full bg-canvas">
+                        <div className="h-1.5 w-full overflow-hidden rounded-xs bg-canvas">
                           <div
                             className={cn(
-                              "h-full rounded-full transition-all",
+                              "h-full rounded-none transition-all",
                               statusMeta.barClass,
                             )}
                             style={{ width: `${privacyMode ? 40 : widthPct}%` }}
@@ -651,7 +651,7 @@ export function PlanningPage({ baseCurrency: propBaseCurrency }: PlanningPagePro
           {scheduledQuery.isError && (
             <div
               role="alert"
-              className="flex items-center justify-between gap-3 rounded-sm border border-negative-border bg-negative-subtle px-4 py-3 text-xs text-negative"
+              className="flex items-center justify-between gap-3 rounded-xs border border-negative-border bg-negative-subtle px-4 py-3 text-xs text-negative"
             >
               <span>
                 {scheduledQuery.error instanceof Error

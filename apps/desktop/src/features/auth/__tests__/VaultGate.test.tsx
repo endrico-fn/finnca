@@ -399,8 +399,10 @@ describe("VaultGate, Auth Flows, VaultManagerModal & Settings", () => {
       expect(switchSpy).toHaveBeenCalledWith(SECONDARY_VAULT.id);
     });
 
-    useUiStore.setState({ vaultManagerOpen: true });
-    await user.click(screen.getByRole("button", { name: "Open Existing .finnca" }));
+    act(() => {
+      useUiStore.setState({ vaultManagerOpen: true });
+    });
+    await user.click(await screen.findByRole("button", { name: "Open Existing .finnca" }));
 
     await user.click(screen.getByRole("button", { name: /Browse/i }));
     await waitFor(() => {

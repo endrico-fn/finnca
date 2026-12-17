@@ -13,6 +13,7 @@ import {
 import { commands, type VaultSummary_Serialize } from "@/lib/bindings";
 import { cn } from "@/lib/cn";
 import { formatFinncaError } from "@/lib/format";
+import { EASE_OUT_EXPO } from "@/lib/motion";
 import { queryClient } from "@/lib/queryClient";
 import { useSessionStore } from "@/stores/sessionStore";
 import { useUiStore } from "@/stores/uiStore";
@@ -149,7 +150,7 @@ export function UnlockVault({ className }: UnlockVaultProps) {
           {fileMissing && (
             <div
               role="alert"
-              className="mb-4 flex items-start gap-2 rounded-sm border border-negative-border bg-negative-subtle px-3 py-2 text-xs text-negative"
+              className="mb-4 flex items-start gap-2 rounded-xs border border-negative-border bg-negative-subtle px-3 py-2 text-xs text-negative"
             >
               <AlertTriangle aria-hidden="true" className="mt-0.5 h-3.5 w-3.5 shrink-0" />
               <div>
@@ -165,7 +166,7 @@ export function UnlockVault({ className }: UnlockVaultProps) {
           <form onSubmit={(event) => void handleSubmit(event)} noValidate className="space-y-4">
             <motion.div
               animate={shaking ? { x: [0, -6, 6, -4, 4, 0] } : { x: 0 }}
-              transition={{ duration: 0.28, ease: [0.2, 0.8, 0.2, 1] }}
+              transition={{ duration: 0.28, ease: EASE_OUT_EXPO }}
               onAnimationComplete={() => setShaking(false)}
               className="space-y-1.5"
             >

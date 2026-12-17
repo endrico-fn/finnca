@@ -354,7 +354,7 @@ export function BudgetModal({
                     <label
                       key={option.value}
                       className={cn(
-                        "flex flex-col items-start rounded-sm border px-2.5 py-2 text-left transition-colors cursor-pointer",
+                        "flex flex-col items-start rounded-xs border px-2.5 py-2 text-left transition-colors cursor-pointer",
                         selected
                           ? "border-accent bg-accent-subtle text-ink"
                           : "border-hairline-strong bg-canvas text-ink-secondary hover:border-ink-subtle hover:bg-hover hover:text-ink",

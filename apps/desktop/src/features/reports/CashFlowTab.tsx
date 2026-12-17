@@ -56,7 +56,7 @@ function BreakdownPanel({
                   key={item.pathPrefix}
                   type="button"
                   onClick={() => onDrilldownPath(item.pathPrefix)}
-                  className="block w-full rounded-sm border border-transparent px-2 py-1.5 text-left transition-colors hover:border-hairline hover:bg-hover/60 cursor-pointer"
+                  className="block w-full rounded-xs border border-transparent px-2 py-1.5 text-left transition-colors hover:border-hairline hover:bg-hover/60 cursor-pointer"
                 >
                   <div className="flex items-center justify-between gap-2">
                     <AccountPathDisplay path={item.pathPrefix} className="min-w-0 flex-1" />
@@ -71,9 +71,9 @@ function BreakdownPanel({
                       </span>
                     </div>
                   </div>
-                  <div className="mt-1.5 h-1 w-full overflow-hidden rounded-full bg-canvas">
+                  <div className="mt-1.5 h-1 w-full overflow-hidden rounded-xs bg-canvas">
                     <div
-                      className={cn("h-full rounded-full transition-all", barToneClass)}
+                      className={cn("h-full rounded-none transition-all", barToneClass)}
                       style={{ width: `${privacyMode ? 35 : widthPct}%` }}
                     />
                   </div>
@@ -108,7 +108,7 @@ export function CashFlowTab({
 }: CashFlowTabProps) {
   return (
     <div className="space-y-4">
-      <div className="flex flex-wrap items-end justify-between gap-3 rounded-md border border-hairline bg-surface px-4 py-3">
+      <div className="flex flex-wrap items-end justify-between gap-3 rounded-xs border border-hairline bg-surface px-4 py-3">
         <div className="flex flex-wrap items-end gap-3">
           <div className="space-y-1">
             <label
@@ -161,7 +161,7 @@ export function CashFlowTab({
       {isError && (
         <div
           role="alert"
-          className="flex items-center justify-between gap-3 rounded-sm border border-negative-border bg-negative-subtle px-3.5 py-2.5 text-xs text-negative"
+          className="flex items-center justify-between gap-3 rounded-xs border border-negative-border bg-negative-subtle px-3.5 py-2.5 text-xs text-negative"
         >
           <span>{errorMessage ?? "Failed to compute Cash Flow Statement."}</span>
           <Button size="xs" variant="secondary" onClick={onRetry}>

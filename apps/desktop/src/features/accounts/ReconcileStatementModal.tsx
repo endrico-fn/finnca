@@ -363,7 +363,7 @@ export function ReconcileStatementModal({
             {sessionQuery.isError ? (
               <div
                 role="alert"
-                className="flex items-center justify-between gap-3 rounded-sm border border-negative-border bg-negative-subtle px-3 py-2.5 text-xs text-negative"
+                className="flex items-center justify-between gap-3 rounded-xs border border-negative-border bg-negative-subtle px-3 py-2.5 text-xs text-negative"
               >
                 <span>
                   {sessionQuery.error instanceof Error
@@ -401,7 +401,7 @@ export function ReconcileStatementModal({
 
                 <TabsContent value="reconcile" className="space-y-4">
                   <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-3">
-                    <div className="rounded-sm border border-hairline bg-canvas px-3 py-2.5">
+                    <div className="rounded-xs border border-hairline bg-canvas px-3 py-2.5">
                       <div className="font-mono text-[10px] uppercase tracking-wider text-ink-muted">
                         Last Reconciled Balance
                       </div>
@@ -417,7 +417,7 @@ export function ReconcileStatementModal({
                       </div>
                     </div>
 
-                    <div className="rounded-sm border border-hairline bg-canvas px-3 py-2.5">
+                    <div className="rounded-xs border border-hairline bg-canvas px-3 py-2.5">
                       <div className="font-mono text-[10px] uppercase tracking-wider text-ink-muted">
                         Selected Total
                       </div>
@@ -431,7 +431,7 @@ export function ReconcileStatementModal({
                       </div>
                     </div>
 
-                    <div className="rounded-sm border border-hairline bg-canvas px-3 py-2.5">
+                    <div className="rounded-xs border border-hairline bg-canvas px-3 py-2.5">
                       <div className="font-mono text-[10px] uppercase tracking-wider text-ink-muted">
                         Difference
                       </div>
@@ -504,7 +504,7 @@ export function ReconcileStatementModal({
                     </div>
                   </div>
 
-                  <div className="overflow-hidden rounded-sm border border-hairline bg-canvas">
+                  <div className="overflow-hidden rounded-xs border border-hairline bg-canvas">
                     <div className="flex items-center justify-between gap-2 border-b border-hairline bg-elevated px-3 py-2">
                       <span className="font-mono text-[10px] font-medium uppercase tracking-wider text-ink-muted">
                         Candidate Postings ({candidatePostings.length})
@@ -600,17 +600,17 @@ export function ReconcileStatementModal({
 
                 <TabsContent value="history">
                   {historyQuery.isError ? (
-                    <div className="rounded-sm border border-negative-border bg-negative-subtle px-3 py-2 text-xs text-negative">
+                    <div className="rounded-xs border border-negative-border bg-negative-subtle px-3 py-2 text-xs text-negative">
                       {historyQuery.error instanceof Error
                         ? historyQuery.error.message
                         : "Failed to load reconciliation history."}
                     </div>
                   ) : historyRecords.length === 0 ? (
-                    <div className="rounded-sm border border-hairline bg-canvas px-4 py-8 text-center text-xs text-ink-muted">
+                    <div className="rounded-xs border border-hairline bg-canvas px-4 py-8 text-center text-xs text-ink-muted">
                       No completed statement reconciliations recorded for this account yet.
                     </div>
                   ) : (
-                    <div className="max-h-72 overflow-y-auto rounded-sm border border-hairline bg-canvas">
+                    <div className="max-h-72 overflow-y-auto rounded-xs border border-hairline bg-canvas">
                       <table className="w-full border-collapse text-left text-xs">
                         <thead>
                           <tr className="border-b border-hairline bg-elevated font-mono text-[10px] uppercase tracking-wider text-ink-muted">

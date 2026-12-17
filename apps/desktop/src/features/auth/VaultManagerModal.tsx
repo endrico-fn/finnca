@@ -431,14 +431,14 @@ export function VaultManagerModal({ initialView = "list", onCloseReset }: VaultM
               {listError && (
                 <div
                   role="alert"
-                  className="rounded-sm border border-negative-border bg-negative-subtle px-3 py-2 text-xs text-negative"
+                  className="rounded-xs border border-negative-border bg-negative-subtle px-3 py-2 text-xs text-negative"
                 >
                   {listError}
                 </div>
               )}
 
               {vaults.length === 0 ? (
-                <div className="rounded-md border border-hairline bg-canvas px-4 py-8 text-center">
+                <div className="rounded-xs border border-hairline bg-canvas px-4 py-8 text-center">
                   <Database
                     aria-hidden="true"
                     className="mx-auto mb-2 h-5 w-5 text-ink-muted"
@@ -461,7 +461,7 @@ export function VaultManagerModal({ initialView = "list", onCloseReset }: VaultM
                       <div
                         key={vault.id}
                         className={cn(
-                          "rounded-md border bg-canvas p-3 transition-colors",
+                          "rounded-xs border bg-canvas p-3 transition-colors",
                           isActive ? "border-accent-border" : "border-hairline-strong",
                         )}
                       >
@@ -524,7 +524,7 @@ export function VaultManagerModal({ initialView = "list", onCloseReset }: VaultM
 
                         {isDeletingThis && (
                           <div className="mt-3 space-y-3 border-t border-hairline pt-3">
-                            <div className="flex items-start gap-2 rounded-sm border border-negative-border bg-negative-subtle px-2.5 py-2 text-[11px] text-negative">
+                            <div className="flex items-start gap-2 rounded-xs border border-negative-border bg-negative-subtle px-2.5 py-2 text-[11px] text-negative">
                               <AlertTriangle
                                 aria-hidden="true"
                                 className="mt-0.5 h-3.5 w-3.5 shrink-0"

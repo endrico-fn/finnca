@@ -34,7 +34,7 @@ export function ToggleSwitch({
       disabled={disabled}
       onClick={() => onChange(!checked)}
       className={cn(
-        "flex h-8 w-full items-center justify-between rounded-sm border px-2.5 text-xs transition-colors duration-100 cursor-pointer",
+        "flex h-8 w-full items-center justify-between rounded-xs border px-2.5 text-xs transition-colors duration-100 cursor-pointer",
         checked
           ? "border-accent-border bg-accent-subtle text-ink"
           : "border-hairline-strong bg-canvas text-ink-muted hover:border-ink-subtle hover:text-ink",

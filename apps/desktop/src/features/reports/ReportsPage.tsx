@@ -289,7 +289,7 @@ export function ReportsPage() {
       {showDateRangeWarning && (
         <div
           role="alert"
-          className="rounded-sm border border-warning-border bg-warning-subtle px-3.5 py-2 text-xs text-warning"
+          className="rounded-xs border border-warning-border bg-warning-subtle px-3.5 py-2 text-xs text-warning"
         >
           {usesPeriodRange
             ? "Enter valid YYYY-MM-DD dates where From Date is on or before To Date."

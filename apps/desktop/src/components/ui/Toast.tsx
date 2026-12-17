@@ -2,6 +2,7 @@ import { AlertCircle, AlertTriangle, CheckCircle2, Info, X } from "lucide-react"
 import { AnimatePresence, motion } from "motion/react";
 import { type ReactNode, useEffect } from "react";
 import { cn } from "@/lib/cn";
+import { DURATION_FAST, EASE_IN_EXPO, SPRING_TOAST } from "@/lib/motion";
 import { type ToastItem, type ToastTone, useUiStore } from "@/stores/uiStore";
 
 const TONE_CONTAINER_CLASSES: Record<ToastTone, string> = {
@@ -66,10 +67,15 @@ export function ToastCard({ toast, onDismiss, autoDismissMs = 5000 }: ToastCardP
       role={role}
       initial={{ opacity: 0, y: 10, scale: 0.98 }}
       animate={{ opacity: 1, y: 0, scale: 1 }}
-      exit={{ opacity: 0, x: 16, scale: 0.98 }}
-      transition={{ duration: 0.16, ease: [0.2, 0.8, 0.2, 1] }}
+      exit={{
+        opacity: 0,
+        x: 16,
+        scale: 0.98,
+        transition: { duration: DURATION_FAST, ease: EASE_IN_EXPO },
+      }}
+      transition={SPRING_TOAST}
       className={cn(
-        "pointer-events-auto flex items-start gap-2.5 rounded-md border p-3 text-ink shadow-popover",
+        "pointer-events-auto flex items-start gap-2.5 rounded-xs border p-3 text-ink shadow-popover",
         TONE_CONTAINER_CLASSES[toast.tone],
       )}
     >

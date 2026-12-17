@@ -147,7 +147,7 @@ export function TagInput({
     <div className={cn("flex flex-col gap-1.5", className)}>
       <div
         className={cn(
-          "flex min-h-8 flex-wrap items-center gap-1.5 rounded-sm border border-hairline-strong bg-canvas px-2 py-1 transition-colors duration-100",
+          "flex min-h-8 flex-wrap items-center gap-1.5 rounded-xs border border-hairline-strong bg-canvas px-2 py-1 transition-colors duration-100",
           "focus-within:border-accent",
           disabled && "cursor-not-allowed bg-surface opacity-50",
         )}

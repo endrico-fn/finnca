@@ -495,7 +495,7 @@ export function SplitJournalComposer({
           </div>
         </div>
 
-        <div className="overflow-x-auto rounded-sm border border-hairline bg-canvas">
+        <div className="overflow-x-auto rounded-xs border border-hairline bg-canvas">
           <div className="min-w-[760px]">
             <div className="grid grid-cols-[minmax(200px,2fr)_110px_124px_124px_minmax(130px,1.2fr)_36px] items-center gap-2 border-b border-hairline bg-elevated px-2.5 py-1.5 font-mono text-[10px] font-medium uppercase tracking-wider text-ink-muted">
               <span>Account Path</span>
@@ -618,7 +618,7 @@ export function SplitJournalComposer({
           </div>
         </div>
 
-        <div className="flex flex-wrap items-center justify-between gap-3 rounded-sm border border-hairline bg-canvas px-3 py-2">
+        <div className="flex flex-wrap items-center justify-between gap-3 rounded-xs border border-hairline bg-canvas px-3 py-2">
           <div className="flex flex-wrap items-center gap-2">
             <Button
               type="button"

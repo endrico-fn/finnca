@@ -55,7 +55,7 @@ export function Topbar({ onLock, className }: TopbarProps) {
                 type="button"
                 aria-label="Manage vaults"
                 onClick={() => setVaultManagerOpen(true)}
-                className="inline-flex h-6 max-w-[180px] items-center gap-1.5 rounded-sm border border-hairline-strong bg-elevated px-2 text-[11px] font-medium text-ink-secondary transition-colors duration-100 hover:border-ink-subtle hover:bg-hover hover:text-ink cursor-pointer"
+                className="inline-flex h-6 max-w-[180px] items-center gap-1.5 rounded-xs border border-hairline-strong bg-elevated px-2 text-[11px] font-medium text-ink-secondary transition-colors duration-100 hover:border-ink-subtle hover:bg-hover hover:text-ink cursor-pointer"
               >
                 <ShieldCheck aria-hidden="true" className="h-3 w-3 shrink-0 text-accent" />
                 <span className="truncate">{session?.vaultName ?? "Vault"}</span>
@@ -69,7 +69,7 @@ export function Topbar({ onLock, className }: TopbarProps) {
           type="button"
           aria-label="Open command palette"
           onClick={() => setCommandPaletteOpen(true)}
-          className="inline-flex h-6 w-64 items-center justify-between gap-2 rounded-sm border border-hairline-strong bg-canvas px-2 text-[11px] text-ink-muted transition-colors duration-100 hover:border-ink-subtle hover:text-ink-secondary cursor-pointer"
+          className="inline-flex h-6 w-64 items-center justify-between gap-2 rounded-xs border border-hairline-strong bg-canvas px-2 text-[11px] text-ink-muted transition-colors duration-100 hover:border-ink-subtle hover:text-ink-secondary cursor-pointer"
         >
           <span className="inline-flex items-center gap-1.5 truncate">
             <Search aria-hidden="true" className="h-3 w-3 shrink-0 text-ink-subtle" />
@@ -88,7 +88,7 @@ export function Topbar({ onLock, className }: TopbarProps) {
                   type="button"
                   aria-label="New Journal Entry"
                   onClick={requestQuickEntry}
-                  className="mr-0.5 inline-flex h-6 items-center gap-1.5 rounded-sm border border-accent-border bg-accent-subtle px-2 text-[11px] font-medium text-accent transition-colors duration-100 hover:bg-accent/20 cursor-pointer"
+                  className="mr-0.5 inline-flex h-6 items-center gap-1.5 rounded-xs border border-accent-border bg-accent-subtle px-2 text-[11px] font-medium text-accent transition-colors duration-100 hover:bg-accent/20 cursor-pointer"
                 >
                   <span>+ New</span>
                   <kbd className="inline-flex h-4 min-w-4 items-center justify-center rounded-xs border border-accent-border bg-canvas/80 px-1 font-mono text-[10px] leading-none text-accent">

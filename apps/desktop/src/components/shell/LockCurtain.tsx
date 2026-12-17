@@ -4,6 +4,7 @@ import type { ReactNode } from "react";
 import { Status } from "@/components/ui";
 import type { LockReason } from "@/lib/bindings";
 import { cn } from "@/lib/cn";
+import { DURATION_CURTAIN, EASE_OUT_EXPO } from "@/lib/motion";
 import { useSessionStore } from "@/stores/sessionStore";
 import { BrandMark } from "./BrandMark";
 import { formatLockReason } from "./navigation";
@@ -34,7 +35,7 @@ export function LockCurtain({ children, lockReason, className }: LockCurtainProp
       aria-label="Locked vault screen"
       initial={{ opacity: 0 }}
       animate={{ opacity: 1 }}
-      transition={{ duration: 0.24, ease: [0.2, 0.8, 0.2, 1] }}
+      transition={{ duration: DURATION_CURTAIN, ease: EASE_OUT_EXPO }}
       className={cn("fixed inset-0 z-40 flex flex-col bg-canvas text-ink select-none", className)}
     >
       <header
@@ -54,7 +55,7 @@ export function LockCurtain({ children, lockReason, className }: LockCurtainProp
       <div className="flex min-h-0 flex-1 items-center justify-center overflow-y-auto p-6">
         <div className="w-full max-w-md">
           <div className="mb-5 flex flex-col items-center text-center">
-            <div className="mb-3 flex h-10 w-10 items-center justify-center rounded-md border border-hairline-strong bg-surface text-accent">
+            <div className="mb-3 flex h-10 w-10 items-center justify-center rounded-xs border border-hairline-strong bg-surface text-accent">
               <Lock aria-hidden="true" className="h-4 w-4" strokeWidth={1.5} />
             </div>
             <h1 className="text-sm font-semibold tracking-tight text-ink">
@@ -64,7 +65,7 @@ export function LockCurtain({ children, lockReason, className }: LockCurtainProp
           </div>
 
           {children ?? (
-            <div className="rounded-md border border-hairline bg-surface p-5 text-center">
+            <div className="rounded-xs border border-hairline bg-surface p-5 text-center">
               <p className="text-xs text-ink-secondary">
                 All decrypted ledger memory and cached queries have been wiped.
               </p>

@@ -21,6 +21,7 @@ import {
   toCurrencyComboboxOptions,
 } from "@/lib/currencies";
 import { formatFinncaError } from "@/lib/format";
+import { DURATION_BASE, EASE_OUT_EXPO } from "@/lib/motion";
 import { queryClient } from "@/lib/queryClient";
 import { useSessionStore } from "@/stores/sessionStore";
 import { useUiStore } from "@/stores/uiStore";
@@ -166,11 +167,11 @@ export function RegisterVault({ onOpenExistingVault, className }: RegisterVaultP
     <motion.div
       initial={{ opacity: 0, y: 6 }}
       animate={{ opacity: 1, y: 0 }}
-      transition={{ duration: 0.18, ease: [0.2, 0.8, 0.2, 1] }}
+      transition={{ duration: DURATION_BASE, ease: EASE_OUT_EXPO }}
       className={cn("w-full max-w-lg", className)}
     >
       <div className="mb-5 flex flex-col items-center text-center">
-        <div className="mb-3 flex h-10 w-10 items-center justify-center rounded-md border border-hairline-strong bg-surface text-accent">
+        <div className="mb-3 flex h-10 w-10 items-center justify-center rounded-xs border border-hairline-strong bg-surface text-accent">
           <KeyRound aria-hidden="true" className="h-4 w-4" strokeWidth={1.5} />
         </div>
         <h1 className="text-base font-semibold tracking-tight text-ink">Create Encrypted Vault</h1>
@@ -274,7 +275,7 @@ export function RegisterVault({ onOpenExistingVault, className }: RegisterVaultP
                 invalid={Boolean(currencyError)}
               />
               {currenciesQuery.isError && (
-                <div className="flex items-center justify-between gap-2 rounded-sm border border-negative-border bg-negative-subtle px-2.5 py-1.5 text-[11px] text-negative">
+                <div className="flex items-center justify-between gap-2 rounded-xs border border-negative-border bg-negative-subtle px-2.5 py-1.5 text-[11px] text-negative">
                   <span>
                     {currenciesQuery.error instanceof Error
                       ? currenciesQuery.error.message
@@ -305,7 +306,7 @@ export function RegisterVault({ onOpenExistingVault, className }: RegisterVaultP
                     <label
                       key={option.value}
                       className={cn(
-                        "flex cursor-pointer flex-col gap-1.5 rounded-sm border p-3 transition-colors duration-100",
+                        "flex cursor-pointer flex-col gap-1.5 rounded-xs border p-3 transition-colors duration-100",
                         selected
                           ? "border-accent bg-accent-subtle"
                           : "border-hairline-strong bg-canvas hover:border-ink-subtle hover:bg-hover",
@@ -339,7 +340,7 @@ export function RegisterVault({ onOpenExistingVault, className }: RegisterVaultP
             {formError && (
               <div
                 role="alert"
-                className="rounded-sm border border-negative-border bg-negative-subtle px-3 py-2 text-xs text-negative"
+                className="rounded-xs border border-negative-border bg-negative-subtle px-3 py-2 text-xs text-negative"
               >
                 {formError}
               </div>

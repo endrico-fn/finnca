@@ -234,10 +234,13 @@ describe("UI primitives and uiStore", () => {
     }
   });
 
-  it("renders Dialog and Tooltip with shortcut pills", () => {
-    render(
+  it("renders Dialog and Tooltip with zero-flicker motion classes, shortcut pills, and dismissal", async () => {
+    const user = userEvent.setup();
+    const onOpenChange = vi.fn();
+
+    const { rerender } = render(
       <TooltipProvider>
-        <Dialog open>
+        <Dialog open onOpenChange={onOpenChange}>
           <DialogContent>
             <DialogHeader>
               <DialogTitle>Audit Vault</DialogTitle>
@@ -256,10 +259,37 @@ describe("UI primitives and uiStore", () => {
       </TooltipProvider>,
     );
 
-    expect(screen.getByRole("dialog")).toBeInTheDocument();
+    const dialog = screen.getByRole("dialog");
+    expect(dialog).toBeInTheDocument();
+    expect(dialog).toHaveAttribute("data-state", "open");
+    expect(dialog).toHaveClass("finnca-dialog");
+    expect(document.querySelector(".finnca-overlay[data-state='open']")).toBeInTheDocument();
+    expect(document.querySelector(".finnca-tooltip")).toBeInTheDocument();
     expect(screen.getByText("Audit Vault")).toBeInTheDocument();
     expect(screen.getByText("Command Palette")).toBeInTheDocument();
     expect(screen.getByText("⌘")).toBeInTheDocument();
+
+    // Re-render without an always-open tooltip so Escape targets the Dialog layer directly
+    rerender(
+      <Dialog open onOpenChange={onOpenChange}>
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>Audit Vault</DialogTitle>
+            <DialogDescription>Verify SQLCipher page integrity</DialogDescription>
+          </DialogHeader>
+          <DialogBody>
+            <Button variant="secondary">Run Check</Button>
+          </DialogBody>
+        </DialogContent>
+      </Dialog>,
+    );
+
+    await user.keyboard("{Escape}");
+    expect(onOpenChange).toHaveBeenCalledWith(false);
+
+    onOpenChange.mockClear();
+    await user.click(screen.getByRole("button", { name: "Close dialog" }));
+    expect(onOpenChange).toHaveBeenCalledWith(false);
   });
 
   it("renders and dismisses notifications via ToastViewport and resets transient UI", async () => {

@@ -643,7 +643,7 @@ export function PortabilityPanel() {
           </div>
 
           {importFormat === "Csv" && (
-            <div className="space-y-3 rounded-sm border border-hairline bg-canvas/70 p-3">
+            <div className="space-y-3 rounded-xs border border-hairline bg-canvas/70 p-3">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <span className="font-mono text-[10px] font-medium uppercase tracking-wider text-ink-muted">
                   CSV Column Mapping (0-indexed)
@@ -815,7 +815,7 @@ export function PortabilityPanel() {
           <FieldError>{importError}</FieldError>
 
           {(isImporting || importProgress) && (
-            <div className="space-y-1.5 rounded-sm border border-hairline bg-canvas p-3">
+            <div className="space-y-1.5 rounded-xs border border-hairline bg-canvas p-3">
               <div className="flex items-center justify-between font-mono text-[11px] tabular-nums">
                 <span className="text-ink-secondary">
                   Streaming import: {importProgress?.processed ?? 0} / {importProgress?.total ?? 0}{" "}
@@ -832,10 +832,10 @@ export function PortabilityPanel() {
                 aria-valuemin={0}
                 aria-valuemax={100}
                 aria-valuenow={importPercent}
-                className="h-1.5 w-full overflow-hidden rounded-full bg-surface"
+                className="h-1.5 w-full overflow-hidden rounded-xs bg-surface"
               >
                 <div
-                  className="h-full rounded-full bg-accent transition-all"
+                  className="h-full rounded-none bg-accent transition-all"
                   style={{ width: `${importPercent}%` }}
                 />
               </div>
@@ -843,7 +843,7 @@ export function PortabilityPanel() {
           )}
 
           {importSummary && (
-            <div className="space-y-2 rounded-sm border border-positive-border bg-positive-subtle px-3 py-2 text-xs text-positive">
+            <div className="space-y-2 rounded-xs border border-positive-border bg-positive-subtle px-3 py-2 text-xs text-positive">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <span>
                   Import finished: {importSummary.imported} entry(ies) saved,{" "}
@@ -858,7 +858,7 @@ export function PortabilityPanel() {
               {importSummary.warnings.length > 0 && (
                 <details
                   open
-                  className="rounded-sm border border-warning-border bg-warning-subtle px-2.5 py-2 text-[11px] text-warning"
+                  className="rounded-xs border border-warning-border bg-warning-subtle px-2.5 py-2 text-[11px] text-warning"
                 >
                   <summary className="cursor-pointer font-mono text-[10px] font-medium uppercase tracking-wider">
                     Import warnings ({importSummary.warnings.length})
@@ -892,12 +892,12 @@ export function PortabilityPanel() {
               </div>
 
               {previewResult.warnings.length > 0 && (
-                <div className="rounded-sm border border-warning-border bg-warning-subtle px-3 py-2 text-[11px] text-warning">
+                <div className="rounded-xs border border-warning-border bg-warning-subtle px-3 py-2 text-[11px] text-warning">
                   {previewResult.warnings.join(" · ")}
                 </div>
               )}
 
-              <div className="max-h-72 overflow-auto rounded-sm border border-hairline bg-canvas">
+              <div className="max-h-72 overflow-auto rounded-xs border border-hairline bg-canvas">
                 <table className="w-full min-w-[760px] border-collapse text-left text-xs">
                   <thead className="sticky top-0 bg-elevated">
                     <tr className="border-b border-hairline font-mono text-[10px] uppercase tracking-wider text-ink-muted">
@@ -1047,7 +1047,7 @@ export function PortabilityPanel() {
             </div>
 
             {(isExporting || exportProgress) && (
-              <div className="space-y-1.5 rounded-sm border border-hairline bg-canvas p-2.5">
+              <div className="space-y-1.5 rounded-xs border border-hairline bg-canvas p-2.5">
                 <div className="flex items-center justify-between font-mono text-[11px] tabular-nums">
                   <span className="text-ink-secondary">{exportProgress?.stage}</span>
                   <span className="text-accent">{exportProgress?.percent ?? 0}%</span>
@@ -1058,10 +1058,10 @@ export function PortabilityPanel() {
                   aria-valuemin={0}
                   aria-valuemax={100}
                   aria-valuenow={exportProgress?.percent ?? 0}
-                  className="h-1.5 w-full overflow-hidden rounded-full bg-surface"
+                  className="h-1.5 w-full overflow-hidden rounded-xs bg-surface"
                 >
                   <div
-                    className="h-full rounded-full bg-accent transition-all"
+                    className="h-full rounded-none bg-accent transition-all"
                     style={{ width: `${exportProgress?.percent ?? 0}%` }}
                   />
                 </div>
@@ -1069,7 +1069,7 @@ export function PortabilityPanel() {
             )}
 
             {exportSummary && (
-              <div className="rounded-sm border border-positive-border bg-positive-subtle px-3 py-2 font-mono text-[11px] text-positive">
+              <div className="rounded-xs border border-positive-border bg-positive-subtle px-3 py-2 font-mono text-[11px] text-positive">
                 Exported {exportSummary.entryCount} journal entry(ies) ({exportSummary.format}) →{" "}
                 {exportSummary.outputPath}
               </div>
@@ -1133,7 +1133,7 @@ export function PortabilityPanel() {
             </div>
 
             {(isBackingUp || backupProgress) && (
-              <div className="space-y-1.5 rounded-sm border border-hairline bg-canvas p-2.5">
+              <div className="space-y-1.5 rounded-xs border border-hairline bg-canvas p-2.5">
                 <div className="flex items-center justify-between font-mono text-[11px] tabular-nums">
                   <span className="text-ink-secondary">{backupProgress?.stage}</span>
                   <span className="text-accent">{backupProgress?.percent ?? 0}%</span>
@@ -1144,10 +1144,10 @@ export function PortabilityPanel() {
                   aria-valuemin={0}
                   aria-valuemax={100}
                   aria-valuenow={backupProgress?.percent ?? 0}
-                  className="h-1.5 w-full overflow-hidden rounded-full bg-surface"
+                  className="h-1.5 w-full overflow-hidden rounded-xs bg-surface"
                 >
                   <div
-                    className="h-full rounded-full bg-accent transition-all"
+                    className="h-full rounded-none bg-accent transition-all"
                     style={{ width: `${backupProgress?.percent ?? 0}%` }}
                   />
                 </div>
@@ -1155,7 +1155,7 @@ export function PortabilityPanel() {
             )}
 
             {backupSummary && (
-              <div className="space-y-1.5 rounded-sm border border-positive-border bg-positive-subtle p-3">
+              <div className="space-y-1.5 rounded-xs border border-positive-border bg-positive-subtle p-3">
                 <div className="flex items-center justify-between gap-2">
                   <Status
                     tone={backupSummary.integrityVerified ? "positive" : "warning"}

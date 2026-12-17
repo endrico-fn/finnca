@@ -151,7 +151,7 @@ function SegmentedRadioGroup<T extends string>({
           <label
             key={option.value}
             className={cn(
-              "flex flex-col items-start rounded-sm border px-2.5 py-2 text-left transition-colors duration-100 cursor-pointer",
+              "flex flex-col items-start rounded-xs border px-2.5 py-2 text-left transition-colors duration-100 cursor-pointer",
               checked
                 ? "border-accent bg-accent-subtle text-ink"
                 : "border-hairline-strong bg-canvas text-ink-secondary hover:border-ink-subtle hover:bg-hover hover:text-ink",
@@ -190,13 +190,13 @@ function SettingsSaveBar({ isDirty, isSaving, error }: SettingsSaveBarProps) {
       {error && (
         <div
           role="alert"
-          className="rounded-sm border border-negative-border bg-negative-subtle px-3 py-2 text-xs text-negative"
+          className="rounded-xs border border-negative-border bg-negative-subtle px-3 py-2 text-xs text-negative"
         >
           {error}
         </div>
       )}
 
-      <div className="flex items-center justify-between gap-3 rounded-md border border-hairline bg-surface px-4 py-3">
+      <div className="flex items-center justify-between gap-3 rounded-xs border border-hairline bg-surface px-4 py-3">
         <span className="font-mono text-[11px] text-ink-muted">
           {isDirty ? "Unsaved configuration changes pending" : "All vault settings synced"}
         </span>
@@ -475,7 +475,7 @@ export function SettingsView() {
       {settingsQuery.isError && (
         <div
           role="alert"
-          className="flex items-center justify-between gap-3 rounded-md border border-negative-border bg-negative-subtle px-4 py-3 text-xs text-negative"
+          className="flex items-center justify-between gap-3 rounded-xs border border-negative-border bg-negative-subtle px-4 py-3 text-xs text-negative"
         >
           <span>
             {settingsQuery.error instanceof Error
@@ -797,7 +797,7 @@ export function SettingsView() {
                   <FieldError>{rekeyError}</FieldError>
 
                   {rekeySuccess && (
-                    <div className="flex items-center gap-2 rounded-sm border border-positive-border bg-positive-subtle px-2.5 py-2 text-[11px] text-positive">
+                    <div className="flex items-center gap-2 rounded-xs border border-positive-border bg-positive-subtle px-2.5 py-2 text-[11px] text-positive">
                       <CheckCircle2 aria-hidden="true" className="h-3.5 w-3.5 shrink-0" />
                       <span>{rekeySuccess}</span>
                     </div>
@@ -830,7 +830,7 @@ export function SettingsView() {
               />
               <PanelBody className="flex flex-col justify-between gap-4">
                 <div className="space-y-3">
-                  <div className="rounded-sm border border-hairline bg-canvas p-3">
+                  <div className="rounded-xs border border-hairline bg-canvas p-3">
                     <div className="flex items-center justify-between gap-2">
                       <span className="inline-flex items-center gap-1.5 text-xs font-medium text-ink">
                         <Database aria-hidden="true" className="h-3.5 w-3.5 text-ink-muted" />
@@ -849,7 +849,7 @@ export function SettingsView() {
                   </div>
 
                   {auditReport ? (
-                    <div className="space-y-2 rounded-sm border border-hairline-strong bg-canvas p-3">
+                    <div className="space-y-2 rounded-xs border border-hairline-strong bg-canvas p-3">
                       <div className="flex flex-wrap items-center justify-between gap-2">
                         <Status
                           tone={auditReport.cipherOk ? "positive" : "negative"}

@@ -252,7 +252,7 @@ export function AutomationRulesPanel() {
           {rulesQuery.isError ? (
             <div
               role="alert"
-              className="flex items-center justify-between gap-3 rounded-sm border border-negative-border bg-negative-subtle px-3 py-2 text-xs text-negative"
+              className="flex items-center justify-between gap-3 rounded-xs border border-negative-border bg-negative-subtle px-3 py-2 text-xs text-negative"
             >
               <span>
                 {rulesQuery.error instanceof Error
@@ -458,7 +458,7 @@ export function AutomationRulesPanel() {
                       <label
                         key={option.value}
                         className={cn(
-                          "flex flex-col items-start rounded-sm border px-2.5 py-2 text-left transition-colors cursor-pointer",
+                          "flex flex-col items-start rounded-xs border px-2.5 py-2 text-left transition-colors cursor-pointer",
                           selected
                             ? "border-accent bg-accent-subtle text-ink"
                             : "border-hairline-strong bg-canvas text-ink-secondary hover:border-ink-subtle hover:bg-hover hover:text-ink",

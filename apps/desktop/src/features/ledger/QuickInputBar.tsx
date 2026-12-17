@@ -582,7 +582,7 @@ export function QuickInputBar({
         </div>
 
         {isCrossCurrency && (
-          <div className="flex flex-wrap items-end gap-3 rounded-sm border border-info-border bg-canvas px-3 py-2.5">
+          <div className="flex flex-wrap items-end gap-3 rounded-xs border border-info-border bg-canvas px-3 py-2.5">
             <div className="flex items-center gap-2 self-center">
               <ArrowRightLeft aria-hidden="true" className="h-3.5 w-3.5 text-info" />
               <Badge tone="info" mono size="xs">

@@ -42,7 +42,7 @@ export function TooltipContent({
       <TooltipPrimitive.Content
         sideOffset={sideOffset}
         className={cn(
-          "z-50 inline-flex items-center gap-2 rounded-sm border border-hairline-strong bg-elevated px-2 py-1 text-[11px] font-medium text-ink shadow-popover select-none",
+          "finnca-tooltip z-50 inline-flex origin-[var(--radix-tooltip-content-transform-origin)] items-center gap-2 rounded-xs border border-hairline-strong bg-elevated px-2 py-1 text-[11px] font-medium text-ink shadow-popover select-none",
           className,
         )}
         {...props}

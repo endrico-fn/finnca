@@ -14,7 +14,7 @@ export function Panel({ elevated = false, className, ref, ...props }: PanelProps
     <div
       ref={ref}
       className={cn(
-        "rounded-md border border-hairline",
+        "rounded-xs border border-hairline",
         elevated ? "bg-elevated" : "bg-surface",
         className,
       )}

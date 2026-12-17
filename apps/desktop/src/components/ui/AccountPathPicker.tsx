@@ -215,7 +215,7 @@ export function AccountPathPicker({
           aria-invalid={invalid || undefined}
           disabled={disabled}
           className={cn(
-            "flex h-8 w-full items-center justify-between gap-2 rounded-sm border bg-canvas px-2.5 text-left text-[13px] transition-colors duration-100 cursor-pointer",
+            "flex h-8 w-full items-center justify-between gap-2 rounded-xs border bg-canvas px-2.5 text-left text-[13px] transition-colors duration-100 cursor-pointer",
             invalid
               ? "border-negative focus-visible:border-negative"
               : "border-hairline-strong hover:border-ink-subtle focus-visible:border-accent",
@@ -250,7 +250,7 @@ export function AccountPathPicker({
             }
           }}
           className={cn(
-            "z-50 w-[var(--radix-popover-trigger-width)] min-w-[300px] rounded-md border border-hairline-strong bg-elevated text-ink shadow-popover focus:outline-none",
+            "finnca-popover z-50 w-[var(--radix-popover-trigger-width)] min-w-[300px] origin-[var(--radix-popover-content-transform-origin)] rounded-xs border border-hairline-strong bg-elevated text-ink shadow-popover focus:outline-none",
             contentClassName,
           )}
         >

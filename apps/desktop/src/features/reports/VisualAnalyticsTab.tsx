@@ -323,7 +323,7 @@ export function VisualAnalyticsTab({
 
   return (
     <div className="space-y-4">
-      <div className="flex flex-wrap items-end justify-between gap-3 rounded-md border border-hairline bg-surface px-4 py-3">
+      <div className="flex flex-wrap items-end justify-between gap-3 rounded-xs border border-hairline bg-surface px-4 py-3">
         <div className="flex flex-wrap items-end gap-3">
           <div className="space-y-1">
             <label
@@ -376,7 +376,7 @@ export function VisualAnalyticsTab({
       {isError && (
         <div
           role="alert"
-          className="flex items-center justify-between gap-3 rounded-sm border border-negative-border bg-negative-subtle px-3.5 py-2.5 text-xs text-negative"
+          className="flex items-center justify-between gap-3 rounded-xs border border-negative-border bg-negative-subtle px-3.5 py-2.5 text-xs text-negative"
         >
           <span>{errorMessage ?? "Failed to compute Visual Analytics."}</span>
           <Button size="xs" variant="secondary" onClick={onRetry}>
@@ -436,7 +436,7 @@ export function VisualAnalyticsTab({
                 title="Expense Breakdown"
                 description="Spending categories grouped by 2-segment account prefix"
                 actions={
-                  <div className="inline-flex items-center rounded-sm border border-hairline bg-canvas p-0.5">
+                  <div className="inline-flex items-center rounded-xs border border-hairline bg-canvas p-0.5">
                     <button
                       type="button"
                       onClick={() => setBreakdownMode("bar")}

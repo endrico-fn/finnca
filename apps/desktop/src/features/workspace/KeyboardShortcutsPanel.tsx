@@ -71,7 +71,7 @@ export function KeyboardShortcutsPanel() {
             <h3 className="font-mono text-[10px] font-medium uppercase tracking-[0.08em] text-ink-muted">
               {section.group}
             </h3>
-            <div className="divide-y divide-hairline rounded-sm border border-hairline bg-canvas">
+            <div className="divide-y divide-hairline rounded-xs border border-hairline bg-canvas">
               {section.items.map((item) => (
                 <div
                   key={item.keys.join("+")}

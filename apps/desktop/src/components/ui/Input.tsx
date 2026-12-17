@@ -35,7 +35,7 @@ export function Input({
   return (
     <div
       className={cn(
-        "flex items-center gap-2 rounded-sm border bg-canvas transition-colors duration-100",
+        "flex items-center gap-2 rounded-xs border bg-canvas transition-colors duration-100",
         invalid
           ? "border-negative focus-within:border-negative"
           : "border-hairline-strong focus-within:border-accent",

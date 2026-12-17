@@ -1,42 +1,15 @@
 import * as DialogPrimitive from "@radix-ui/react-dialog";
 import { X } from "lucide-react";
-import { AnimatePresence, motion } from "motion/react";
-import {
-  type ComponentPropsWithRef,
-  createContext,
-  type HTMLAttributes,
-  useContext,
-  useState,
-} from "react";
+import type { ComponentPropsWithRef, HTMLAttributes } from "react";
 import { cn } from "@/lib/cn";
 import { Button } from "./Button";
-
-const DialogOpenContext = createContext<boolean>(false);
 
 export type DialogProps = ComponentPropsWithRef<typeof DialogPrimitive.Root>;
 
 /**
- * Accessible Radix Dialog root synchronized with Motion enter/exit context.
+ * Accessible Radix Dialog root driving native `data-[state=open|closed]` transitions.
  */
-export function Dialog({ open, defaultOpen = false, onOpenChange, ...props }: DialogProps) {
-  const [uncontrolledOpen, setUncontrolledOpen] = useState(defaultOpen);
-  const isControlled = open !== undefined;
-  const resolvedOpen = isControlled ? open : uncontrolledOpen;
-
-  const handleOpenChange = (nextOpen: boolean) => {
-    if (!isControlled) {
-      setUncontrolledOpen(nextOpen);
-    }
-    onOpenChange?.(nextOpen);
-  };
-
-  return (
-    <DialogOpenContext.Provider value={resolvedOpen}>
-      <DialogPrimitive.Root open={resolvedOpen} onOpenChange={handleOpenChange} {...props} />
-    </DialogOpenContext.Provider>
-  );
-}
-
+export const Dialog = DialogPrimitive.Root;
 export const DialogTrigger = DialogPrimitive.Trigger;
 export const DialogClose = DialogPrimitive.Close;
 
@@ -48,14 +21,14 @@ const DIALOG_SIZE_CLASSES: Record<DialogSize, string> = {
   lg: "max-w-2xl",
 };
 
-export interface DialogContentProps
-  extends Omit<ComponentPropsWithRef<typeof DialogPrimitive.Content>, "forceMount"> {
+export interface DialogContentProps extends ComponentPropsWithRef<typeof DialogPrimitive.Content> {
   size?: DialogSize;
   showCloseButton?: boolean;
 }
 
 /**
- * Animated utilitarian modal container rendered over an opaque dark backdrop.
+ * Zero-flicker utilitarian modal container rendered directly inside a Radix Portal
+ * with GPU-composited enter/exit animations bound to `data-state`.
  */
 export function DialogContent({
   size = "md",
@@ -64,53 +37,32 @@ export function DialogContent({
   children,
   ...props
 }: DialogContentProps) {
-  const open = useContext(DialogOpenContext);
-
   return (
-    <AnimatePresence>
-      {open ? (
-        <DialogPrimitive.Portal forceMount>
-          <DialogPrimitive.Overlay forceMount asChild>
-            <motion.div
-              initial={{ opacity: 0 }}
-              animate={{ opacity: 1 }}
-              exit={{ opacity: 0 }}
-              transition={{ duration: 0.14 }}
-              className="fixed inset-0 z-50 bg-backdrop"
-            />
-          </DialogPrimitive.Overlay>
-          <div className="fixed inset-0 z-50 flex items-center justify-center p-4">
-            <DialogPrimitive.Content forceMount asChild {...props}>
-              <motion.div
-                initial={{ opacity: 0, y: 6, scale: 0.99 }}
-                animate={{ opacity: 1, y: 0, scale: 1 }}
-                exit={{ opacity: 0, y: 4, scale: 0.99 }}
-                transition={{ duration: 0.16, ease: [0.2, 0.8, 0.2, 1] }}
-                className={cn(
-                  "relative w-full rounded-lg border border-hairline-strong bg-surface text-ink shadow-modal focus:outline-none",
-                  DIALOG_SIZE_CLASSES[size],
-                  className,
-                )}
-              >
-                {children}
-                {showCloseButton && (
-                  <DialogPrimitive.Close asChild>
-                    <Button
-                      variant="icon"
-                      size="xs"
-                      aria-label="Close dialog"
-                      className="absolute top-3 right-3"
-                    >
-                      <X aria-hidden="true" className="h-3.5 w-3.5" />
-                    </Button>
-                  </DialogPrimitive.Close>
-                )}
-              </motion.div>
-            </DialogPrimitive.Content>
-          </div>
-        </DialogPrimitive.Portal>
-      ) : null}
-    </AnimatePresence>
+    <DialogPrimitive.Portal>
+      <DialogPrimitive.Overlay className="finnca-overlay fixed inset-0 z-50 bg-backdrop" />
+      <DialogPrimitive.Content
+        className={cn(
+          "finnca-dialog fixed inset-0 z-50 m-auto h-fit max-h-[calc(100vh-2rem)] w-[calc(100%-2rem)] overflow-y-auto rounded-xs border border-hairline-strong bg-surface text-ink shadow-modal focus:outline-none",
+          DIALOG_SIZE_CLASSES[size],
+          className,
+        )}
+        {...props}
+      >
+        {children}
+        {showCloseButton && (
+          <DialogPrimitive.Close asChild>
+            <Button
+              variant="icon"
+              size="xs"
+              aria-label="Close dialog"
+              className="absolute top-3 right-3"
+            >
+              <X aria-hidden="true" className="h-3.5 w-3.5" />
+            </Button>
+          </DialogPrimitive.Close>
+        )}
+      </DialogPrimitive.Content>
+    </DialogPrimitive.Portal>
   );
 }
 

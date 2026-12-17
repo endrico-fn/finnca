@@ -181,7 +181,7 @@ export function buildChartTooltipStyle(theme: FinncaChartTheme) {
     backgroundColor: theme.elevated,
     borderColor: theme.hairlineStrong,
     borderWidth: 1,
-    borderRadius: 4,
+    borderRadius: 2,
     padding: [8, 10] as [number, number],
     textStyle: {
       color: theme.ink,

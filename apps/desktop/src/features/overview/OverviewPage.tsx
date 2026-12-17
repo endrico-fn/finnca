@@ -446,7 +446,7 @@ export function OverviewPage() {
       {metricsQuery.isError && (
         <div
           role="alert"
-          className="flex items-center justify-between gap-3 rounded-sm border border-negative-border bg-negative-subtle px-3.5 py-2.5 text-xs text-negative"
+          className="flex items-center justify-between gap-3 rounded-xs border border-negative-border bg-negative-subtle px-3.5 py-2.5 text-xs text-negative"
         >
           <span>
             {metricsQuery.error instanceof Error
@@ -695,7 +695,7 @@ export function OverviewPage() {
                       key={item.pathPrefix}
                       type="button"
                       onClick={() => openLedgerForAccount(item.pathPrefix)}
-                      className="group block w-full rounded-sm border border-transparent px-2 py-1.5 text-left transition-colors hover:border-hairline hover:bg-hover/60 cursor-pointer"
+                      className="group block w-full rounded-xs border border-transparent px-2 py-1.5 text-left transition-colors hover:border-hairline hover:bg-hover/60 cursor-pointer"
                     >
                       <div className="flex items-center justify-between gap-2">
                         <AccountPathDisplay path={item.pathPrefix} className="min-w-0 flex-1" />
@@ -710,9 +710,9 @@ export function OverviewPage() {
                           </span>
                         </div>
                       </div>
-                      <div className="mt-1.5 h-1 w-full overflow-hidden rounded-full bg-canvas">
+                      <div className="mt-1.5 h-1 w-full overflow-hidden rounded-xs bg-canvas">
                         <div
-                          className="h-full rounded-full bg-accent transition-all"
+                          className="h-full rounded-none bg-accent transition-all"
                           style={{ width: `${privacyMode ? 40 : widthPct}%` }}
                         />
                       </div>
@@ -841,7 +841,7 @@ export function OverviewPage() {
         />
         <PanelBody compact>
           {scheduledQuery.isError ? (
-            <div className="flex items-center justify-between gap-3 rounded-sm border border-negative-border bg-negative-subtle px-3 py-2 text-xs text-negative">
+            <div className="flex items-center justify-between gap-3 rounded-xs border border-negative-border bg-negative-subtle px-3 py-2 text-xs text-negative">
               <span>
                 {scheduledQuery.error instanceof Error
                   ? scheduledQuery.error.message
