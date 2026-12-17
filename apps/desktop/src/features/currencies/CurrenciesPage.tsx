@@ -372,9 +372,14 @@ export function CurrenciesPage({ baseCurrency: propBaseCurrency }: CurrenciesPag
     <PageFrame>
       <PageHeader>
         <div>
-          <h1 className="text-[15px] font-semibold leading-tight tracking-tight text-ink">
-            Currencies & FX Desk
-          </h1>
+          <div className="flex items-center gap-2">
+            <h1 className="text-[15px] font-semibold leading-tight tracking-tight text-ink">
+              Currencies & FX Desk
+            </h1>
+            <Badge tone="accent" mono size="xs">
+              {effectiveBaseCurrency}
+            </Badge>
+          </div>
           <p className="mt-0.5 text-[11px] text-ink-muted">
             Multi-currency FX rate snapshots, Selinger trading positions, and vault precision
             catalog.
@@ -382,13 +387,10 @@ export function CurrenciesPage({ baseCurrency: propBaseCurrency }: CurrenciesPag
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
-          <Badge tone="accent" mono>
-            BASE: {effectiveBaseCurrency}
-          </Badge>
           <Button
             type="button"
             variant="secondary"
-            size="sm"
+            size="xs"
             leftIcon={<Plus className="h-3.5 w-3.5" />}
             onClick={() => setCustomModalOpen(true)}
           >
@@ -397,7 +399,7 @@ export function CurrenciesPage({ baseCurrency: propBaseCurrency }: CurrenciesPag
           <Button
             type="button"
             variant="primary"
-            size="sm"
+            size="xs"
             leftIcon={<ArrowRightLeft className="h-3.5 w-3.5" />}
             onClick={() => openRecordModalForPair()}
           >

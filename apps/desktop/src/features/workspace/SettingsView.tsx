@@ -437,7 +437,7 @@ export function SettingsView() {
 
   return (
     <PageFrame>
-      <PageHeader maxWidthClassName="max-w-5xl">
+      <PageHeader>
         <div>
           <h1 className="text-[15px] font-semibold leading-tight tracking-tight text-ink">
             Settings
@@ -452,7 +452,7 @@ export function SettingsView() {
           <Button
             type="button"
             variant="secondary"
-            size="sm"
+            size="xs"
             leftIcon={<FolderCog className="h-3.5 w-3.5" />}
             onClick={() => setVaultManagerOpen(true)}
           >
@@ -462,7 +462,7 @@ export function SettingsView() {
             <Button
               type="button"
               variant="ghost"
-              size="sm"
+              size="xs"
               leftIcon={<RotateCcw className="h-3.5 w-3.5" />}
               onClick={handleResetDraft}
               disabled={isSaving}
@@ -478,13 +478,23 @@ export function SettingsView() {
         onValueChange={(value) => setActiveTab(value as SettingsTab)}
         className="flex min-h-0 flex-1 flex-col overflow-hidden"
       >
-        <PageToolbar maxWidthClassName="max-w-5xl" innerClassName="overflow-x-auto">
-          <TabsList variant="segmented" aria-label="Settings categories">
-            <TabsTrigger value="general">General & Accounting</TabsTrigger>
-            <TabsTrigger value="security">Security & Vault</TabsTrigger>
-            <TabsTrigger value="rules">Automation Rules</TabsTrigger>
-            <TabsTrigger value="portability">Data & Portability</TabsTrigger>
-            <TabsTrigger value="interface">Interface & Shortcuts</TabsTrigger>
+        <PageToolbar className="py-2" innerClassName="overflow-x-auto">
+          <TabsList variant="segmented" aria-label="Settings categories" className="h-7 p-0.5">
+            <TabsTrigger value="general" className="h-6 px-2.5 text-[11px]">
+              General & Accounting
+            </TabsTrigger>
+            <TabsTrigger value="security" className="h-6 px-2.5 text-[11px]">
+              Security & Vault
+            </TabsTrigger>
+            <TabsTrigger value="rules" className="h-6 px-2.5 text-[11px]">
+              Automation Rules
+            </TabsTrigger>
+            <TabsTrigger value="portability" className="h-6 px-2.5 text-[11px]">
+              Data & Portability
+            </TabsTrigger>
+            <TabsTrigger value="interface" className="h-6 px-2.5 text-[11px]">
+              Interface & Shortcuts
+            </TabsTrigger>
           </TabsList>
         </PageToolbar>
 

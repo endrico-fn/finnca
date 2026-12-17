@@ -386,7 +386,9 @@ describe("LedgerPage Virtualized Workbench", () => {
 
     renderLedgerPage();
 
-    await user.click(screen.getByRole("button", { name: /New Entry/i }));
+    act(() => {
+      useUiStore.getState().requestQuickEntry();
+    });
 
     const dialog = await screen.findByRole("dialog");
     await waitFor(() => {
@@ -476,7 +478,9 @@ describe("LedgerPage Virtualized Workbench", () => {
 
     renderLedgerPage();
 
-    await user.click(screen.getByRole("button", { name: /New Entry/i }));
+    act(() => {
+      useUiStore.getState().requestQuickEntry();
+    });
     const dialog = await screen.findByRole("dialog");
 
     // Activate Split mode via Shift+J shortcut inside modal
@@ -918,7 +922,9 @@ describe("LedgerPage Virtualized Workbench", () => {
 
     renderLedgerPage();
 
-    await user.click(screen.getByRole("button", { name: /New Entry/i }));
+    act(() => {
+      useUiStore.getState().requestQuickEntry();
+    });
     const dialog = await screen.findByRole("dialog");
 
     await waitFor(() => {
@@ -1004,7 +1010,9 @@ describe("LedgerPage Virtualized Workbench", () => {
       expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
     });
 
-    await user.click(screen.getByRole("button", { name: /New Entry/i }));
+    act(() => {
+      useUiStore.getState().requestQuickEntry();
+    });
     const freshDialog = await screen.findByRole("dialog");
     await user.click(within(freshDialog).getByRole("tab", { name: /Split Journal/i }));
 

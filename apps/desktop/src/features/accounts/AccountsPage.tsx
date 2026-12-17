@@ -373,17 +373,26 @@ export function AccountsPage({ baseCurrency: propBaseCurrency, onOpenEntry }: Ac
           </p>
         </div>
 
-        <Button type="button" variant="primary" size="sm" onClick={() => setCreateOpen(true)}>
+        <Button type="button" variant="primary" size="xs" onClick={() => setCreateOpen(true)}>
           + New Account
         </Button>
       </PageHeader>
 
-      <PageToolbar innerClassName="flex flex-wrap items-center justify-between gap-3">
+      <PageToolbar
+        className="py-2"
+        innerClassName="flex flex-wrap items-center justify-between gap-2.5"
+      >
         <Tabs value={typeFilter} onValueChange={(value) => setTypeFilter(value as TypeFilterValue)}>
-          <TabsList variant="segmented" aria-label="Account root classification filter">
-            <TabsTrigger value="ALL">All</TabsTrigger>
+          <TabsList
+            variant="segmented"
+            aria-label="Account root classification filter"
+            className="h-7 p-0.5"
+          >
+            <TabsTrigger value="ALL" className="h-6 px-2.5 text-[11px]">
+              All
+            </TabsTrigger>
             {USER_ACCOUNT_TYPES.map((item) => (
-              <TabsTrigger key={item.type} value={item.type}>
+              <TabsTrigger key={item.type} value={item.type} className="h-6 px-2.5 text-[11px]">
                 {item.tabLabel}
               </TabsTrigger>
             ))}

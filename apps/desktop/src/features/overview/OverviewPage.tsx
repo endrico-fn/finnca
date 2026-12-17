@@ -328,16 +328,6 @@ export function OverviewPage() {
               ))}
             </TabsList>
           </Tabs>
-
-          <Button
-            type="button"
-            variant="primary"
-            size="xs"
-            leftIcon={<Plus className="h-3.5 w-3.5" />}
-            onClick={requestQuickEntry}
-          >
-            New Entry
-          </Button>
         </div>
       </PageHeader>
 

@@ -261,7 +261,7 @@ export function ReportsPage() {
           <Button
             type="button"
             variant="secondary"
-            size="sm"
+            size="xs"
             disabled={!activeExportPayload}
             leftIcon={<Download className="h-3.5 w-3.5" />}
             onClick={() => handleExport("csv")}
@@ -271,7 +271,7 @@ export function ReportsPage() {
           <Button
             type="button"
             variant="secondary"
-            size="sm"
+            size="xs"
             disabled={!activeExportPayload}
             leftIcon={<FileJson className="h-3.5 w-3.5" />}
             onClick={() => handleExport("json")}

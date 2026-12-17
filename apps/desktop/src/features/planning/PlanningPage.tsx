@@ -351,12 +351,12 @@ export function PlanningPage({ baseCurrency: propBaseCurrency }: PlanningPagePro
           </p>
         </div>
 
-        <div className="flex flex-wrap items-center gap-2.5">
+        <div className="flex flex-wrap items-center gap-2">
           {activeTab === "budgets" ? (
             <Button
               type="button"
               variant="primary"
-              size="sm"
+              size="xs"
               leftIcon={<Plus className="h-3.5 w-3.5" />}
               onClick={() => {
                 setEditingBudget(null);
@@ -369,7 +369,7 @@ export function PlanningPage({ baseCurrency: propBaseCurrency }: PlanningPagePro
             <Button
               type="button"
               variant="primary"
-              size="sm"
+              size="xs"
               leftIcon={<Plus className="h-3.5 w-3.5" />}
               onClick={() => {
                 setEditingScheduled(null);
@@ -387,15 +387,15 @@ export function PlanningPage({ baseCurrency: propBaseCurrency }: PlanningPagePro
         onValueChange={(value) => setActiveTab(value as PlanningTab)}
         className="flex min-h-0 flex-1 flex-col overflow-hidden"
       >
-        <PageToolbar>
-          <TabsList variant="segmented" aria-label="Planning sections">
-            <TabsTrigger value="budgets">
+        <PageToolbar className="py-2">
+          <TabsList variant="segmented" aria-label="Planning sections" className="h-7 p-0.5">
+            <TabsTrigger value="budgets" className="h-6 px-2.5 text-[11px]">
               <span>Budgets</span>
               <Badge tone="neutral" mono size="xs">
                 {budgets.length}
               </Badge>
             </TabsTrigger>
-            <TabsTrigger value="scheduled">
+            <TabsTrigger value="scheduled" className="h-6 px-2.5 text-[11px]">
               <span>Scheduled</span>
               {dueScheduledQueue.length > 0 ? (
                 <Badge tone="warning" mono size="xs">

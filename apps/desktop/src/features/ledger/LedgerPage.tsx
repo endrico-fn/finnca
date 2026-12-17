@@ -1,8 +1,7 @@
 import { useQuery } from "@tanstack/react-query";
-import { Plus } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { PageBody, PageFrame, PageHeader, PageToolbar } from "@/components/shell";
-import { Badge, Button, Status } from "@/components/ui";
+import { Badge } from "@/components/ui";
 import { ACCOUNTS_QUERY_KEY, accountListQueryKey } from "@/features/accounts/queryKeys";
 import { type AccountingPolicy, commands, type LedgerEntryDetail_Serialize } from "@/lib/bindings";
 import { currenciesCatalogQueryKey, fetchCurrenciesFromIpc } from "@/lib/currencies";
@@ -39,11 +38,7 @@ const PAGE_SIZE = 50;
  * pinned multi-facet filter toolbar, full-viewport virtualized table with bulk
  * statement clearing, and 380px Entry Inspector Drawer with Storno Reversal.
  */
-export function LedgerPage({
-  baseCurrency: propBaseCurrency,
-  initialEntryId = null,
-  onInitialEntryConsumed,
-}: LedgerPageProps) {
+export function LedgerPage({ initialEntryId = null, onInitialEntryConsumed }: LedgerPageProps) {
   const session = useSessionStore((state) => state.session);
   const pushToast = useUiStore((state) => state.pushToast);
   const openEntryComposer = useUiStore((state) => state.openEntryComposer);
@@ -155,8 +150,6 @@ export function LedgerPage({
     },
   });
 
-  const baseCurrency =
-    propBaseCurrency ?? settingsQuery.data?.baseCurrency ?? session?.baseCurrency ?? "USD";
   const accountingPolicy: AccountingPolicy =
     settingsQuery.data?.accountingPolicy ?? "FlexiblePersonal";
 
@@ -165,7 +158,6 @@ export function LedgerPage({
   const tags = tagsQuery.data ?? [];
   const items = ledgerQuery.data?.items ?? [];
   const totalCount = ledgerQuery.data?.totalCount ?? 0;
-  const booksBalanced = ledgerQuery.data?.booksBalanced ?? true;
 
   useEffect(() => {
     if (!ledgerQuery.data) {
@@ -313,34 +305,9 @@ export function LedgerPage({
             trails.
           </p>
         </div>
-
-        <div className="flex flex-wrap items-center gap-2">
-          <Status
-            tone={booksBalanced ? "positive" : "warning"}
-            label={booksBalanced ? "ZERO-SUM VERIFIED" : "BOOKS UNBALANCED"}
-          />
-          <Badge tone="neutral" mono size="xs">
-            {accountingPolicy === "StrictAudit" ? "STRICT AUDIT" : "FLEXIBLE PERSONAL"}
-          </Badge>
-          <Badge tone="accent" mono size="xs">
-            {baseCurrency}
-          </Badge>
-          <Button
-            type="button"
-            variant="primary"
-            size="sm"
-            leftIcon={<Plus className="h-3.5 w-3.5" />}
-            onClick={() => openEntryComposer()}
-          >
-            <span>New Entry</span>
-            <kbd className="ml-0.5 inline-flex h-4 min-w-4 items-center justify-center rounded-xs border border-black/25 bg-black/15 px-1 font-mono text-[10px] leading-none">
-              N
-            </kbd>
-          </Button>
-        </div>
       </PageHeader>
 
-      <PageToolbar>
+      <PageToolbar className="py-2">
         <LedgerFilterBar
           embedded
           value={filterState}

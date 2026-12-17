@@ -317,67 +317,43 @@ export function IncomeStatementTab({
             />
           </div>
 
-          <StatementSectionTable
-            title="Revenue & Income"
-            emptyText="No posted Income entries in the selected date window."
-            lines={report.incomeLines}
-            totalLabel="Total Income"
-            totalMinor={report.totalIncomeMinor}
-            barToneClass="bg-positive"
-            baseCurrency={report.baseCurrency}
-            baseSymbol={report.baseSymbol}
-            baseExponent={report.baseExponent}
-            comparePrior={comparePrior}
-            privacyMode={privacyMode}
-            onDrilldownPath={onDrilldownPath}
-          />
+          <div
+            className={cn(
+              "grid grid-cols-1 items-start gap-3.5",
+              !comparePrior && "lg:grid-cols-2",
+            )}
+          >
+            <StatementSectionTable
+              title="Revenue & Income"
+              emptyText="No posted Income entries in the selected date window."
+              lines={report.incomeLines}
+              totalLabel="Total Income"
+              totalMinor={report.totalIncomeMinor}
+              barToneClass="bg-positive"
+              baseCurrency={report.baseCurrency}
+              baseSymbol={report.baseSymbol}
+              baseExponent={report.baseExponent}
+              comparePrior={comparePrior}
+              privacyMode={privacyMode}
+              onDrilldownPath={onDrilldownPath}
+            />
 
-          <StatementSectionTable
-            title="Operating & Personal Expenses"
-            emptyText="No posted Expense entries in the selected date window."
-            lines={report.expenseLines}
-            totalLabel="Total Expenses"
-            totalMinor={report.totalExpenseMinor}
-            barToneClass="bg-negative"
-            baseCurrency={report.baseCurrency}
-            baseSymbol={report.baseSymbol}
-            baseExponent={report.baseExponent}
-            comparePrior={comparePrior}
-            privacyMode={privacyMode}
-            invertDeltaPolarity
-            onDrilldownPath={onDrilldownPath}
-          />
-
-          <Panel className="flex flex-wrap items-center justify-between gap-3 border-hairline-strong bg-elevated/50 px-4 py-2.5">
-            <div className="flex items-center gap-2">
-              <span className="text-xs font-semibold text-ink">Net Income (Bottom Line)</span>
-              <span className="font-mono text-[10px] text-ink-muted">
-                Total Income − Total Expenses
-              </span>
-            </div>
-            <div className="flex items-center gap-3 font-mono tabular-nums">
-              {netMargin && netMargin.label !== "—" && (
-                <Badge tone="neutral" mono size="xs">
-                  Margin {netMargin.label}
-                </Badge>
-              )}
-              <span
-                className={cn(
-                  "text-sm font-semibold",
-                  privacyMode
-                    ? "text-ink"
-                    : report.netIncomeMinor >= 0
-                      ? "text-positive"
-                      : "text-negative",
-                )}
-              >
-                {formatMinorMoney(report.netIncomeMinor, report.baseExponent, report.baseSymbol, {
-                  showSign: true,
-                  privacyBlur: privacyMode,
-                })}
-              </span>
-            </div>
-          </Panel>
+            <StatementSectionTable
+              title="Operating & Personal Expenses"
+              emptyText="No posted Expense entries in the selected date window."
+              lines={report.expenseLines}
+              totalLabel="Total Expenses"
+              totalMinor={report.totalExpenseMinor}
+              barToneClass="bg-negative"
+              baseCurrency={report.baseCurrency}
+              baseSymbol={report.baseSymbol}
+              baseExponent={report.baseExponent}
+              comparePrior={comparePrior}
+              privacyMode={privacyMode}
+              invertDeltaPolarity
+              onDrilldownPath={onDrilldownPath}
+            />
+          </div>
         </>
       )}
 
