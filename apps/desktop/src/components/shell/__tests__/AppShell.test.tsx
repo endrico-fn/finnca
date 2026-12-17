@@ -480,20 +480,29 @@ describe("Utilitarian App Shell", () => {
     expect(heartbeatSpy).toHaveBeenCalledTimes(1);
   });
 
-  it("statusline_shows_privacy_and_unbalanced_indicators_and_lock_curtain_renders_custom_unlock_slot", () => {
+  it("statusline_shows_privacy_and_unbalanced_indicators_and_lock_curtain_renders_fallback_and_custom_slot", () => {
     useUiStore.getState().setPrivacyMode(true);
     render(<Statusline booksBalanced={false} />);
 
     expect(screen.getByText("PRIVACY ON")).toBeInTheDocument();
     expect(screen.getByText("BOOKS: DRIFT DETECTED")).toBeInTheDocument();
 
-    render(
+    const { rerender } = render(<LockCurtain lockReason="Manual" />);
+    expect(screen.getByRole("region", { name: "Locked vault screen" })).toBeInTheDocument();
+    expect(screen.getByText("Locked manually")).toBeInTheDocument();
+    expect(
+      screen.getByText("All decrypted ledger memory and cached queries have been wiped."),
+    ).toBeInTheDocument();
+
+    rerender(
       <LockCurtain lockReason="Manual">
         <div data-testid="unlock-slot">Passphrase Prompt</div>
       </LockCurtain>,
     );
-    expect(screen.getByText("Locked manually")).toBeInTheDocument();
     expect(screen.getByTestId("unlock-slot")).toBeInTheDocument();
+    expect(
+      screen.queryByText("All decrypted ledger memory and cached queries have been wiped."),
+    ).not.toBeInTheDocument();
   });
 
   it("shortcut_n_navigates_to_ledger_and_increments_quick_entry_focus_outside_inputs", () => {

@@ -52,29 +52,35 @@ export function LockCurtain({ children, lockReason, className }: LockCurtainProp
         <WindowControls />
       </header>
 
-      <div className="flex min-h-0 flex-1 items-center justify-center overflow-y-auto p-6">
-        <div className="w-full max-w-md">
-          <div className="mb-5 flex flex-col items-center text-center">
-            <div className="mb-3 flex h-10 w-10 items-center justify-center rounded-xs border border-hairline-strong bg-surface text-accent">
-              <Lock aria-hidden="true" className="h-4 w-4" strokeWidth={1.5} />
-            </div>
-            <h1 className="text-sm font-semibold tracking-tight text-ink">
-              {activeVault ? activeVault.name : "Encrypted Vault"}
-            </h1>
-            <p className="mt-1 text-xs text-ink-muted">{formatLockReason(resolvedReason)}</p>
-          </div>
+      <div className="flex min-h-0 flex-1 flex-col overflow-hidden">
+        {children ?? (
+          <div className="flex min-h-0 flex-1 flex-col overflow-y-auto px-6 py-6">
+            <div className="mx-auto my-auto w-full max-w-md rounded-xs border border-hairline bg-surface p-6">
+              <div className="flex items-center gap-3 border-b border-hairline pb-4">
+                <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xs border border-hairline-strong bg-canvas text-accent">
+                  <Lock aria-hidden="true" className="h-4 w-4" strokeWidth={1.5} />
+                </div>
+                <div className="min-w-0">
+                  <h1 className="truncate text-sm font-semibold tracking-tight text-ink">
+                    {activeVault ? activeVault.name : "Encrypted Vault"}
+                  </h1>
+                  <p className="mt-0.5 font-mono text-[11px] text-ink-muted">
+                    {formatLockReason(resolvedReason)}
+                  </p>
+                </div>
+              </div>
 
-          {children ?? (
-            <div className="rounded-xs border border-hairline bg-surface p-5 text-center">
-              <p className="text-xs text-ink-secondary">
-                All decrypted ledger memory and cached queries have been wiped.
-              </p>
-              <p className="mt-1 font-mono text-[11px] text-ink-muted">
-                Verify your master passphrase to unlock this vault.
-              </p>
+              <div className="pt-4">
+                <p className="text-xs text-ink-secondary">
+                  All decrypted ledger memory and cached queries have been wiped.
+                </p>
+                <p className="mt-1.5 font-mono text-[11px] text-ink-muted">
+                  Verify your master passphrase to unlock this vault.
+                </p>
+              </div>
             </div>
-          )}
-        </div>
+          </div>
+        )}
       </div>
     </motion.div>
   );

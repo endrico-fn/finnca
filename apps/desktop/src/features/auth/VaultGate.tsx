@@ -68,7 +68,7 @@ export function VaultGate() {
             <WindowControls />
           </header>
 
-          <main className="flex min-h-0 flex-1 items-center justify-center overflow-y-auto p-6">
+          <main className="flex min-h-0 flex-1 flex-col overflow-hidden bg-canvas">
             <RegisterVault onOpenExistingVault={openImportModal} />
           </main>
         </div>
@@ -77,7 +77,7 @@ export function VaultGate() {
 
     return (
       <LockCurtain lockReason={lockReason}>
-        <UnlockVault />
+        <UnlockVault lockReason={lockReason} />
       </LockCurtain>
     );
   };
