@@ -286,63 +286,81 @@ export function ReportsPage() {
         onValueChange={(value) => setActiveTab(value as ReportTabId)}
         className="flex min-h-0 flex-1 flex-col overflow-hidden"
       >
-        <PageToolbar innerClassName="flex flex-wrap items-center justify-between gap-3">
-          <TabsList variant="segmented" aria-label="Financial statement views">
-            <TabsTrigger value="income">Income Statement</TabsTrigger>
-            <TabsTrigger value="balance">Balance Sheet</TabsTrigger>
-            <TabsTrigger value="cashflow">Cash Flow</TabsTrigger>
-            <TabsTrigger value="trial">Trial Balance</TabsTrigger>
-            <TabsTrigger value="analytics">Visual Analytics</TabsTrigger>
+        <PageToolbar
+          className="py-2"
+          innerClassName="flex flex-wrap items-center justify-between gap-2.5"
+        >
+          <TabsList
+            variant="segmented"
+            aria-label="Financial statement views"
+            className="h-7 p-0.5"
+          >
+            <TabsTrigger value="income" className="h-6 px-2.5 text-[11px]">
+              Income Statement
+            </TabsTrigger>
+            <TabsTrigger value="balance" className="h-6 px-2.5 text-[11px]">
+              Balance Sheet
+            </TabsTrigger>
+            <TabsTrigger value="cashflow" className="h-6 px-2.5 text-[11px]">
+              Cash Flow
+            </TabsTrigger>
+            <TabsTrigger value="trial" className="h-6 px-2.5 text-[11px]">
+              Trial Balance
+            </TabsTrigger>
+            <TabsTrigger value="analytics" className="h-6 px-2.5 text-[11px]">
+              Visual Analytics
+            </TabsTrigger>
           </TabsList>
 
           <div className="flex flex-wrap items-center gap-2">
             {usesPeriodRange ? (
               <>
                 <div className="flex items-center gap-1.5">
-                  <label
-                    htmlFor="reports-date-from"
+                  <span
+                    aria-hidden="true"
                     className="font-mono text-[10px] uppercase tracking-wider text-ink-muted"
                   >
-                    From Date
-                  </label>
+                    From
+                  </span>
                   <Input
                     id="reports-date-from"
+                    aria-label="From Date"
                     type="date"
                     inputSize="sm"
                     mono
                     value={dateFrom}
                     onChange={(event) => handleDateFromChange(event.target.value)}
-                    containerClassName="w-36"
+                    containerClassName="w-[128px]"
                   />
                 </div>
                 <div className="flex items-center gap-1.5">
-                  <label
-                    htmlFor="reports-date-to"
+                  <span
+                    aria-hidden="true"
                     className="font-mono text-[10px] uppercase tracking-wider text-ink-muted"
                   >
-                    To Date
-                  </label>
+                    To
+                  </span>
                   <Input
                     id="reports-date-to"
+                    aria-label="To Date"
                     type="date"
                     inputSize="sm"
                     mono
                     value={dateTo}
                     onChange={(event) => handleDateToChange(event.target.value)}
-                    containerClassName="w-36"
+                    containerClassName="w-[128px]"
                   />
                 </div>
-                <div className="flex items-center gap-1">
+                <div className="inline-flex items-center rounded-xs border border-hairline bg-canvas p-0.5">
                   {(["MTD", "QTD", "YTD"] as const).map((preset) => (
-                    <Button
+                    <button
                       key={preset}
                       type="button"
-                      size="xs"
-                      variant="secondary"
                       onClick={() => handleApplyPreset(preset)}
+                      className="h-6 rounded-xs px-2 font-mono text-[10px] font-medium text-ink-secondary transition-colors hover:bg-hover hover:text-ink cursor-pointer"
                     >
-                      <span className="font-mono">{preset}</span>
-                    </Button>
+                      {preset}
+                    </button>
                   ))}
                 </div>
                 {activeTab === "income" && (
@@ -360,27 +378,28 @@ export function ReportsPage() {
               </>
             ) : (
               <div className="flex items-center gap-1.5">
-                <label
-                  htmlFor="reports-as-of-date"
+                <span
+                  aria-hidden="true"
                   className="font-mono text-[10px] uppercase tracking-wider text-ink-muted"
                 >
-                  As of Date
-                </label>
+                  As of
+                </span>
                 <Input
                   id="reports-as-of-date"
+                  aria-label="As of Date"
                   type="date"
                   inputSize="sm"
                   mono
                   value={asOfDate}
                   onChange={(event) => setAsOfDate(event.target.value)}
-                  containerClassName="w-36"
+                  containerClassName="w-[128px]"
                 />
               </div>
             )}
           </div>
         </PageToolbar>
 
-        <PageBody scroll="panel" innerClassName="flex flex-col gap-4">
+        <PageBody scroll="panel" className="py-4" innerClassName="flex flex-col gap-3.5">
           <MissingFxBanner
             currencies={missingFxCurrencies}
             onOpenCurrencies={() => setActiveRoute("currencies")}

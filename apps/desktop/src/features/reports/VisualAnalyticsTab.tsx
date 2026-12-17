@@ -1,6 +1,6 @@
 import { useMemo, useState } from "react";
 import {
-  Button,
+  Badge,
   FinncaChart,
   type FinncaChartOption,
   Panel,
@@ -18,6 +18,7 @@ import {
   withAlpha,
 } from "@/lib/chartTheme";
 import { formatMinorMoney } from "@/lib/format";
+import { ReportErrorAlert, ReportKpiCard, ReportLoadingState } from "./ReportPrimitives";
 
 export interface VisualAnalyticsTabProps {
   report?: VisualAnalyticsReport_Serialize;
@@ -56,7 +57,7 @@ export function VisualAnalyticsTab({
 
     if (breakdownMode === "treemap") {
       return {
-        animationDuration: 240,
+        animationDuration: 220,
         tooltip: {
           ...buildChartTooltipStyle(theme),
           trigger: "item",
@@ -114,8 +115,8 @@ export function VisualAnalyticsTab({
 
     const ordered = items.slice(0, 10).reverse();
     return {
-      animationDuration: 240,
-      grid: { top: 12, right: 20, bottom: 24, left: 16, containLabel: true },
+      animationDuration: 220,
+      grid: { top: 10, right: 20, bottom: 22, left: 16, containLabel: true },
       tooltip: {
         ...buildChartTooltipStyle(theme),
         trigger: "axis",
@@ -213,10 +214,10 @@ export function VisualAnalyticsTab({
         },
       },
       calendar: {
-        top: 28,
+        top: 26,
         left: 34,
         right: 16,
-        bottom: 12,
+        bottom: 10,
         range: [report?.dateFrom ?? dateFrom, report?.dateTo ?? dateTo],
         cellSize: ["auto", 14],
         splitLine: { show: true, lineStyle: { color: theme.hairline, width: 1 } },
@@ -249,7 +250,7 @@ export function VisualAnalyticsTab({
 
     return {
       animationDuration: 220,
-      grid: { top: 16, right: 20, bottom: 24, left: 48, containLabel: true },
+      grid: { top: 14, right: 20, bottom: 22, left: 48, containLabel: true },
       tooltip: {
         ...buildChartTooltipStyle(theme),
         trigger: "axis",
@@ -315,69 +316,71 @@ export function VisualAnalyticsTab({
   }, [report, privacyMode]);
 
   return (
-    <div className="space-y-4">
+    <div className="space-y-3.5">
       {isError && (
-        <div
-          role="alert"
-          className="flex items-center justify-between gap-3 rounded-xs border border-negative-border bg-negative-subtle px-3.5 py-2.5 text-xs text-negative"
-        >
-          <span>{errorMessage ?? "Failed to compute Visual Analytics."}</span>
-          <Button size="xs" variant="secondary" onClick={onRetry}>
-            Retry
-          </Button>
-        </div>
+        <ReportErrorAlert
+          message={errorMessage ?? "Failed to compute Visual Analytics."}
+          onRetry={onRetry}
+        />
       )}
 
       {report && (
         <>
-          <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
-            <Panel className="px-4 py-3">
-              <div className="font-mono text-[10px] uppercase tracking-wider text-ink-muted">
-                Avg Monthly Burn
-              </div>
-              <div className="mt-1 font-mono text-base font-semibold text-negative tabular-nums">
-                {formatMinorMoney(
-                  report.avgMonthlyBurnMinor,
-                  report.baseExponent,
-                  report.baseSymbol,
-                  { privacyBlur: privacyMode },
-                )}
-              </div>
-            </Panel>
+          <div className="grid grid-cols-2 gap-2.5 lg:grid-cols-4">
+            <ReportKpiCard
+              label="Avg Monthly Burn"
+              value={formatMinorMoney(
+                report.avgMonthlyBurnMinor,
+                report.baseExponent,
+                report.baseSymbol,
+                { privacyBlur: privacyMode },
+              )}
+              valueClassName="text-negative"
+              subtitle="Period average outflow"
+            />
 
-            <Panel className="px-4 py-3">
-              <div className="font-mono text-[10px] uppercase tracking-wider text-ink-muted">
-                Liquid Assets
-              </div>
-              <div className="mt-1 font-mono text-base font-semibold text-accent tabular-nums">
-                {formatMinorMoney(
-                  report.liquidAssetsMinor,
-                  report.baseExponent,
-                  report.baseSymbol,
-                  { privacyBlur: privacyMode },
-                )}
-              </div>
-            </Panel>
+            <ReportKpiCard
+              label="Liquid Assets"
+              value={formatMinorMoney(
+                report.liquidAssetsMinor,
+                report.baseExponent,
+                report.baseSymbol,
+                { privacyBlur: privacyMode },
+              )}
+              valueClassName="text-accent"
+              subtitle="Active cash & bank balances"
+            />
 
-            <Panel className="px-4 py-3">
-              <div className="font-mono text-[10px] uppercase tracking-wider text-ink-muted">
-                Estimated Cash Runway
-              </div>
-              <div className="mt-1 font-mono text-base font-semibold text-ink tabular-nums">
-                {privacyMode
+            <ReportKpiCard
+              label="Estimated Cash Runway"
+              value={
+                privacyMode
                   ? "••••••"
                   : report.runwayMonths
                     ? `${report.runwayMonths} mo`
-                    : "No Net Burn"}
-              </div>
-            </Panel>
+                    : "No Net Burn"
+              }
+              subtitle="Liquid assets / monthly burn"
+            />
+
+            <ReportKpiCard
+              label="Analytics Scope"
+              value={`${report.expenseBreakdown.length} categories`}
+              subtitle={`${report.currencyExposure.length} active ${report.currencyExposure.length === 1 ? "currency" : "currencies"} · ${report.dailySpending.length} active days`}
+            />
           </div>
 
-          <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
-            <Panel>
+          <div className="grid grid-cols-1 gap-3.5 lg:grid-cols-2">
+            <Panel className="overflow-hidden">
               <PanelHeader
-                title="Expense Breakdown"
-                description="Spending categories grouped by 2-segment account prefix"
+                title={
+                  <span className="inline-flex items-center gap-2">
+                    <span>Expense Breakdown</span>
+                    <Badge tone="neutral" mono size="xs">
+                      {report.expenseBreakdown.length}
+                    </Badge>
+                  </span>
+                }
                 actions={
                   <div className="inline-flex items-center rounded-xs border border-hairline bg-canvas p-0.5">
                     <button
@@ -385,8 +388,8 @@ export function VisualAnalyticsTab({
                       onClick={() => setBreakdownMode("bar")}
                       className={
                         breakdownMode === "bar"
-                          ? "rounded-xs bg-elevated px-2 py-0.5 text-[11px] font-medium text-ink cursor-pointer"
-                          : "rounded-xs px-2 py-0.5 text-[11px] text-ink-muted hover:text-ink cursor-pointer"
+                          ? "h-5 rounded-xs bg-elevated px-2 text-[11px] font-medium text-ink shadow-[inset_0_0_0_1px_var(--color-hairline-strong)] cursor-pointer"
+                          : "h-5 rounded-xs px-2 text-[11px] text-ink-muted hover:text-ink cursor-pointer"
                       }
                     >
                       Bar
@@ -396,8 +399,8 @@ export function VisualAnalyticsTab({
                       onClick={() => setBreakdownMode("treemap")}
                       className={
                         breakdownMode === "treemap"
-                          ? "rounded-xs bg-elevated px-2 py-0.5 text-[11px] font-medium text-ink cursor-pointer"
-                          : "rounded-xs px-2 py-0.5 text-[11px] text-ink-muted hover:text-ink cursor-pointer"
+                          ? "h-5 rounded-xs bg-elevated px-2 text-[11px] font-medium text-ink shadow-[inset_0_0_0_1px_var(--color-hairline-strong)] cursor-pointer"
+                          : "h-5 rounded-xs px-2 text-[11px] text-ink-muted hover:text-ink cursor-pointer"
                       }
                     >
                       Treemap
@@ -405,11 +408,11 @@ export function VisualAnalyticsTab({
                   </div>
                 }
               />
-              <PanelBody>
+              <PanelBody className="p-3">
                 <FinncaChart
                   option={expenseBreakdownOption}
                   ariaLabel="Expense breakdown chart"
-                  height={250}
+                  height={235}
                   loading={isLoading}
                   empty={!isLoading && report.expenseBreakdown.length === 0}
                   emptyMessage="No posted expense categories in this date range."
@@ -418,16 +421,27 @@ export function VisualAnalyticsTab({
               </PanelBody>
             </Panel>
 
-            <Panel>
+            <Panel className="overflow-hidden">
               <PanelHeader
-                title="Currency Exposure"
-                description="Net base-currency valuation across active vault currencies"
+                title={
+                  <span className="inline-flex items-center gap-2">
+                    <span>Currency Exposure</span>
+                    <Badge tone="neutral" mono size="xs">
+                      {report.currencyExposure.length}
+                    </Badge>
+                  </span>
+                }
+                actions={
+                  <span className="font-mono text-[10px] text-ink-muted">
+                    Net valuation ({report.baseCurrency})
+                  </span>
+                }
               />
-              <PanelBody>
+              <PanelBody className="p-3">
                 <FinncaChart
                   option={exposureOption}
                   ariaLabel="Currency exposure chart"
-                  height={250}
+                  height={235}
                   loading={isLoading}
                   empty={
                     !isLoading &&
@@ -440,16 +454,20 @@ export function VisualAnalyticsTab({
             </Panel>
           </div>
 
-          <Panel>
+          <Panel className="overflow-hidden">
             <PanelHeader
               title="Daily Spending Heatmap"
-              description={`Daily expense intensity across ${report.dateFrom} .. ${report.dateTo}`}
+              actions={
+                <span className="font-mono text-[10px] text-ink-muted tabular-nums">
+                  {report.dateFrom} → {report.dateTo}
+                </span>
+              }
             />
-            <PanelBody>
+            <PanelBody className="p-3">
               <FinncaChart
                 option={heatmapOption}
                 ariaLabel="Daily spending heatmap chart"
-                height={180}
+                height={168}
                 loading={isLoading}
                 empty={!isLoading && report.dailySpending.length === 0}
                 emptyMessage="No daily spending records in this period."
@@ -460,11 +478,7 @@ export function VisualAnalyticsTab({
         </>
       )}
 
-      {isLoading && !report && (
-        <Panel className="px-4 py-8 text-center font-mono text-xs text-ink-muted">
-          Computing Visual Analytics...
-        </Panel>
-      )}
+      {isLoading && !report && <ReportLoadingState label="Computing Visual Analytics..." />}
     </div>
   );
 }

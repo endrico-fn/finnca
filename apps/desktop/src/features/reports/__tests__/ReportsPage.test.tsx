@@ -359,7 +359,8 @@ describe("ReportsPage Financial Statements & Visual Analytics", () => {
 
     expect((await screen.findAllByText("$9,000.00")).length).toBeGreaterThan(0);
     expect(screen.getAllByText("$2,000.00").length).toBeGreaterThan(0);
-    expect(screen.getByText("+$7,000.00")).toBeInTheDocument();
+    expect(screen.getAllByText("+$7,000.00").length).toBeGreaterThanOrEqual(2);
+    expect(screen.getByText("77.8%")).toBeInTheDocument();
     expect(screen.getByText("€1,800.00")).toBeInTheDocument();
 
     await user.click(screen.getByRole("button", { name: /Compare Prior Period/i }));
