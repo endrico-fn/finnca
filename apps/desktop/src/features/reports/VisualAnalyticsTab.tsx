@@ -3,7 +3,6 @@ import {
   Button,
   FinncaChart,
   type FinncaChartOption,
-  Input,
   Panel,
   PanelBody,
   PanelHeader,
@@ -28,9 +27,6 @@ export interface VisualAnalyticsTabProps {
   onRetry: () => void;
   dateFrom: string;
   dateTo: string;
-  onDateFromChange: (value: string) => void;
-  onDateToChange: (value: string) => void;
-  onApplyPreset: (preset: "MTD" | "QTD" | "YTD") => void;
   privacyMode: boolean;
 }
 
@@ -47,9 +43,6 @@ export function VisualAnalyticsTab({
   onRetry,
   dateFrom,
   dateTo,
-  onDateFromChange,
-  onDateToChange,
-  onApplyPreset,
   privacyMode,
 }: VisualAnalyticsTabProps) {
   const [breakdownMode, setBreakdownMode] = useState<BreakdownChartMode>("bar");
@@ -323,56 +316,6 @@ export function VisualAnalyticsTab({
 
   return (
     <div className="space-y-4">
-      <div className="flex flex-wrap items-end justify-between gap-3 rounded-xs border border-hairline bg-surface px-4 py-3">
-        <div className="flex flex-wrap items-end gap-3">
-          <div className="space-y-1">
-            <label
-              htmlFor="analytics-date-from"
-              className="block font-mono text-[10px] uppercase tracking-wider text-ink-muted"
-            >
-              From Date
-            </label>
-            <Input
-              id="analytics-date-from"
-              type="date"
-              inputSize="sm"
-              mono
-              value={dateFrom}
-              onChange={(event) => onDateFromChange(event.target.value)}
-            />
-          </div>
-          <div className="space-y-1">
-            <label
-              htmlFor="analytics-date-to"
-              className="block font-mono text-[10px] uppercase tracking-wider text-ink-muted"
-            >
-              To Date
-            </label>
-            <Input
-              id="analytics-date-to"
-              type="date"
-              inputSize="sm"
-              mono
-              value={dateTo}
-              onChange={(event) => onDateToChange(event.target.value)}
-            />
-          </div>
-          <div className="flex items-center gap-1">
-            {(["MTD", "QTD", "YTD"] as const).map((preset) => (
-              <Button
-                key={preset}
-                type="button"
-                size="xs"
-                variant="secondary"
-                onClick={() => onApplyPreset(preset)}
-              >
-                <span className="font-mono">{preset}</span>
-              </Button>
-            ))}
-          </div>
-        </div>
-      </div>
-
       {isError && (
         <div
           role="alert"

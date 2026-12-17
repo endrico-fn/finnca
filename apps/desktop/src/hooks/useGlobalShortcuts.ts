@@ -111,6 +111,7 @@ export function useGlobalShortcuts(options?: UseGlobalShortcutsOptions): void {
         event.altKey ||
         uiState.commandPaletteOpen ||
         uiState.vaultManagerOpen ||
+        uiState.entryComposerOpen ||
         document.querySelector('[role="dialog"]') !== null ||
         isEditableElement(event.target) ||
         isEditableElement(document.activeElement)

@@ -1,7 +1,8 @@
 import { useQuery } from "@tanstack/react-query";
-import { Download, FileJson } from "lucide-react";
+import { Download, FileJson, GitCompareArrows } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { Badge, Button, Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui";
+import { PageBody, PageFrame, PageHeader, PageToolbar } from "@/components/shell";
+import { Badge, Button, Input, Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui";
 import { MissingFxBanner } from "@/features/currencies";
 import { vaultSettingsQueryKey } from "@/features/ledger/queryKeys";
 import { commands } from "@/lib/bindings";
@@ -238,8 +239,8 @@ export function ReportsPage() {
   const showDateRangeWarning = (usesPeriodRange && !validRange) || (!usesPeriodRange && !validAsOf);
 
   return (
-    <div className="mx-auto flex w-full max-w-6xl flex-col gap-5 px-6 py-5">
-      <div className="flex flex-wrap items-start justify-between gap-4 border-b border-hairline pb-4">
+    <PageFrame>
+      <PageHeader>
         <div>
           <p className="font-mono text-[10px] uppercase tracking-[0.08em] text-ink-muted">
             {"WORKBENCH // REPORTS"}
@@ -279,121 +280,197 @@ export function ReportsPage() {
             Export JSON
           </Button>
         </div>
-      </div>
+      </PageHeader>
 
-      <MissingFxBanner
-        currencies={missingFxCurrencies}
-        onOpenCurrencies={() => setActiveRoute("currencies")}
-      />
+      <Tabs
+        value={activeTab}
+        onValueChange={(value) => setActiveTab(value as ReportTabId)}
+        className="flex min-h-0 flex-1 flex-col overflow-hidden"
+      >
+        <PageToolbar innerClassName="flex flex-wrap items-center justify-between gap-3">
+          <TabsList variant="segmented" aria-label="Financial statement views">
+            <TabsTrigger value="income">Income Statement</TabsTrigger>
+            <TabsTrigger value="balance">Balance Sheet</TabsTrigger>
+            <TabsTrigger value="cashflow">Cash Flow</TabsTrigger>
+            <TabsTrigger value="trial">Trial Balance</TabsTrigger>
+            <TabsTrigger value="analytics">Visual Analytics</TabsTrigger>
+          </TabsList>
 
-      {showDateRangeWarning && (
-        <div
-          role="alert"
-          className="rounded-xs border border-warning-border bg-warning-subtle px-3.5 py-2 text-xs text-warning"
-        >
-          {usesPeriodRange
-            ? "Enter valid YYYY-MM-DD dates where From Date is on or before To Date."
-            : "Enter a valid YYYY-MM-DD As of Date."}
-        </div>
-      )}
+          <div className="flex flex-wrap items-center gap-2">
+            {usesPeriodRange ? (
+              <>
+                <div className="flex items-center gap-1.5">
+                  <label
+                    htmlFor="reports-date-from"
+                    className="font-mono text-[10px] uppercase tracking-wider text-ink-muted"
+                  >
+                    From Date
+                  </label>
+                  <Input
+                    id="reports-date-from"
+                    type="date"
+                    inputSize="sm"
+                    mono
+                    value={dateFrom}
+                    onChange={(event) => handleDateFromChange(event.target.value)}
+                    containerClassName="w-36"
+                  />
+                </div>
+                <div className="flex items-center gap-1.5">
+                  <label
+                    htmlFor="reports-date-to"
+                    className="font-mono text-[10px] uppercase tracking-wider text-ink-muted"
+                  >
+                    To Date
+                  </label>
+                  <Input
+                    id="reports-date-to"
+                    type="date"
+                    inputSize="sm"
+                    mono
+                    value={dateTo}
+                    onChange={(event) => handleDateToChange(event.target.value)}
+                    containerClassName="w-36"
+                  />
+                </div>
+                <div className="flex items-center gap-1">
+                  {(["MTD", "QTD", "YTD"] as const).map((preset) => (
+                    <Button
+                      key={preset}
+                      type="button"
+                      size="xs"
+                      variant="secondary"
+                      onClick={() => handleApplyPreset(preset)}
+                    >
+                      <span className="font-mono">{preset}</span>
+                    </Button>
+                  ))}
+                </div>
+                {activeTab === "income" && (
+                  <Button
+                    type="button"
+                    size="xs"
+                    variant={comparePrior ? "primary" : "secondary"}
+                    aria-pressed={comparePrior}
+                    leftIcon={<GitCompareArrows className="h-3 w-3" />}
+                    onClick={() => setComparePrior((prev) => !prev)}
+                  >
+                    Compare Prior Period
+                  </Button>
+                )}
+              </>
+            ) : (
+              <div className="flex items-center gap-1.5">
+                <label
+                  htmlFor="reports-as-of-date"
+                  className="font-mono text-[10px] uppercase tracking-wider text-ink-muted"
+                >
+                  As of Date
+                </label>
+                <Input
+                  id="reports-as-of-date"
+                  type="date"
+                  inputSize="sm"
+                  mono
+                  value={asOfDate}
+                  onChange={(event) => setAsOfDate(event.target.value)}
+                  containerClassName="w-36"
+                />
+              </div>
+            )}
+          </div>
+        </PageToolbar>
 
-      <Tabs value={activeTab} onValueChange={(value) => setActiveTab(value as ReportTabId)}>
-        <TabsList variant="segmented" aria-label="Financial statement views">
-          <TabsTrigger value="income">Income Statement</TabsTrigger>
-          <TabsTrigger value="balance">Balance Sheet</TabsTrigger>
-          <TabsTrigger value="cashflow">Cash Flow</TabsTrigger>
-          <TabsTrigger value="trial">Trial Balance</TabsTrigger>
-          <TabsTrigger value="analytics">Visual Analytics</TabsTrigger>
-        </TabsList>
-
-        <TabsContent value="income">
-          <IncomeStatementTab
-            report={incomeQuery.data}
-            isLoading={incomeQuery.isLoading}
-            isError={incomeQuery.isError}
-            errorMessage={
-              incomeQuery.error instanceof Error ? incomeQuery.error.message : undefined
-            }
-            onRetry={() => void incomeQuery.refetch()}
-            dateFrom={dateFrom}
-            dateTo={dateTo}
-            onDateFromChange={handleDateFromChange}
-            onDateToChange={handleDateToChange}
-            onApplyPreset={handleApplyPreset}
-            comparePrior={comparePrior}
-            onComparePriorChange={setComparePrior}
-            privacyMode={privacyMode}
-            onDrilldownPath={openLedgerForAccount}
+        <PageBody scroll="panel" innerClassName="flex flex-col gap-4">
+          <MissingFxBanner
+            currencies={missingFxCurrencies}
+            onOpenCurrencies={() => setActiveRoute("currencies")}
           />
-        </TabsContent>
 
-        <TabsContent value="balance">
-          <BalanceSheetTab
-            report={balanceQuery.data}
-            isLoading={balanceQuery.isLoading}
-            isError={balanceQuery.isError}
-            errorMessage={
-              balanceQuery.error instanceof Error ? balanceQuery.error.message : undefined
-            }
-            onRetry={() => void balanceQuery.refetch()}
-            asOfDate={asOfDate}
-            onAsOfDateChange={setAsOfDate}
-            privacyMode={privacyMode}
-            onDrilldownPath={openLedgerForAccount}
-          />
-        </TabsContent>
+          {showDateRangeWarning && (
+            <div
+              role="alert"
+              className="rounded-xs border border-warning-border bg-warning-subtle px-3.5 py-2 text-xs text-warning"
+            >
+              {usesPeriodRange
+                ? "Enter valid YYYY-MM-DD dates where From Date is on or before To Date."
+                : "Enter a valid YYYY-MM-DD As of Date."}
+            </div>
+          )}
 
-        <TabsContent value="cashflow">
-          <CashFlowTab
-            report={cashFlowQuery.data}
-            isLoading={cashFlowQuery.isLoading}
-            isError={cashFlowQuery.isError}
-            errorMessage={
-              cashFlowQuery.error instanceof Error ? cashFlowQuery.error.message : undefined
-            }
-            onRetry={() => void cashFlowQuery.refetch()}
-            dateFrom={dateFrom}
-            dateTo={dateTo}
-            onDateFromChange={handleDateFromChange}
-            onDateToChange={handleDateToChange}
-            onApplyPreset={handleApplyPreset}
-            privacyMode={privacyMode}
-            onDrilldownPath={openLedgerForAccount}
-          />
-        </TabsContent>
+          <TabsContent value="income" className="mt-0">
+            <IncomeStatementTab
+              report={incomeQuery.data}
+              isLoading={incomeQuery.isLoading}
+              isError={incomeQuery.isError}
+              errorMessage={
+                incomeQuery.error instanceof Error ? incomeQuery.error.message : undefined
+              }
+              onRetry={() => void incomeQuery.refetch()}
+              comparePrior={comparePrior}
+              privacyMode={privacyMode}
+              onDrilldownPath={openLedgerForAccount}
+            />
+          </TabsContent>
 
-        <TabsContent value="trial">
-          <TrialBalanceTab
-            report={trialQuery.data}
-            isLoading={trialQuery.isLoading}
-            isError={trialQuery.isError}
-            errorMessage={trialQuery.error instanceof Error ? trialQuery.error.message : undefined}
-            onRetry={() => void trialQuery.refetch()}
-            asOfDate={asOfDate}
-            onAsOfDateChange={setAsOfDate}
-            privacyMode={privacyMode}
-            onDrilldownPath={openLedgerForAccount}
-          />
-        </TabsContent>
+          <TabsContent value="balance" className="mt-0">
+            <BalanceSheetTab
+              report={balanceQuery.data}
+              isLoading={balanceQuery.isLoading}
+              isError={balanceQuery.isError}
+              errorMessage={
+                balanceQuery.error instanceof Error ? balanceQuery.error.message : undefined
+              }
+              onRetry={() => void balanceQuery.refetch()}
+              privacyMode={privacyMode}
+              onDrilldownPath={openLedgerForAccount}
+            />
+          </TabsContent>
 
-        <TabsContent value="analytics">
-          <VisualAnalyticsTab
-            report={analyticsQuery.data}
-            isLoading={analyticsQuery.isLoading}
-            isError={analyticsQuery.isError}
-            errorMessage={
-              analyticsQuery.error instanceof Error ? analyticsQuery.error.message : undefined
-            }
-            onRetry={() => void analyticsQuery.refetch()}
-            dateFrom={dateFrom}
-            dateTo={dateTo}
-            onDateFromChange={handleDateFromChange}
-            onDateToChange={handleDateToChange}
-            onApplyPreset={handleApplyPreset}
-            privacyMode={privacyMode}
-          />
-        </TabsContent>
+          <TabsContent value="cashflow" className="mt-0">
+            <CashFlowTab
+              report={cashFlowQuery.data}
+              isLoading={cashFlowQuery.isLoading}
+              isError={cashFlowQuery.isError}
+              errorMessage={
+                cashFlowQuery.error instanceof Error ? cashFlowQuery.error.message : undefined
+              }
+              onRetry={() => void cashFlowQuery.refetch()}
+              privacyMode={privacyMode}
+              onDrilldownPath={openLedgerForAccount}
+            />
+          </TabsContent>
+
+          <TabsContent value="trial" className="mt-0">
+            <TrialBalanceTab
+              report={trialQuery.data}
+              isLoading={trialQuery.isLoading}
+              isError={trialQuery.isError}
+              errorMessage={
+                trialQuery.error instanceof Error ? trialQuery.error.message : undefined
+              }
+              onRetry={() => void trialQuery.refetch()}
+              privacyMode={privacyMode}
+              onDrilldownPath={openLedgerForAccount}
+            />
+          </TabsContent>
+
+          <TabsContent value="analytics" className="mt-0">
+            <VisualAnalyticsTab
+              report={analyticsQuery.data}
+              isLoading={analyticsQuery.isLoading}
+              isError={analyticsQuery.isError}
+              errorMessage={
+                analyticsQuery.error instanceof Error ? analyticsQuery.error.message : undefined
+              }
+              onRetry={() => void analyticsQuery.refetch()}
+              dateFrom={dateFrom}
+              dateTo={dateTo}
+              privacyMode={privacyMode}
+            />
+          </TabsContent>
+        </PageBody>
       </Tabs>
-    </div>
+    </PageFrame>
   );
 }

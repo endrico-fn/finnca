@@ -1,5 +1,5 @@
 import { useQuery } from "@tanstack/react-query";
-import { Archive, ArchiveRestore, ArrowUpRight, Lock, Save, Scale } from "lucide-react";
+import { Archive, ArchiveRestore, ArrowUpRight, Lock, Save, Scale, Trash2 } from "lucide-react";
 import { type FormEvent, useEffect, useMemo, useRef, useState } from "react";
 import {
   AccountPathDisplay,
@@ -11,6 +11,10 @@ import {
   Input,
   InspectorDrawer,
   Status,
+  Tooltip,
+  TooltipContent,
+  TooltipProvider,
+  TooltipTrigger,
 } from "@/components/ui";
 import {
   type AccountListItem,
@@ -168,9 +172,12 @@ export function AccountInspectorDrawer({
   const [editError, setEditError] = useState<string | null>(null);
   const [isSaving, setIsSaving] = useState(false);
   const [isArchiving, setIsArchiving] = useState(false);
+  const [confirmDeleteOpen, setConfirmDeleteOpen] = useState(false);
+  const [isDeleting, setIsDeleting] = useState(false);
   const [reconcileOpen, setReconcileOpen] = useState(false);
 
   useEffect(() => {
+    setConfirmDeleteOpen(false);
     if (!accountId) {
       setReconcileOpen(false);
     }
@@ -324,6 +331,42 @@ export function AccountInspectorDrawer({
       );
     } finally {
       setIsArchiving(false);
+    }
+  };
+
+  const canDeleteAccount = Boolean(account && !account.isSystem && account.postingCount === 0);
+  const deleteDisabledReason = account?.isSystem
+    ? "System FX accounts cannot be deleted."
+    : "Accounts with recorded postings cannot be deleted — archive instead to preserve audit history.";
+
+  const handleConfirmDelete = async () => {
+    if (!account || !canDeleteAccount) {
+      return;
+    }
+
+    setEditError(null);
+    setIsDeleting(true);
+    try {
+      const result = await commands.deleteAccount(account.id);
+      if (result.status === "error") {
+        setEditError(formatFinncaError(result.error));
+        setConfirmDeleteOpen(false);
+        return;
+      }
+
+      await queryClient.invalidateQueries({ queryKey: ACCOUNTS_QUERY_KEY });
+      pushToast({
+        tone: "positive",
+        title: "Account deleted",
+        description: account.path,
+      });
+      setConfirmDeleteOpen(false);
+      onClose();
+    } catch (error) {
+      setEditError(error instanceof Error ? error.message : "Failed to delete account.");
+      setConfirmDeleteOpen(false);
+    } finally {
+      setIsDeleting(false);
     }
   };
 
@@ -518,35 +561,103 @@ export function AccountInspectorDrawer({
               <FieldError>{editError}</FieldError>
 
               <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
-                <Button
-                  type="button"
-                  variant={account.isArchived ? "secondary" : "danger"}
-                  size="xs"
-                  leftIcon={
-                    account.isArchived ? (
-                      <ArchiveRestore className="h-3.5 w-3.5" />
-                    ) : (
-                      <Archive className="h-3.5 w-3.5" />
-                    )
-                  }
-                  disabled={account.isSystem || isSaving || isArchiving}
-                  loading={isArchiving}
-                  onClick={() => void handleToggleArchive()}
-                >
-                  {account.isArchived ? "Restore Account" : "Archive Account"}
-                </Button>
+                <div className="flex flex-wrap items-center gap-1.5">
+                  <Button
+                    type="button"
+                    variant={account.isArchived ? "secondary" : "danger"}
+                    size="xs"
+                    leftIcon={
+                      account.isArchived ? (
+                        <ArchiveRestore className="h-3.5 w-3.5" />
+                      ) : (
+                        <Archive className="h-3.5 w-3.5" />
+                      )
+                    }
+                    disabled={account.isSystem || isSaving || isArchiving || isDeleting}
+                    loading={isArchiving}
+                    onClick={() => void handleToggleArchive()}
+                  >
+                    {account.isArchived ? "Restore Account" : "Archive Account"}
+                  </Button>
+
+                  {canDeleteAccount ? (
+                    <Button
+                      type="button"
+                      variant="danger"
+                      size="xs"
+                      leftIcon={<Trash2 className="h-3.5 w-3.5" />}
+                      disabled={isSaving || isArchiving || isDeleting}
+                      onClick={() => {
+                        setEditError(null);
+                        setConfirmDeleteOpen((prev) => !prev);
+                      }}
+                    >
+                      Delete Account
+                    </Button>
+                  ) : (
+                    <TooltipProvider>
+                      <Tooltip>
+                        <TooltipTrigger asChild>
+                          <span className="inline-flex">
+                            <Button
+                              type="button"
+                              variant="danger"
+                              size="xs"
+                              leftIcon={<Trash2 className="h-3.5 w-3.5" />}
+                              disabled
+                              title={deleteDisabledReason}
+                            >
+                              Delete Account
+                            </Button>
+                          </span>
+                        </TooltipTrigger>
+                        <TooltipContent>{deleteDisabledReason}</TooltipContent>
+                      </Tooltip>
+                    </TooltipProvider>
+                  )}
+                </div>
 
                 <Button
                   type="submit"
                   variant="primary"
                   size="xs"
                   leftIcon={<Save className="h-3.5 w-3.5" />}
-                  disabled={account.isSystem || !isDirty || isSaving || isArchiving}
+                  disabled={account.isSystem || !isDirty || isSaving || isArchiving || isDeleting}
                   loading={isSaving}
                 >
                   Save Changes
                 </Button>
               </div>
+
+              {confirmDeleteOpen && canDeleteAccount && (
+                <div
+                  role="alertdialog"
+                  aria-label="Confirm delete account"
+                  className="flex flex-wrap items-center justify-between gap-2 rounded-xs border border-negative-border bg-negative-subtle px-3 py-2 text-xs text-negative"
+                >
+                  <span>Permanently delete this unused account?</span>
+                  <div className="flex items-center gap-1.5">
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      size="xs"
+                      disabled={isDeleting}
+                      onClick={() => setConfirmDeleteOpen(false)}
+                    >
+                      Cancel
+                    </Button>
+                    <Button
+                      type="button"
+                      variant="danger"
+                      size="xs"
+                      loading={isDeleting}
+                      onClick={() => void handleConfirmDelete()}
+                    >
+                      Confirm Delete
+                    </Button>
+                  </div>
+                </div>
+              )}
             </form>
           </section>
 

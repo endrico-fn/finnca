@@ -1,6 +1,7 @@
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { ArrowRightLeft, Coins, Plus, Search, Trash2, X } from "lucide-react";
 import { useMemo, useState } from "react";
+import { PageBody, PageFrame, PageHeader, PageToolbar } from "@/components/shell";
 import {
   Badge,
   Button,
@@ -368,8 +369,8 @@ export function CurrenciesPage({ baseCurrency: propBaseCurrency }: CurrenciesPag
   const hasPairFilter = fromFilter !== ALL_PAIR_SENTINEL || toFilter !== ALL_PAIR_SENTINEL;
 
   return (
-    <div className="mx-auto flex w-full max-w-6xl flex-col gap-5 px-6 py-5">
-      <div className="flex flex-wrap items-start justify-between gap-4 border-b border-hairline pb-4">
+    <PageFrame>
+      <PageHeader>
         <div>
           <p className="font-mono text-[10px] uppercase tracking-[0.08em] text-ink-muted">
             {"WORKBENCH // CURRENCIES"}
@@ -406,10 +407,14 @@ export function CurrenciesPage({ baseCurrency: propBaseCurrency }: CurrenciesPag
             Record FX Rate
           </Button>
         </div>
-      </div>
+      </PageHeader>
 
-      <Tabs value={activeTab} onValueChange={(value) => setActiveTab(value as CurrenciesTab)}>
-        <div className="flex flex-wrap items-center justify-between gap-3">
+      <Tabs
+        value={activeTab}
+        onValueChange={(value) => setActiveTab(value as CurrenciesTab)}
+        className="flex min-h-0 flex-1 flex-col overflow-hidden"
+      >
+        <PageToolbar>
           <TabsList variant="segmented">
             <TabsTrigger value="fx">FX Rates & Exposure</TabsTrigger>
             <TabsTrigger value="catalog">
@@ -421,495 +426,520 @@ export function CurrenciesPage({ baseCurrency: propBaseCurrency }: CurrenciesPag
               )}
             </TabsTrigger>
           </TabsList>
-        </div>
+        </PageToolbar>
 
-        <TabsContent value="fx" className="space-y-4">
-          <MissingFxBanner currencies={exposure?.missingFxCurrencies ?? []} />
+        <PageBody scroll="panel">
+          <TabsContent value="fx" className="mt-0 space-y-4">
+            <MissingFxBanner currencies={exposure?.missingFxCurrencies ?? []} />
 
-          <Panel>
-            <PanelHeader
-              title={
-                <span className="inline-flex items-center gap-2">
-                  <span>FX Rate Trajectory</span>
-                  {trendSeries && (
-                    <Badge tone="accent" mono size="xs">
-                      {trendSeries.from} → {trendSeries.to}
-                    </Badge>
-                  )}
-                </span>
-              }
-              description={
-                trendSeries
-                  ? `${trendSeries.points.length} observation${trendSeries.points.length === 1 ? "" : "s"} plotted chronologically`
-                  : "Record an FX rate snapshot to visualize historical rate movements"
-              }
-              actions={
-                <div className="flex flex-wrap items-center gap-2">
-                  <div className="w-32">
-                    <Select value={fromFilter} onValueChange={setFromFilter}>
-                      <SelectTrigger
-                        aria-label="Filter source currency"
-                        className="h-7 text-xs font-mono"
-                      >
-                        <SelectValue placeholder="From" />
-                      </SelectTrigger>
-                      <SelectContent>
-                        <SelectItem value={ALL_PAIR_SENTINEL}>From: All</SelectItem>
-                        {activeCurrencies.map((currency) => (
-                          <SelectItem key={currency.code} value={currency.code}>
-                            <span className="font-mono">{currency.code}</span>
-                          </SelectItem>
-                        ))}
-                      </SelectContent>
-                    </Select>
-                  </div>
-
-                  <div className="w-32">
-                    <Select value={toFilter} onValueChange={setToFilter}>
-                      <SelectTrigger
-                        aria-label="Filter target currency"
-                        className="h-7 text-xs font-mono"
-                      >
-                        <SelectValue placeholder="To" />
-                      </SelectTrigger>
-                      <SelectContent>
-                        <SelectItem value={ALL_PAIR_SENTINEL}>To: All</SelectItem>
-                        {activeCurrencies.map((currency) => (
-                          <SelectItem key={currency.code} value={currency.code}>
-                            <span className="font-mono">{currency.code}</span>
-                          </SelectItem>
-                        ))}
-                      </SelectContent>
-                    </Select>
-                  </div>
-
-                  {hasPairFilter && (
-                    <Button
-                      type="button"
-                      size="xs"
-                      variant="ghost"
-                      leftIcon={<X className="h-3 w-3" />}
-                      onClick={() => {
-                        setFromFilter(ALL_PAIR_SENTINEL);
-                        setToFilter(ALL_PAIR_SENTINEL);
-                      }}
-                    >
-                      Clear
-                    </Button>
-                  )}
-                </div>
-              }
-            />
-            <PanelBody>
-              <FinncaChart
-                option={fxTrendOption}
-                ariaLabel={
-                  trendSeries
-                    ? `FX rate trend chart for ${trendSeries.from} to ${trendSeries.to}`
-                    : "FX rate trend chart"
-                }
-                height={230}
-                loading={fxRatesQuery.isLoading}
-                empty={!fxRatesQuery.isLoading && (!trendSeries || trendSeries.points.length === 0)}
-                emptyMessage="No FX rate observations match the selected currency pair."
-                testId="fx-trend-chart"
-              />
-            </PanelBody>
-          </Panel>
-
-          <Panel>
-            <PanelHeader
-              title="Multi-Currency FX Exposure Summary"
-              description="Net assets, liabilities, and Selinger Trading:FX clearing positions across active ledger currencies."
-            />
-            <PanelBody compact>
-              {fxExposureQuery.isError ? (
-                <div
-                  role="alert"
-                  className="flex items-center justify-between gap-3 rounded-xs border border-negative-border bg-negative-subtle px-3 py-2 text-xs text-negative"
-                >
-                  <span>
-                    {fxExposureQuery.error instanceof Error
-                      ? fxExposureQuery.error.message
-                      : "Failed to load FX exposure summary."}
+            <Panel>
+              <PanelHeader
+                title={
+                  <span className="inline-flex items-center gap-2">
+                    <span>FX Rate Trajectory</span>
+                    {trendSeries && (
+                      <Badge tone="accent" mono size="xs">
+                        {trendSeries.from} → {trendSeries.to}
+                      </Badge>
+                    )}
                   </span>
-                  <Button
-                    size="xs"
-                    variant="secondary"
-                    onClick={() => void fxExposureQuery.refetch()}
+                }
+                description={
+                  trendSeries
+                    ? `${trendSeries.points.length} observation${trendSeries.points.length === 1 ? "" : "s"} plotted chronologically`
+                    : "Record an FX rate snapshot to visualize historical rate movements"
+                }
+                actions={
+                  <div className="flex flex-wrap items-center gap-2">
+                    <div className="w-32">
+                      <Select value={fromFilter} onValueChange={setFromFilter}>
+                        <SelectTrigger
+                          aria-label="Filter source currency"
+                          className="h-7 text-xs font-mono"
+                        >
+                          <SelectValue placeholder="From" />
+                        </SelectTrigger>
+                        <SelectContent>
+                          <SelectItem value={ALL_PAIR_SENTINEL}>From: All</SelectItem>
+                          {activeCurrencies.map((currency) => (
+                            <SelectItem key={currency.code} value={currency.code}>
+                              <span className="font-mono">{currency.code}</span>
+                            </SelectItem>
+                          ))}
+                        </SelectContent>
+                      </Select>
+                    </div>
+
+                    <div className="w-32">
+                      <Select value={toFilter} onValueChange={setToFilter}>
+                        <SelectTrigger
+                          aria-label="Filter target currency"
+                          className="h-7 text-xs font-mono"
+                        >
+                          <SelectValue placeholder="To" />
+                        </SelectTrigger>
+                        <SelectContent>
+                          <SelectItem value={ALL_PAIR_SENTINEL}>To: All</SelectItem>
+                          {activeCurrencies.map((currency) => (
+                            <SelectItem key={currency.code} value={currency.code}>
+                              <span className="font-mono">{currency.code}</span>
+                            </SelectItem>
+                          ))}
+                        </SelectContent>
+                      </Select>
+                    </div>
+
+                    {hasPairFilter && (
+                      <Button
+                        type="button"
+                        size="xs"
+                        variant="ghost"
+                        leftIcon={<X className="h-3 w-3" />}
+                        onClick={() => {
+                          setFromFilter(ALL_PAIR_SENTINEL);
+                          setToFilter(ALL_PAIR_SENTINEL);
+                        }}
+                      >
+                        Clear
+                      </Button>
+                    )}
+                  </div>
+                }
+              />
+              <PanelBody>
+                <FinncaChart
+                  option={fxTrendOption}
+                  ariaLabel={
+                    trendSeries
+                      ? `FX rate trend chart for ${trendSeries.from} to ${trendSeries.to}`
+                      : "FX rate trend chart"
+                  }
+                  height={230}
+                  loading={fxRatesQuery.isLoading}
+                  empty={
+                    !fxRatesQuery.isLoading && (!trendSeries || trendSeries.points.length === 0)
+                  }
+                  emptyMessage="No FX rate observations match the selected currency pair."
+                  testId="fx-trend-chart"
+                />
+              </PanelBody>
+            </Panel>
+
+            <Panel>
+              <PanelHeader
+                title="Multi-Currency FX Exposure Summary"
+                description="Net assets, liabilities, and Selinger Trading:FX clearing positions across active ledger currencies."
+              />
+              <PanelBody compact>
+                {fxExposureQuery.isError ? (
+                  <div
+                    role="alert"
+                    className="flex items-center justify-between gap-3 rounded-xs border border-negative-border bg-negative-subtle px-3 py-2 text-xs text-negative"
                   >
-                    Retry
-                  </Button>
-                </div>
-              ) : (
-                <div className="overflow-x-auto">
-                  <table className="w-full border-collapse text-left text-xs">
-                    <thead>
-                      <tr className="border-b border-hairline font-mono text-[10px] uppercase tracking-wider text-ink-muted">
-                        <th className="px-3 py-2 font-medium">Currency</th>
-                        <th className="px-3 py-2 text-right font-medium">Assets</th>
-                        <th className="px-3 py-2 text-right font-medium">Liabilities</th>
-                        <th className="px-3 py-2 text-right font-medium">Net Native</th>
-                        <th className="px-3 py-2 text-right font-medium">Trading:FX Position</th>
-                        <th className="px-3 py-2 text-right font-medium">Latest Rate</th>
-                        <th className="px-3 py-2 text-right font-medium">Base Equivalent</th>
-                      </tr>
-                    </thead>
-                    <tbody className="divide-y divide-hairline">
-                      {(exposure?.items ?? []).map((item) => {
-                        const isBase = item.currencyCode === effectiveBaseCurrency;
-                        return (
-                          <tr key={item.currencyCode} className="hover:bg-hover/50">
-                            <td className="px-3 py-2">
-                              <div className="flex items-center gap-1.5">
-                                <span className="font-mono font-medium text-ink">
-                                  {item.currencyCode}
-                                </span>
-                                {isBase && (
-                                  <Badge tone="accent" mono size="xs">
-                                    BASE
-                                  </Badge>
+                    <span>
+                      {fxExposureQuery.error instanceof Error
+                        ? fxExposureQuery.error.message
+                        : "Failed to load FX exposure summary."}
+                    </span>
+                    <Button
+                      size="xs"
+                      variant="secondary"
+                      onClick={() => void fxExposureQuery.refetch()}
+                    >
+                      Retry
+                    </Button>
+                  </div>
+                ) : (
+                  <div className="overflow-x-auto">
+                    <table className="w-full border-collapse text-left text-xs">
+                      <thead>
+                        <tr className="border-b border-hairline font-mono text-[10px] uppercase tracking-wider text-ink-muted">
+                          <th className="px-3 py-2 font-medium">Currency</th>
+                          <th className="px-3 py-2 text-right font-medium">Assets</th>
+                          <th className="px-3 py-2 text-right font-medium">Liabilities</th>
+                          <th className="px-3 py-2 text-right font-medium">Net Native</th>
+                          <th className="px-3 py-2 text-right font-medium">Trading:FX Position</th>
+                          <th className="px-3 py-2 text-right font-medium">Latest Rate</th>
+                          <th className="px-3 py-2 text-right font-medium">Base Equivalent</th>
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y divide-hairline">
+                        {(exposure?.items ?? []).map((item) => {
+                          const isBase = item.currencyCode === effectiveBaseCurrency;
+                          return (
+                            <tr key={item.currencyCode} className="hover:bg-hover/50">
+                              <td className="px-3 py-2">
+                                <div className="flex items-center gap-1.5">
+                                  <span className="font-mono font-medium text-ink">
+                                    {item.currencyCode}
+                                  </span>
+                                  {isBase && (
+                                    <Badge tone="accent" mono size="xs">
+                                      BASE
+                                    </Badge>
+                                  )}
+                                </div>
+                              </td>
+                              <td className="px-3 py-2 text-right font-mono text-ink-secondary tabular-nums">
+                                {formatMinorMoney(item.assetsMinor, item.exponent, item.symbol, {
+                                  privacyBlur: privacyMode,
+                                })}
+                              </td>
+                              <td className="px-3 py-2 text-right font-mono text-ink-secondary tabular-nums">
+                                {formatMinorMoney(
+                                  item.liabilitiesMinor,
+                                  item.exponent,
+                                  item.symbol,
+                                  {
+                                    privacyBlur: privacyMode,
+                                  },
                                 )}
-                              </div>
-                            </td>
-                            <td className="px-3 py-2 text-right font-mono text-ink-secondary tabular-nums">
-                              {formatMinorMoney(item.assetsMinor, item.exponent, item.symbol, {
-                                privacyBlur: privacyMode,
-                              })}
-                            </td>
-                            <td className="px-3 py-2 text-right font-mono text-ink-secondary tabular-nums">
-                              {formatMinorMoney(item.liabilitiesMinor, item.exponent, item.symbol, {
-                                privacyBlur: privacyMode,
-                              })}
-                            </td>
+                              </td>
+                              <td
+                                className={cn(
+                                  "px-3 py-2 text-right font-mono font-medium tabular-nums",
+                                  privacyMode
+                                    ? "text-ink-muted"
+                                    : item.netNativeMinor >= 0
+                                      ? "text-positive"
+                                      : "text-negative",
+                                )}
+                              >
+                                {formatMinorMoney(item.netNativeMinor, item.exponent, item.symbol, {
+                                  showSign: true,
+                                  privacyBlur: privacyMode,
+                                })}
+                              </td>
+                              <td className="px-3 py-2 text-right font-mono text-ink-muted tabular-nums">
+                                {formatMinorMoney(
+                                  item.tradingPositionMinor,
+                                  item.exponent,
+                                  item.symbol,
+                                  { showSign: true, privacyBlur: privacyMode },
+                                )}
+                              </td>
+                              <td className="px-3 py-2 text-right font-mono tabular-nums">
+                                {isBase ? (
+                                  <span className="text-ink-muted">1.0 (BASE)</span>
+                                ) : item.latestRateDecimal ? (
+                                  <span className="text-ink-secondary">
+                                    1 {item.currencyCode} = {item.latestRateDecimal}{" "}
+                                    {effectiveBaseCurrency}
+                                  </span>
+                                ) : (
+                                  <button
+                                    type="button"
+                                    onClick={() =>
+                                      openRecordModalForPair(
+                                        item.currencyCode,
+                                        effectiveBaseCurrency,
+                                      )
+                                    }
+                                    className="inline-flex items-center gap-1 rounded-xs border border-warning-border bg-warning-subtle px-1.5 py-0.5 text-[10px] font-medium text-warning hover:bg-hover cursor-pointer"
+                                  >
+                                    Missing Rate · Set
+                                  </button>
+                                )}
+                              </td>
+                              <td className="px-3 py-2 text-right font-mono font-medium text-ink tabular-nums">
+                                {item.baseEquivalentMinor !== null && exposure
+                                  ? formatMinorMoney(
+                                      item.baseEquivalentMinor,
+                                      exposure.baseExponent,
+                                      exposure.baseSymbol,
+                                      { showSign: true, privacyBlur: privacyMode },
+                                    )
+                                  : "—"}
+                              </td>
+                            </tr>
+                          );
+                        })}
+                        {(exposure?.items ?? []).length === 0 && !fxExposureQuery.isLoading && (
+                          <tr>
                             <td
-                              className={cn(
-                                "px-3 py-2 text-right font-mono font-medium tabular-nums",
-                                privacyMode
-                                  ? "text-ink-muted"
-                                  : item.netNativeMinor >= 0
-                                    ? "text-positive"
-                                    : "text-negative",
-                              )}
+                              colSpan={7}
+                              className="px-3 py-6 text-center text-xs text-ink-muted"
                             >
-                              {formatMinorMoney(item.netNativeMinor, item.exponent, item.symbol, {
-                                showSign: true,
-                                privacyBlur: privacyMode,
-                              })}
-                            </td>
-                            <td className="px-3 py-2 text-right font-mono text-ink-muted tabular-nums">
-                              {formatMinorMoney(
-                                item.tradingPositionMinor,
-                                item.exponent,
-                                item.symbol,
-                                { showSign: true, privacyBlur: privacyMode },
-                              )}
-                            </td>
-                            <td className="px-3 py-2 text-right font-mono tabular-nums">
-                              {isBase ? (
-                                <span className="text-ink-muted">1.0 (BASE)</span>
-                              ) : item.latestRateDecimal ? (
-                                <span className="text-ink-secondary">
-                                  1 {item.currencyCode} = {item.latestRateDecimal}{" "}
-                                  {effectiveBaseCurrency}
-                                </span>
-                              ) : (
-                                <button
-                                  type="button"
-                                  onClick={() =>
-                                    openRecordModalForPair(item.currencyCode, effectiveBaseCurrency)
-                                  }
-                                  className="inline-flex items-center gap-1 rounded-xs border border-warning-border bg-warning-subtle px-1.5 py-0.5 text-[10px] font-medium text-warning hover:bg-hover cursor-pointer"
-                                >
-                                  Missing Rate · Set
-                                </button>
-                              )}
-                            </td>
-                            <td className="px-3 py-2 text-right font-mono font-medium text-ink tabular-nums">
-                              {item.baseEquivalentMinor !== null && exposure
-                                ? formatMinorMoney(
-                                    item.baseEquivalentMinor,
-                                    exposure.baseExponent,
-                                    exposure.baseSymbol,
-                                    { showSign: true, privacyBlur: privacyMode },
-                                  )
-                                : "—"}
+                              No posted multi-currency positions recorded yet.
                             </td>
                           </tr>
-                        );
-                      })}
-                      {(exposure?.items ?? []).length === 0 && !fxExposureQuery.isLoading && (
-                        <tr>
-                          <td colSpan={7} className="px-3 py-6 text-center text-xs text-ink-muted">
-                            No posted multi-currency positions recorded yet.
-                          </td>
-                        </tr>
-                      )}
-                    </tbody>
-                  </table>
-                </div>
-              )}
-            </PanelBody>
-          </Panel>
-
-          <Panel>
-            <PanelHeader
-              title="FX Rate Snapshot Ledger"
-              description="Recorded manual quotes and transaction-executed FX rates (Draft entries excluded)."
-            />
-            <PanelBody compact>
-              {fxRatesQuery.isError ? (
-                <div
-                  role="alert"
-                  className="flex items-center justify-between gap-3 rounded-xs border border-negative-border bg-negative-subtle px-3 py-2 text-xs text-negative"
-                >
-                  <span>
-                    {fxRatesQuery.error instanceof Error
-                      ? fxRatesQuery.error.message
-                      : "Failed to load FX rate snapshots."}
-                  </span>
-                  <Button size="xs" variant="secondary" onClick={() => void fxRatesQuery.refetch()}>
-                    Retry
-                  </Button>
-                </div>
-              ) : (
-                <div className="max-h-[340px] overflow-y-auto">
-                  <table className="w-full border-collapse text-left text-xs">
-                    <thead>
-                      <tr className="border-b border-hairline font-mono text-[10px] uppercase tracking-wider text-ink-muted">
-                        <th className="px-3 py-2 font-medium">Observed Date</th>
-                        <th className="px-3 py-2 font-medium">Pair</th>
-                        <th className="px-3 py-2 text-right font-medium">Rate</th>
-                        <th className="px-3 py-2 font-medium">Type</th>
-                        <th className="px-3 py-2 font-medium">Source</th>
-                        <th className="px-3 py-2 text-right font-medium">Action</th>
-                      </tr>
-                    </thead>
-                    <tbody className="divide-y divide-hairline">
-                      {fxRates.map((rate) => (
-                        <tr key={rate.id} className="hover:bg-hover/50">
-                          <td className="px-3 py-2 font-mono text-ink-secondary tabular-nums">
-                            {rate.observedAt}
-                          </td>
-                          <td className="px-3 py-2 font-mono font-medium text-ink">
-                            {rate.fromCurrency} → {rate.toCurrency}
-                          </td>
-                          <td className="px-3 py-2 text-right font-mono text-ink tabular-nums">
-                            {rate.rateDecimal}
-                          </td>
-                          <td className="px-3 py-2">
-                            <Badge tone={RATE_TYPE_BADGE_TONE[rate.rateType]} size="xs">
-                              {rate.rateType}
-                            </Badge>
-                          </td>
-                          <td className="px-3 py-2 font-mono text-[11px] text-ink-muted">
-                            {rate.source}
-                          </td>
-                          <td className="px-3 py-2 text-right">
-                            {rate.canDelete ? (
-                              <Button
-                                type="button"
-                                size="xs"
-                                variant="ghost"
-                                aria-label={`Delete FX rate ${rate.fromCurrency} to ${rate.toCurrency} on ${rate.observedAt}`}
-                                loading={pendingDeleteRateId === rate.id}
-                                onClick={() => deleteFxMutation.mutate(rate.id)}
-                                className="text-ink-muted hover:text-negative"
-                              >
-                                <Trash2 className="h-3.5 w-3.5" />
-                              </Button>
-                            ) : (
-                              <span
-                                title="Transaction-linked rates cannot be deleted"
-                                className="font-mono text-[10px] text-ink-subtle"
-                              >
-                                Locked
-                              </span>
-                            )}
-                          </td>
-                        </tr>
-                      ))}
-                      {fxRates.length === 0 && !fxRatesQuery.isLoading && (
-                        <tr>
-                          <td colSpan={6} className="px-3 py-6 text-center text-xs text-ink-muted">
-                            No FX rates recorded yet. Click "Record FX Rate" to add a snapshot.
-                          </td>
-                        </tr>
-                      )}
-                    </tbody>
-                  </table>
-                </div>
-              )}
-            </PanelBody>
-          </Panel>
-        </TabsContent>
-
-        <TabsContent value="catalog" className="space-y-4">
-          <Panel>
-            <PanelHeader
-              title={
-                <span className="inline-flex items-center gap-2">
-                  <Coins aria-hidden="true" className="h-4 w-4 text-accent" />
-                  <span>Vault Currency Catalog</span>
-                </span>
-              }
-              description={
-                allCurrenciesQuery.data
-                  ? `${allCurrencies.filter((c) => c.isActive).length} active of ${allCurrencies.length} registered currencies`
-                  : "Loading vault currency registry..."
-              }
-              actions={
-                <div className="flex flex-wrap items-center gap-2">
-                  <div className="inline-flex items-center rounded-xs border border-hairline bg-canvas p-0.5">
-                    {(["all", "active", "custom"] as const).map((mode) => (
-                      <button
-                        key={mode}
-                        type="button"
-                        onClick={() => setCatalogMode(mode)}
-                        className={cn(
-                          "rounded-xs px-2 py-0.5 text-[11px] font-medium capitalize transition-colors cursor-pointer",
-                          catalogMode === mode
-                            ? "bg-elevated text-ink shadow-[inset_0_0_0_1px_var(--color-hairline-strong)]"
-                            : "text-ink-muted hover:text-ink",
                         )}
-                      >
-                        {mode}
-                      </button>
-                    ))}
+                      </tbody>
+                    </table>
                   </div>
+                )}
+              </PanelBody>
+            </Panel>
 
-                  <div className="w-60">
-                    <Input
-                      inputSize="sm"
-                      value={catalogSearch}
-                      onChange={(event) => setCatalogSearch(event.target.value)}
-                      placeholder="Filter code, name, or symbol..."
-                      leadingSlot={<Search className="h-3.5 w-3.5" />}
-                    />
-                  </div>
-                </div>
-              }
-            />
-            <PanelBody compact>
-              {allCurrenciesQuery.isError ? (
-                <div
-                  role="alert"
-                  className="flex items-center justify-between gap-3 rounded-xs border border-negative-border bg-negative-subtle px-3 py-2 text-xs text-negative"
-                >
-                  <span>
-                    {allCurrenciesQuery.error instanceof Error
-                      ? allCurrenciesQuery.error.message
-                      : "Failed to load currency catalog."}
-                  </span>
-                  <Button
-                    size="xs"
-                    variant="secondary"
-                    onClick={() => void allCurrenciesQuery.refetch()}
+            <Panel>
+              <PanelHeader
+                title="FX Rate Snapshot Ledger"
+                description="Recorded manual quotes and transaction-executed FX rates (Draft entries excluded)."
+              />
+              <PanelBody compact>
+                {fxRatesQuery.isError ? (
+                  <div
+                    role="alert"
+                    className="flex items-center justify-between gap-3 rounded-xs border border-negative-border bg-negative-subtle px-3 py-2 text-xs text-negative"
                   >
-                    Retry
-                  </Button>
-                </div>
-              ) : (
-                <div className="max-h-[480px] overflow-y-auto">
-                  <table className="w-full border-collapse text-left text-xs">
-                    <thead>
-                      <tr className="border-b border-hairline font-mono text-[10px] uppercase tracking-wider text-ink-muted">
-                        <th className="px-3 py-2 font-medium">Code</th>
-                        <th className="px-3 py-2 font-medium">Name</th>
-                        <th className="px-3 py-2 font-medium">Symbol</th>
-                        <th className="px-3 py-2 font-medium">Minor Units</th>
-                        <th className="px-3 py-2 font-medium">Origin</th>
-                        <th className="px-3 py-2 text-right font-medium">Postings</th>
-                        <th className="px-3 py-2 font-medium">Status</th>
-                        <th className="px-3 py-2 text-right font-medium">Action</th>
-                      </tr>
-                    </thead>
-                    <tbody className="divide-y divide-hairline">
-                      {filteredCatalog.map((item) => {
-                        const cannotDisable =
-                          item.isActive && (item.isBase || item.postingCount > 0);
-                        const disableReason = item.isBase
-                          ? "Base reporting currency cannot be deactivated"
-                          : item.postingCount > 0
-                            ? "Referenced by existing ledger postings"
-                            : undefined;
-
-                        return (
-                          <tr key={item.code} className="hover:bg-hover/50">
+                    <span>
+                      {fxRatesQuery.error instanceof Error
+                        ? fxRatesQuery.error.message
+                        : "Failed to load FX rate snapshots."}
+                    </span>
+                    <Button
+                      size="xs"
+                      variant="secondary"
+                      onClick={() => void fxRatesQuery.refetch()}
+                    >
+                      Retry
+                    </Button>
+                  </div>
+                ) : (
+                  <div className="max-h-[340px] overflow-y-auto">
+                    <table className="w-full border-collapse text-left text-xs">
+                      <thead>
+                        <tr className="border-b border-hairline font-mono text-[10px] uppercase tracking-wider text-ink-muted">
+                          <th className="px-3 py-2 font-medium">Observed Date</th>
+                          <th className="px-3 py-2 font-medium">Pair</th>
+                          <th className="px-3 py-2 text-right font-medium">Rate</th>
+                          <th className="px-3 py-2 font-medium">Type</th>
+                          <th className="px-3 py-2 font-medium">Source</th>
+                          <th className="px-3 py-2 text-right font-medium">Action</th>
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y divide-hairline">
+                        {fxRates.map((rate) => (
+                          <tr key={rate.id} className="hover:bg-hover/50">
+                            <td className="px-3 py-2 font-mono text-ink-secondary tabular-nums">
+                              {rate.observedAt}
+                            </td>
                             <td className="px-3 py-2 font-mono font-medium text-ink">
-                              <span className="inline-flex items-center gap-1.5">
-                                {item.code}
-                                {item.isBase && (
-                                  <Badge tone="accent" mono size="xs">
-                                    BASE
-                                  </Badge>
-                                )}
-                              </span>
+                              {rate.fromCurrency} → {rate.toCurrency}
                             </td>
-                            <td className="px-3 py-2 text-ink-secondary">{item.name}</td>
-                            <td className="px-3 py-2 font-mono text-ink-muted">{item.symbol}</td>
-                            <td className="px-3 py-2 font-mono text-ink-muted tabular-nums">
-                              10^{item.exponent}
+                            <td className="px-3 py-2 text-right font-mono text-ink tabular-nums">
+                              {rate.rateDecimal}
                             </td>
                             <td className="px-3 py-2">
-                              {item.isCustom ? (
-                                <Badge tone="info" size="xs">
-                                  Custom
-                                </Badge>
-                              ) : (
-                                <Badge tone="neutral" size="xs">
-                                  ISO-4217
-                                </Badge>
-                              )}
-                            </td>
-                            <td className="px-3 py-2 text-right font-mono text-ink-muted tabular-nums">
-                              {item.postingCount}
-                            </td>
-                            <td className="px-3 py-2">
-                              <Badge tone={item.isActive ? "positive" : "neutral"} size="xs">
-                                {item.isActive ? "Active" : "Inactive"}
+                              <Badge tone={RATE_TYPE_BADGE_TONE[rate.rateType]} size="xs">
+                                {rate.rateType}
                               </Badge>
                             </td>
+                            <td className="px-3 py-2 font-mono text-[11px] text-ink-muted">
+                              {rate.source}
+                            </td>
                             <td className="px-3 py-2 text-right">
-                              <Button
-                                type="button"
-                                size="xs"
-                                variant={item.isActive ? "ghost" : "secondary"}
-                                disabled={cannotDisable}
-                                loading={pendingToggleCode === item.code}
-                                title={disableReason}
-                                aria-label={
-                                  item.isActive
-                                    ? `Deactivate ${item.code}`
-                                    : `Activate ${item.code}`
-                                }
-                                onClick={() =>
-                                  toggleCurrencyMutation.mutate({
-                                    code: item.code,
-                                    active: !item.isActive,
-                                  })
-                                }
-                              >
-                                {item.isActive ? "Deactivate" : "Activate"}
-                              </Button>
+                              {rate.canDelete ? (
+                                <Button
+                                  type="button"
+                                  size="xs"
+                                  variant="ghost"
+                                  aria-label={`Delete FX rate ${rate.fromCurrency} to ${rate.toCurrency} on ${rate.observedAt}`}
+                                  loading={pendingDeleteRateId === rate.id}
+                                  onClick={() => deleteFxMutation.mutate(rate.id)}
+                                  className="text-ink-muted hover:text-negative"
+                                >
+                                  <Trash2 className="h-3.5 w-3.5" />
+                                </Button>
+                              ) : (
+                                <span
+                                  title="Transaction-linked rates cannot be deleted"
+                                  className="font-mono text-[10px] text-ink-subtle"
+                                >
+                                  Locked
+                                </span>
+                              )}
                             </td>
                           </tr>
-                        );
-                      })}
-                      {filteredCatalog.length === 0 && !allCurrenciesQuery.isLoading && (
-                        <tr>
-                          <td colSpan={8} className="px-3 py-6 text-center text-xs text-ink-muted">
-                            No currencies match "{catalogSearch}".
-                          </td>
+                        ))}
+                        {fxRates.length === 0 && !fxRatesQuery.isLoading && (
+                          <tr>
+                            <td
+                              colSpan={6}
+                              className="px-3 py-6 text-center text-xs text-ink-muted"
+                            >
+                              No FX rates recorded yet. Click "Record FX Rate" to add a snapshot.
+                            </td>
+                          </tr>
+                        )}
+                      </tbody>
+                    </table>
+                  </div>
+                )}
+              </PanelBody>
+            </Panel>
+          </TabsContent>
+
+          <TabsContent value="catalog" className="mt-0 space-y-4">
+            <Panel>
+              <PanelHeader
+                title={
+                  <span className="inline-flex items-center gap-2">
+                    <Coins aria-hidden="true" className="h-4 w-4 text-accent" />
+                    <span>Vault Currency Catalog</span>
+                  </span>
+                }
+                description={
+                  allCurrenciesQuery.data
+                    ? `${allCurrencies.filter((c) => c.isActive).length} active of ${allCurrencies.length} registered currencies`
+                    : "Loading vault currency registry..."
+                }
+                actions={
+                  <div className="flex flex-wrap items-center gap-2">
+                    <div className="inline-flex items-center rounded-xs border border-hairline bg-canvas p-0.5">
+                      {(["all", "active", "custom"] as const).map((mode) => (
+                        <button
+                          key={mode}
+                          type="button"
+                          onClick={() => setCatalogMode(mode)}
+                          className={cn(
+                            "rounded-xs px-2 py-0.5 text-[11px] font-medium capitalize transition-colors cursor-pointer",
+                            catalogMode === mode
+                              ? "bg-elevated text-ink shadow-[inset_0_0_0_1px_var(--color-hairline-strong)]"
+                              : "text-ink-muted hover:text-ink",
+                          )}
+                        >
+                          {mode}
+                        </button>
+                      ))}
+                    </div>
+
+                    <div className="w-60">
+                      <Input
+                        inputSize="sm"
+                        value={catalogSearch}
+                        onChange={(event) => setCatalogSearch(event.target.value)}
+                        placeholder="Filter code, name, or symbol..."
+                        leadingSlot={<Search className="h-3.5 w-3.5" />}
+                      />
+                    </div>
+                  </div>
+                }
+              />
+              <PanelBody compact>
+                {allCurrenciesQuery.isError ? (
+                  <div
+                    role="alert"
+                    className="flex items-center justify-between gap-3 rounded-xs border border-negative-border bg-negative-subtle px-3 py-2 text-xs text-negative"
+                  >
+                    <span>
+                      {allCurrenciesQuery.error instanceof Error
+                        ? allCurrenciesQuery.error.message
+                        : "Failed to load currency catalog."}
+                    </span>
+                    <Button
+                      size="xs"
+                      variant="secondary"
+                      onClick={() => void allCurrenciesQuery.refetch()}
+                    >
+                      Retry
+                    </Button>
+                  </div>
+                ) : (
+                  <div className="max-h-[480px] overflow-y-auto">
+                    <table className="w-full border-collapse text-left text-xs">
+                      <thead>
+                        <tr className="border-b border-hairline font-mono text-[10px] uppercase tracking-wider text-ink-muted">
+                          <th className="px-3 py-2 font-medium">Code</th>
+                          <th className="px-3 py-2 font-medium">Name</th>
+                          <th className="px-3 py-2 font-medium">Symbol</th>
+                          <th className="px-3 py-2 font-medium">Minor Units</th>
+                          <th className="px-3 py-2 font-medium">Origin</th>
+                          <th className="px-3 py-2 text-right font-medium">Postings</th>
+                          <th className="px-3 py-2 font-medium">Status</th>
+                          <th className="px-3 py-2 text-right font-medium">Action</th>
                         </tr>
-                      )}
-                    </tbody>
-                  </table>
-                </div>
-              )}
-            </PanelBody>
-          </Panel>
-        </TabsContent>
+                      </thead>
+                      <tbody className="divide-y divide-hairline">
+                        {filteredCatalog.map((item) => {
+                          const cannotDisable =
+                            item.isActive && (item.isBase || item.postingCount > 0);
+                          const disableReason = item.isBase
+                            ? "Base reporting currency cannot be deactivated"
+                            : item.postingCount > 0
+                              ? "Referenced by existing ledger postings"
+                              : undefined;
+
+                          return (
+                            <tr key={item.code} className="hover:bg-hover/50">
+                              <td className="px-3 py-2 font-mono font-medium text-ink">
+                                <span className="inline-flex items-center gap-1.5">
+                                  {item.code}
+                                  {item.isBase && (
+                                    <Badge tone="accent" mono size="xs">
+                                      BASE
+                                    </Badge>
+                                  )}
+                                </span>
+                              </td>
+                              <td className="px-3 py-2 text-ink-secondary">{item.name}</td>
+                              <td className="px-3 py-2 font-mono text-ink-muted">{item.symbol}</td>
+                              <td className="px-3 py-2 font-mono text-ink-muted tabular-nums">
+                                10^{item.exponent}
+                              </td>
+                              <td className="px-3 py-2">
+                                {item.isCustom ? (
+                                  <Badge tone="info" size="xs">
+                                    Custom
+                                  </Badge>
+                                ) : (
+                                  <Badge tone="neutral" size="xs">
+                                    ISO-4217
+                                  </Badge>
+                                )}
+                              </td>
+                              <td className="px-3 py-2 text-right font-mono text-ink-muted tabular-nums">
+                                {item.postingCount}
+                              </td>
+                              <td className="px-3 py-2">
+                                <Badge tone={item.isActive ? "positive" : "neutral"} size="xs">
+                                  {item.isActive ? "Active" : "Inactive"}
+                                </Badge>
+                              </td>
+                              <td className="px-3 py-2 text-right">
+                                <Button
+                                  type="button"
+                                  size="xs"
+                                  variant={item.isActive ? "ghost" : "secondary"}
+                                  disabled={cannotDisable}
+                                  loading={pendingToggleCode === item.code}
+                                  title={disableReason}
+                                  aria-label={
+                                    item.isActive
+                                      ? `Deactivate ${item.code}`
+                                      : `Activate ${item.code}`
+                                  }
+                                  onClick={() =>
+                                    toggleCurrencyMutation.mutate({
+                                      code: item.code,
+                                      active: !item.isActive,
+                                    })
+                                  }
+                                >
+                                  {item.isActive ? "Deactivate" : "Activate"}
+                                </Button>
+                              </td>
+                            </tr>
+                          );
+                        })}
+                        {filteredCatalog.length === 0 && !allCurrenciesQuery.isLoading && (
+                          <tr>
+                            <td
+                              colSpan={8}
+                              className="px-3 py-6 text-center text-xs text-ink-muted"
+                            >
+                              No currencies match "{catalogSearch}".
+                            </td>
+                          </tr>
+                        )}
+                      </tbody>
+                    </table>
+                  </div>
+                )}
+              </PanelBody>
+            </Panel>
+          </TabsContent>
+        </PageBody>
       </Tabs>
 
       <RecordFxRateModal
@@ -922,6 +952,6 @@ export function CurrenciesPage({ baseCurrency: propBaseCurrency }: CurrenciesPag
       />
 
       <AddCustomCurrencyModal open={customModalOpen} onOpenChange={setCustomModalOpen} />
-    </div>
+    </PageFrame>
   );
 }

@@ -40,7 +40,7 @@ export function WorkspaceRouter() {
       prevVaultIdRef.current = nextVaultId;
       setPendingLedgerEntry(null);
       const uiState = useUiStore.getState();
-      uiState.clearQuickEntryFocus();
+      uiState.closeEntryComposer();
       uiState.clearCreateAccountRequest();
       uiState.clearLedgerAccountPrefixFilter();
     }

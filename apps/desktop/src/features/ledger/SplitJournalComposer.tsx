@@ -1,5 +1,5 @@
 import { Layers, Plus, Save, Send, Trash2, X } from "lucide-react";
-import { type FormEvent, useEffect, useMemo, useRef, useState } from "react";
+import { type FormEvent, type KeyboardEvent, useEffect, useMemo, useRef, useState } from "react";
 import {
   AccountPathPicker,
   Badge,
@@ -17,7 +17,7 @@ import {
   type AccountListItem,
   type CurrencyDef,
   commands,
-  type LedgerEntryDetail,
+  type LedgerEntryDetail_Serialize,
   type SplitLineInput_Serialize,
   type TagItem,
 } from "@/lib/bindings";
@@ -64,11 +64,12 @@ export interface SplitJournalComposerProps {
   currencyByCode: ReadonlyMap<string, CurrencyDef>;
   tags: readonly TagItem[];
   baseCurrency: string;
-  editingEntry?: LedgerEntryDetail | null;
+  embedded?: boolean;
+  editingEntry?: LedgerEntryDetail_Serialize | null;
   initialDraft?: SplitDraftSeed | null;
   onDraftConsumed?: () => void;
-  onSwitchToQuick: () => void;
-  onSaved?: (entry: LedgerEntryDetail) => void;
+  onSwitchToQuick?: () => void;
+  onSaved?: (entry: LedgerEntryDetail_Serialize) => void;
   onCancelEdit?: () => void;
 }
 
@@ -90,7 +91,7 @@ function createBlankLine(defaultCurrency: string): SplitDraftLine {
   };
 }
 
-function linesFromEntryDetail(entry: LedgerEntryDetail): SplitDraftLine[] {
+function linesFromEntryDetail(entry: LedgerEntryDetail_Serialize): SplitDraftLine[] {
   return entry.postings.map((posting) => {
     const isDebit = posting.amountMinor > 0;
     const absMinor = isDebit ? BigInt(posting.amountMinor) : BigInt(-posting.amountMinor);
@@ -117,6 +118,7 @@ export function SplitJournalComposer({
   currencyByCode,
   tags: tagSuggestions,
   baseCurrency,
+  embedded = false,
   editingEntry = null,
   initialDraft = null,
   onDraftConsumed,
@@ -377,6 +379,333 @@ export function SplitJournalComposer({
     void submitSplit(false);
   };
 
+  const handleFormKeyDown = (event: KeyboardEvent<HTMLFormElement>) => {
+    if ((event.ctrlKey || event.metaKey) && event.key === "Enter") {
+      event.preventDefault();
+      if (canSubmit) {
+        void submitSplit(false);
+      }
+    }
+  };
+
+  const gridTemplateClass = embedded
+    ? "grid-cols-[minmax(175px,2fr)_98px_104px_104px_minmax(110px,1.2fr)_32px]"
+    : "grid-cols-[minmax(200px,2fr)_110px_124px_124px_minmax(130px,1.2fr)_36px]";
+
+  const formContent = (
+    <form
+      onSubmit={handleSubmit}
+      onKeyDown={handleFormKeyDown}
+      noValidate
+      className={embedded ? "space-y-3" : "space-y-3 p-3"}
+    >
+      <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2 lg:grid-cols-12">
+        <div className="space-y-1 lg:col-span-2">
+          <FieldLabel htmlFor="split-entry-date" required>
+            Date
+          </FieldLabel>
+          <Input
+            id="split-entry-date"
+            inputSize="sm"
+            mono
+            value={entryDate}
+            onChange={(event) => {
+              setEntryDate(event.target.value);
+              setFormError(null);
+            }}
+            placeholder="YYYY-MM-DD"
+            disabled={isSubmitting}
+          />
+        </div>
+
+        <div className="space-y-1 lg:col-span-2">
+          <FieldLabel htmlFor="split-entry-payee">Payee</FieldLabel>
+          <Input
+            id="split-entry-payee"
+            inputSize="sm"
+            value={payee}
+            onChange={(event) => {
+              setPayee(event.target.value);
+              setFormError(null);
+            }}
+            placeholder="Counterparty"
+            disabled={isSubmitting}
+          />
+        </div>
+
+        <div className="space-y-1 lg:col-span-3">
+          <FieldLabel htmlFor="split-entry-description">Description</FieldLabel>
+          <Input
+            id="split-entry-description"
+            inputSize="sm"
+            value={description}
+            onChange={(event) => {
+              setDescription(event.target.value);
+              setFormError(null);
+            }}
+            placeholder="Journal entry description"
+            disabled={isSubmitting}
+          />
+        </div>
+
+        <div className="space-y-1 lg:col-span-2">
+          <FieldLabel htmlFor="split-entry-reference">Reference #</FieldLabel>
+          <Input
+            id="split-entry-reference"
+            inputSize="sm"
+            mono
+            value={referenceNo}
+            onChange={(event) => {
+              setReferenceNo(event.target.value);
+              setFormError(null);
+            }}
+            placeholder="INV-2026-01"
+            disabled={isSubmitting}
+          />
+        </div>
+
+        <div className="space-y-1 sm:col-span-2 lg:col-span-3">
+          <FieldLabel htmlFor="split-entry-tags">Tags</FieldLabel>
+          <TagInput
+            id="split-entry-tags"
+            ariaLabel="Split entry tags"
+            value={entryTags}
+            onChange={setEntryTags}
+            suggestions={tagSuggestions}
+            disabled={isSubmitting}
+          />
+        </div>
+      </div>
+
+      <div className="overflow-x-auto rounded-xs border border-hairline bg-canvas">
+        <div className={embedded ? "min-w-[660px]" : "min-w-[760px]"}>
+          <div
+            className={`grid ${gridTemplateClass} items-center gap-2 border-b border-hairline bg-elevated px-2.5 py-1.5 font-mono text-[10px] font-medium uppercase tracking-wider text-ink-muted`}
+          >
+            <span>Account Path</span>
+            <span>Currency</span>
+            <span className="text-right">Debit</span>
+            <span className="text-right">Credit</span>
+            <span>Memo</span>
+            <span className="sr-only">Actions</span>
+          </div>
+
+          <div className="divide-y divide-hairline">
+            {lines.map((line, index) => {
+              const lineNum = index + 1;
+              const account = line.accountId ? accountsById.get(line.accountId) : undefined;
+              const currencyLocked = Boolean(account?.currencyCode);
+              const includesSystem = Boolean(account?.isSystem);
+
+              return (
+                <div
+                  key={line.key}
+                  className={`grid ${gridTemplateClass} items-center gap-2 px-2.5 py-1.5`}
+                >
+                  <AccountPathPicker
+                    ariaLabel={`Line ${lineNum} account`}
+                    accounts={pickerAccounts}
+                    value={line.accountId}
+                    includeSystem={includesSystem}
+                    onValueChange={(nextAccountId) => {
+                      const selected = accountsById.get(nextAccountId);
+                      updateLine(line.key, (prev) => ({
+                        ...prev,
+                        accountId: nextAccountId,
+                        currencyCode: selected?.currencyCode ?? prev.currencyCode,
+                      }));
+                    }}
+                    placeholder="Select account..."
+                    disabled={isSubmitting}
+                    className="h-7 text-xs"
+                  />
+
+                  <Combobox
+                    ariaLabel={`Line ${lineNum} currency`}
+                    options={currencyOptions}
+                    value={line.currencyCode}
+                    onValueChange={(nextCode) =>
+                      updateLine(line.key, (prev) => ({
+                        ...prev,
+                        currencyCode: nextCode,
+                      }))
+                    }
+                    disabled={isSubmitting || currencyLocked}
+                    className="h-7 text-xs"
+                  />
+
+                  <Input
+                    aria-label={`Line ${lineNum} debit`}
+                    inputSize="sm"
+                    mono
+                    value={line.debitText}
+                    onChange={(event) => {
+                      const val = event.target.value;
+                      updateLine(line.key, (prev) => ({
+                        ...prev,
+                        debitText: val,
+                        creditText: val.trim().length > 0 ? "" : prev.creditText,
+                      }));
+                    }}
+                    placeholder="0.00"
+                    className="text-right"
+                    disabled={isSubmitting}
+                  />
+
+                  <Input
+                    aria-label={`Line ${lineNum} credit`}
+                    inputSize="sm"
+                    mono
+                    value={line.creditText}
+                    onChange={(event) => {
+                      const val = event.target.value;
+                      updateLine(line.key, (prev) => ({
+                        ...prev,
+                        creditText: val,
+                        debitText: val.trim().length > 0 ? "" : prev.debitText,
+                      }));
+                    }}
+                    placeholder="0.00"
+                    className="text-right"
+                    disabled={isSubmitting}
+                  />
+
+                  <Input
+                    aria-label={`Line ${lineNum} memo`}
+                    inputSize="sm"
+                    value={line.memo}
+                    onChange={(event) => {
+                      const val = event.target.value;
+                      updateLine(line.key, (prev) => ({
+                        ...prev,
+                        memo: val,
+                      }));
+                    }}
+                    placeholder="Line memo"
+                    disabled={isSubmitting}
+                  />
+
+                  <Button
+                    type="button"
+                    variant="icon"
+                    size="xs"
+                    aria-label={`Remove line ${lineNum}`}
+                    disabled={lines.length <= 2 || isSubmitting}
+                    onClick={() => handleRemoveLine(line.key)}
+                  >
+                    <Trash2 aria-hidden="true" className="h-3.5 w-3.5" />
+                  </Button>
+                </div>
+              );
+            })}
+          </div>
+        </div>
+      </div>
+
+      <div className="flex flex-wrap items-center justify-between gap-3 rounded-xs border border-hairline bg-canvas px-3 py-2">
+        <div className="flex flex-wrap items-center gap-2">
+          <Button
+            type="button"
+            variant="secondary"
+            size="xs"
+            leftIcon={<Plus className="h-3 w-3" />}
+            onClick={handleAddLine}
+            disabled={isSubmitting}
+          >
+            Add Line
+          </Button>
+
+          <span className="h-4 w-px bg-hairline" aria-hidden="true" />
+
+          {deltasResult.hasParseError && (
+            <Badge tone="negative" mono size="sm">
+              Invalid decimal amount
+            </Badge>
+          )}
+
+          {deltasResult.deltas.length === 0 && !deltasResult.hasParseError ? (
+            <span className="font-mono text-[11px] text-ink-muted">
+              Enter debit & credit amounts to verify zero-sum delta
+            </span>
+          ) : (
+            deltasResult.deltas.map((delta) => (
+              <Badge
+                key={delta.currencyCode}
+                tone={delta.isBalanced ? "positive" : "negative"}
+                mono
+                size="sm"
+              >
+                {delta.isBalanced
+                  ? `${delta.currencyCode} Δ ${formatMinorBigIntDecimal(0n, delta.exponent)} ✓`
+                  : `${delta.currencyCode} Δ ${formatMinorBigIntMoney(
+                      delta.deltaMinor,
+                      delta.exponent,
+                      delta.symbol,
+                      { showSign: true },
+                    )}`}
+              </Badge>
+            ))
+          )}
+        </div>
+
+        <div className="flex items-center gap-2">
+          {isEditing ? (
+            <>
+              <Button
+                type="button"
+                variant="secondary"
+                size="sm"
+                onClick={onCancelEdit}
+                disabled={isSubmitting}
+              >
+                Cancel
+              </Button>
+              <Button
+                type="submit"
+                variant="primary"
+                size="sm"
+                leftIcon={<Save className="h-3.5 w-3.5" />}
+                disabled={!canSubmit}
+                loading={isSubmitting}
+              >
+                Save Changes
+              </Button>
+            </>
+          ) : (
+            <>
+              <Button
+                type="button"
+                variant="secondary"
+                size="sm"
+                leftIcon={<Save className="h-3.5 w-3.5" />}
+                disabled={!canSubmit}
+                onClick={() => void submitSplit(true)}
+              >
+                Save Draft
+              </Button>
+              <Button
+                type="submit"
+                variant="primary"
+                size="sm"
+                leftIcon={<Send className="h-3.5 w-3.5" />}
+                disabled={!canSubmit}
+                loading={isSubmitting}
+              >
+                Post Entry
+              </Button>
+            </>
+          )}
+        </div>
+      </div>
+
+      <FieldError>{formError}</FieldError>
+    </form>
+  );
+
+  if (embedded) {
+    return formContent;
+  }
+
   return (
     <Panel className="overflow-hidden">
       <div className="flex flex-wrap items-center justify-between gap-2 border-b border-hairline bg-elevated/60 px-3 py-2">
@@ -403,319 +732,22 @@ export function SplitJournalComposer({
               Cancel Edit
             </Button>
           ) : (
-            <Button
-              type="button"
-              variant="secondary"
-              size="xs"
-              onClick={onSwitchToQuick}
-              disabled={isSubmitting}
-            >
-              Quick Mode (Shift+J)
-            </Button>
+            onSwitchToQuick && (
+              <Button
+                type="button"
+                variant="secondary"
+                size="xs"
+                onClick={onSwitchToQuick}
+                disabled={isSubmitting}
+              >
+                Quick Mode (Shift+J)
+              </Button>
+            )
           )}
         </div>
       </div>
 
-      <form onSubmit={handleSubmit} noValidate className="space-y-3 p-3">
-        <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2 lg:grid-cols-12">
-          <div className="space-y-1 lg:col-span-2">
-            <FieldLabel htmlFor="split-entry-date" required>
-              Date
-            </FieldLabel>
-            <Input
-              id="split-entry-date"
-              inputSize="sm"
-              mono
-              value={entryDate}
-              onChange={(event) => {
-                setEntryDate(event.target.value);
-                setFormError(null);
-              }}
-              placeholder="YYYY-MM-DD"
-              disabled={isSubmitting}
-            />
-          </div>
-
-          <div className="space-y-1 lg:col-span-2">
-            <FieldLabel htmlFor="split-entry-payee">Payee</FieldLabel>
-            <Input
-              id="split-entry-payee"
-              inputSize="sm"
-              value={payee}
-              onChange={(event) => {
-                setPayee(event.target.value);
-                setFormError(null);
-              }}
-              placeholder="Counterparty"
-              disabled={isSubmitting}
-            />
-          </div>
-
-          <div className="space-y-1 lg:col-span-3">
-            <FieldLabel htmlFor="split-entry-description">Description</FieldLabel>
-            <Input
-              id="split-entry-description"
-              inputSize="sm"
-              value={description}
-              onChange={(event) => {
-                setDescription(event.target.value);
-                setFormError(null);
-              }}
-              placeholder="Journal entry description"
-              disabled={isSubmitting}
-            />
-          </div>
-
-          <div className="space-y-1 lg:col-span-2">
-            <FieldLabel htmlFor="split-entry-reference">Reference #</FieldLabel>
-            <Input
-              id="split-entry-reference"
-              inputSize="sm"
-              mono
-              value={referenceNo}
-              onChange={(event) => {
-                setReferenceNo(event.target.value);
-                setFormError(null);
-              }}
-              placeholder="INV-2026-01"
-              disabled={isSubmitting}
-            />
-          </div>
-
-          <div className="space-y-1 sm:col-span-2 lg:col-span-3">
-            <FieldLabel htmlFor="split-entry-tags">Tags</FieldLabel>
-            <TagInput
-              id="split-entry-tags"
-              ariaLabel="Split entry tags"
-              value={entryTags}
-              onChange={setEntryTags}
-              suggestions={tagSuggestions}
-              disabled={isSubmitting}
-            />
-          </div>
-        </div>
-
-        <div className="overflow-x-auto rounded-xs border border-hairline bg-canvas">
-          <div className="min-w-[760px]">
-            <div className="grid grid-cols-[minmax(200px,2fr)_110px_124px_124px_minmax(130px,1.2fr)_36px] items-center gap-2 border-b border-hairline bg-elevated px-2.5 py-1.5 font-mono text-[10px] font-medium uppercase tracking-wider text-ink-muted">
-              <span>Account Path</span>
-              <span>Currency</span>
-              <span className="text-right">Debit</span>
-              <span className="text-right">Credit</span>
-              <span>Memo</span>
-              <span className="sr-only">Actions</span>
-            </div>
-
-            <div className="divide-y divide-hairline">
-              {lines.map((line, index) => {
-                const lineNum = index + 1;
-                const account = line.accountId ? accountsById.get(line.accountId) : undefined;
-                const currencyLocked = Boolean(account?.currencyCode);
-                const includesSystem = Boolean(account?.isSystem);
-
-                return (
-                  <div
-                    key={line.key}
-                    className="grid grid-cols-[minmax(200px,2fr)_110px_124px_124px_minmax(130px,1.2fr)_36px] items-center gap-2 px-2.5 py-1.5"
-                  >
-                    <AccountPathPicker
-                      ariaLabel={`Line ${lineNum} account`}
-                      accounts={pickerAccounts}
-                      value={line.accountId}
-                      includeSystem={includesSystem}
-                      onValueChange={(nextAccountId) => {
-                        const selected = accountsById.get(nextAccountId);
-                        updateLine(line.key, (prev) => ({
-                          ...prev,
-                          accountId: nextAccountId,
-                          currencyCode: selected?.currencyCode ?? prev.currencyCode,
-                        }));
-                      }}
-                      placeholder="Select account..."
-                      disabled={isSubmitting}
-                      className="h-7 text-xs"
-                    />
-
-                    <Combobox
-                      ariaLabel={`Line ${lineNum} currency`}
-                      options={currencyOptions}
-                      value={line.currencyCode}
-                      onValueChange={(nextCode) =>
-                        updateLine(line.key, (prev) => ({
-                          ...prev,
-                          currencyCode: nextCode,
-                        }))
-                      }
-                      disabled={isSubmitting || currencyLocked}
-                      className="h-7 text-xs"
-                    />
-
-                    <Input
-                      aria-label={`Line ${lineNum} debit`}
-                      inputSize="sm"
-                      mono
-                      value={line.debitText}
-                      onChange={(event) => {
-                        const val = event.target.value;
-                        updateLine(line.key, (prev) => ({
-                          ...prev,
-                          debitText: val,
-                          creditText: val.trim().length > 0 ? "" : prev.creditText,
-                        }));
-                      }}
-                      placeholder="0.00"
-                      className="text-right"
-                      disabled={isSubmitting}
-                    />
-
-                    <Input
-                      aria-label={`Line ${lineNum} credit`}
-                      inputSize="sm"
-                      mono
-                      value={line.creditText}
-                      onChange={(event) => {
-                        const val = event.target.value;
-                        updateLine(line.key, (prev) => ({
-                          ...prev,
-                          creditText: val,
-                          debitText: val.trim().length > 0 ? "" : prev.debitText,
-                        }));
-                      }}
-                      placeholder="0.00"
-                      className="text-right"
-                      disabled={isSubmitting}
-                    />
-
-                    <Input
-                      aria-label={`Line ${lineNum} memo`}
-                      inputSize="sm"
-                      value={line.memo}
-                      onChange={(event) => {
-                        const val = event.target.value;
-                        updateLine(line.key, (prev) => ({
-                          ...prev,
-                          memo: val,
-                        }));
-                      }}
-                      placeholder="Line memo"
-                      disabled={isSubmitting}
-                    />
-
-                    <Button
-                      type="button"
-                      variant="icon"
-                      size="xs"
-                      aria-label={`Remove line ${lineNum}`}
-                      disabled={lines.length <= 2 || isSubmitting}
-                      onClick={() => handleRemoveLine(line.key)}
-                    >
-                      <Trash2 aria-hidden="true" className="h-3.5 w-3.5" />
-                    </Button>
-                  </div>
-                );
-              })}
-            </div>
-          </div>
-        </div>
-
-        <div className="flex flex-wrap items-center justify-between gap-3 rounded-xs border border-hairline bg-canvas px-3 py-2">
-          <div className="flex flex-wrap items-center gap-2">
-            <Button
-              type="button"
-              variant="secondary"
-              size="xs"
-              leftIcon={<Plus className="h-3 w-3" />}
-              onClick={handleAddLine}
-              disabled={isSubmitting}
-            >
-              Add Line
-            </Button>
-
-            <span className="h-4 w-px bg-hairline" aria-hidden="true" />
-
-            {deltasResult.hasParseError && (
-              <Badge tone="negative" mono size="sm">
-                Invalid decimal amount
-              </Badge>
-            )}
-
-            {deltasResult.deltas.length === 0 && !deltasResult.hasParseError ? (
-              <span className="font-mono text-[11px] text-ink-muted">
-                Enter debit & credit amounts to verify zero-sum delta
-              </span>
-            ) : (
-              deltasResult.deltas.map((delta) => (
-                <Badge
-                  key={delta.currencyCode}
-                  tone={delta.isBalanced ? "positive" : "negative"}
-                  mono
-                  size="sm"
-                >
-                  {delta.isBalanced
-                    ? `${delta.currencyCode} Δ ${formatMinorBigIntDecimal(0n, delta.exponent)} ✓`
-                    : `${delta.currencyCode} Δ ${formatMinorBigIntMoney(
-                        delta.deltaMinor,
-                        delta.exponent,
-                        delta.symbol,
-                        { showSign: true },
-                      )}`}
-                </Badge>
-              ))
-            )}
-          </div>
-
-          <div className="flex items-center gap-2">
-            {isEditing ? (
-              <>
-                <Button
-                  type="button"
-                  variant="secondary"
-                  size="sm"
-                  onClick={onCancelEdit}
-                  disabled={isSubmitting}
-                >
-                  Cancel
-                </Button>
-                <Button
-                  type="submit"
-                  variant="primary"
-                  size="sm"
-                  leftIcon={<Save className="h-3.5 w-3.5" />}
-                  disabled={!canSubmit}
-                  loading={isSubmitting}
-                >
-                  Save Changes
-                </Button>
-              </>
-            ) : (
-              <>
-                <Button
-                  type="button"
-                  variant="secondary"
-                  size="sm"
-                  leftIcon={<Save className="h-3.5 w-3.5" />}
-                  disabled={!canSubmit}
-                  onClick={() => void submitSplit(true)}
-                >
-                  Save Draft
-                </Button>
-                <Button
-                  type="submit"
-                  variant="primary"
-                  size="sm"
-                  leftIcon={<Send className="h-3.5 w-3.5" />}
-                  disabled={!canSubmit}
-                  loading={isSubmitting}
-                >
-                  Post Entry
-                </Button>
-              </>
-            )}
-          </div>
-        </div>
-
-        <FieldError>{formError}</FieldError>
-      </form>
+      {formContent}
     </Panel>
   );
 }

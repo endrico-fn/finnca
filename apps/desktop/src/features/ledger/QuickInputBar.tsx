@@ -29,6 +29,7 @@ import {
   type AccountType,
   type CurrencyDef,
   commands,
+  type LedgerEntryDetail_Serialize,
   type QuickEntryKind,
   type TagItem,
 } from "@/lib/bindings";
@@ -59,10 +60,12 @@ export interface QuickInputBarProps {
   currencyByCode: ReadonlyMap<string, CurrencyDef>;
   tags: readonly TagItem[];
   baseCurrency: string;
+  embedded?: boolean;
   focusNonce?: number;
   initialDraft?: QuickDraftSeed | null;
   onDraftConsumed?: () => void;
-  onSwitchToSplit: () => void;
+  onSwitchToSplit?: () => void;
+  onSaved?: (entry: LedgerEntryDetail_Serialize) => void;
 }
 
 export const QUICK_ENTRY_KIND_ACCOUNT_TYPES: Record<
@@ -97,10 +100,12 @@ export function QuickInputBar({
   currencyByCode,
   tags: tagSuggestions,
   baseCurrency,
+  embedded = false,
   focusNonce = 0,
   initialDraft = null,
   onDraftConsumed,
   onSwitchToSplit,
+  onSaved,
 }: QuickInputBarProps) {
   const pushToast = useUiStore((state) => state.pushToast);
   const payeeInputRef = useRef<HTMLInputElement>(null);
@@ -319,6 +324,7 @@ export function QuickInputBar({
         });
 
         resetTransientFields();
+        onSaved?.(result.data);
       } catch (err) {
         setFormError(err instanceof Error ? err.message : "Failed to save journal entry.");
       } finally {
@@ -335,6 +341,7 @@ export function QuickInputBar({
       isCrossCurrency,
       isFromCurrencyLocked,
       kind,
+      onSaved,
       payee,
       pushToast,
       resetTransientFields,
@@ -361,283 +368,298 @@ export function QuickInputBar({
 
   const kindTypes = QUICK_ENTRY_KIND_ACCOUNT_TYPES[kind];
 
+  const kindTabs = (
+    <Tabs value={kind} onValueChange={handleKindChange}>
+      <TabsList variant="segmented" aria-label="Quick entry kind">
+        <TabsTrigger value="Expense">Expense</TabsTrigger>
+        <TabsTrigger value="Income">Income</TabsTrigger>
+        <TabsTrigger value="Transfer">Transfer</TabsTrigger>
+      </TabsList>
+    </Tabs>
+  );
+
+  const formContent = (
+    <form
+      onSubmit={handleSubmit}
+      onKeyDown={handleFormKeyDown}
+      noValidate
+      className={embedded ? "space-y-3" : "space-y-3 p-3"}
+    >
+      {embedded && <div className="flex items-center justify-between gap-2">{kindTabs}</div>}
+      <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2 lg:grid-cols-12">
+        <div className="space-y-1 lg:col-span-2">
+          <FieldLabel htmlFor="quick-entry-date" required>
+            Date
+          </FieldLabel>
+          <Input
+            id="quick-entry-date"
+            inputSize="sm"
+            mono
+            value={entryDate}
+            onChange={(event) => {
+              setEntryDate(event.target.value);
+              setFormError(null);
+            }}
+            placeholder="YYYY-MM-DD"
+            disabled={isSubmitting}
+          />
+        </div>
+
+        <div className="space-y-1 lg:col-span-2">
+          <FieldLabel htmlFor="quick-entry-payee">Payee</FieldLabel>
+          <Input
+            ref={payeeInputRef}
+            id="quick-entry-payee"
+            inputSize="sm"
+            value={payee}
+            onChange={(event) => {
+              setPayee(event.target.value);
+              setFormError(null);
+            }}
+            placeholder="Merchant or counterparty"
+            disabled={isSubmitting}
+          />
+        </div>
+
+        <div className="space-y-1 sm:col-span-2 lg:col-span-2">
+          <FieldLabel htmlFor="quick-entry-description">Description</FieldLabel>
+          <Input
+            id="quick-entry-description"
+            inputSize="sm"
+            value={description}
+            onChange={(event) => {
+              setDescription(event.target.value);
+              setFormError(null);
+            }}
+            placeholder="Memo or purpose"
+            disabled={isSubmitting}
+          />
+        </div>
+
+        <div className="space-y-1 lg:col-span-3">
+          <FieldLabel htmlFor="quick-entry-from" required>
+            From
+          </FieldLabel>
+          <AccountPathPicker
+            id="quick-entry-from"
+            ariaLabel="From account"
+            accounts={accounts}
+            value={fromAccountId}
+            onValueChange={(nextId) => {
+              setFromAccountId(nextId);
+              const nextAcc = accountsById.get(nextId);
+              if (nextAcc?.currencyCode) {
+                setCurrencyOverride(null);
+              }
+              setFormError(null);
+            }}
+            allowedTypes={kindTypes.from}
+            excludeAccountIds={toAccountId ? [toAccountId] : undefined}
+            placeholder="Select source account..."
+            disabled={isSubmitting}
+            className="h-7 text-xs"
+          />
+        </div>
+
+        <div className="space-y-1 lg:col-span-3">
+          <FieldLabel htmlFor="quick-entry-to" required>
+            To
+          </FieldLabel>
+          <AccountPathPicker
+            id="quick-entry-to"
+            ariaLabel="To account"
+            accounts={accounts}
+            value={toAccountId}
+            onValueChange={(nextId) => {
+              setToAccountId(nextId);
+              setFormError(null);
+            }}
+            allowedTypes={kindTypes.to}
+            excludeAccountIds={fromAccountId ? [fromAccountId] : undefined}
+            placeholder="Select destination account..."
+            disabled={isSubmitting}
+            className="h-7 text-xs"
+          />
+        </div>
+      </div>
+
+      <div className="grid grid-cols-1 items-start gap-2.5 sm:grid-cols-2 lg:grid-cols-12">
+        <div className="space-y-1 lg:col-span-3">
+          <FieldLabel
+            htmlFor="quick-entry-amount"
+            required
+            hint={
+              evalPreview && !evalPreview.error ? (
+                <Badge tone="accent" mono size="xs">
+                  = {evalPreview.formatted}
+                </Badge>
+              ) : (
+                "Expr OK"
+              )
+            }
+          >
+            Amount
+          </FieldLabel>
+          <Input
+            id="quick-entry-amount"
+            inputSize="sm"
+            mono
+            value={amountExpression}
+            onChange={(event) => {
+              setAmountExpression(event.target.value);
+              setFormError(null);
+            }}
+            placeholder="e.g. 45000 + 12500"
+            disabled={isSubmitting}
+          />
+          {evalPreview?.error && <p className="text-[11px] text-negative">{evalPreview.error}</p>}
+        </div>
+
+        <div className="space-y-1 lg:col-span-2">
+          <FieldLabel
+            htmlFor="quick-entry-currency"
+            hint={isFromCurrencyLocked ? "Locked" : "Selectable"}
+          >
+            Currency
+          </FieldLabel>
+          <Combobox
+            id="quick-entry-currency"
+            ariaLabel="Source currency"
+            options={currencyOptions}
+            value={resolvedSourceCurrency}
+            onValueChange={(nextCode) => {
+              setCurrencyOverride(nextCode);
+              setFormError(null);
+            }}
+            disabled={isSubmitting || isFromCurrencyLocked}
+            className="h-7 text-xs"
+          />
+        </div>
+
+        <div className="space-y-1 sm:col-span-2 lg:col-span-4">
+          <FieldLabel htmlFor="quick-entry-tags">Tags</FieldLabel>
+          <TagInput
+            id="quick-entry-tags"
+            ariaLabel="Entry tags"
+            value={entryTags}
+            onChange={setEntryTags}
+            suggestions={tagSuggestions}
+            disabled={isSubmitting}
+          />
+        </div>
+
+        <div className="flex items-end justify-end gap-2 pt-5 sm:col-span-2 lg:col-span-3">
+          <Button
+            type="button"
+            variant="secondary"
+            size="sm"
+            leftIcon={<Save className="h-3.5 w-3.5" />}
+            disabled={isSubmitting}
+            onClick={() => void submitQuickEntry(true)}
+          >
+            Save Draft
+          </Button>
+          <Button
+            type="submit"
+            variant="primary"
+            size="sm"
+            leftIcon={<Send className="h-3.5 w-3.5" />}
+            loading={isSubmitting}
+          >
+            Post (Ctrl+Enter)
+          </Button>
+        </div>
+      </div>
+
+      {isCrossCurrency && (
+        <div className="flex flex-wrap items-end gap-3 rounded-xs border border-info-border bg-canvas px-3 py-2.5">
+          <div className="flex items-center gap-2 self-center">
+            <ArrowRightLeft aria-hidden="true" className="h-3.5 w-3.5 text-info" />
+            <Badge tone="info" mono size="xs">
+              FX Clearing: {resolvedSourceCurrency} → {resolvedTargetCurrency}
+            </Badge>
+          </div>
+
+          <div className="min-w-[160px] flex-1 space-y-1">
+            <FieldLabel htmlFor="quick-entry-target-amount">
+              Target Amount ({resolvedTargetCurrency})
+            </FieldLabel>
+            <Input
+              id="quick-entry-target-amount"
+              inputSize="sm"
+              mono
+              value={targetAmountExpression}
+              onChange={(event) => {
+                const val = event.target.value;
+                setTargetAmountExpression(val);
+                if (val.trim().length > 0) {
+                  setFxRateDecimal("");
+                }
+                setFormError(null);
+              }}
+              placeholder={`Amount in ${resolvedTargetCurrency}`}
+              disabled={isSubmitting}
+            />
+          </div>
+
+          <div className="min-w-[180px] flex-1 space-y-1">
+            <FieldLabel htmlFor="quick-entry-fx-rate">
+              FX Rate (1 {resolvedSourceCurrency} = ? {resolvedTargetCurrency})
+            </FieldLabel>
+            <Input
+              id="quick-entry-fx-rate"
+              inputSize="sm"
+              mono
+              value={fxRateDecimal}
+              onChange={(event) => {
+                const val = event.target.value;
+                setFxRateDecimal(val);
+                if (val.trim().length > 0) {
+                  setTargetAmountExpression("");
+                }
+                setFormError(null);
+              }}
+              placeholder="e.g. 16000"
+              disabled={isSubmitting}
+            />
+          </div>
+        </div>
+      )}
+
+      <FieldError>{formError}</FieldError>
+    </form>
+  );
+
+  if (embedded) {
+    return formContent;
+  }
+
   return (
     <Panel className="overflow-hidden">
       <div className="flex flex-wrap items-center justify-between gap-2 border-b border-hairline bg-elevated/60 px-3 py-2">
         <div className="flex items-center gap-2.5">
-          <Tabs value={kind} onValueChange={handleKindChange}>
-            <TabsList variant="segmented" aria-label="Quick entry kind">
-              <TabsTrigger value="Expense">Expense</TabsTrigger>
-              <TabsTrigger value="Income">Income</TabsTrigger>
-              <TabsTrigger value="Transfer">Transfer</TabsTrigger>
-            </TabsList>
-          </Tabs>
+          {kindTabs}
 
           <span className="hidden font-mono text-[10px] uppercase tracking-wider text-ink-muted md:inline">
             QUICK ENTRY
           </span>
         </div>
 
-        <Button
-          type="button"
-          variant="secondary"
-          size="xs"
-          leftIcon={<Layers className="h-3 w-3 text-accent" />}
-          onClick={onSwitchToSplit}
-          disabled={isSubmitting}
-        >
-          Split Mode (Shift+J)
-        </Button>
+        {onSwitchToSplit && (
+          <Button
+            type="button"
+            variant="secondary"
+            size="xs"
+            leftIcon={<Layers className="h-3 w-3 text-accent" />}
+            onClick={onSwitchToSplit}
+            disabled={isSubmitting}
+          >
+            Split Mode (Shift+J)
+          </Button>
+        )}
       </div>
 
-      <form
-        onSubmit={handleSubmit}
-        onKeyDown={handleFormKeyDown}
-        noValidate
-        className="space-y-3 p-3"
-      >
-        <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2 lg:grid-cols-12">
-          <div className="space-y-1 lg:col-span-2">
-            <FieldLabel htmlFor="quick-entry-date" required>
-              Date
-            </FieldLabel>
-            <Input
-              id="quick-entry-date"
-              inputSize="sm"
-              mono
-              value={entryDate}
-              onChange={(event) => {
-                setEntryDate(event.target.value);
-                setFormError(null);
-              }}
-              placeholder="YYYY-MM-DD"
-              disabled={isSubmitting}
-            />
-          </div>
-
-          <div className="space-y-1 lg:col-span-2">
-            <FieldLabel htmlFor="quick-entry-payee">Payee</FieldLabel>
-            <Input
-              ref={payeeInputRef}
-              id="quick-entry-payee"
-              inputSize="sm"
-              value={payee}
-              onChange={(event) => {
-                setPayee(event.target.value);
-                setFormError(null);
-              }}
-              placeholder="Merchant or counterparty"
-              disabled={isSubmitting}
-            />
-          </div>
-
-          <div className="space-y-1 sm:col-span-2 lg:col-span-2">
-            <FieldLabel htmlFor="quick-entry-description">Description</FieldLabel>
-            <Input
-              id="quick-entry-description"
-              inputSize="sm"
-              value={description}
-              onChange={(event) => {
-                setDescription(event.target.value);
-                setFormError(null);
-              }}
-              placeholder="Memo or purpose"
-              disabled={isSubmitting}
-            />
-          </div>
-
-          <div className="space-y-1 lg:col-span-3">
-            <FieldLabel htmlFor="quick-entry-from" required>
-              From
-            </FieldLabel>
-            <AccountPathPicker
-              id="quick-entry-from"
-              ariaLabel="From account"
-              accounts={accounts}
-              value={fromAccountId}
-              onValueChange={(nextId) => {
-                setFromAccountId(nextId);
-                const nextAcc = accountsById.get(nextId);
-                if (nextAcc?.currencyCode) {
-                  setCurrencyOverride(null);
-                }
-                setFormError(null);
-              }}
-              allowedTypes={kindTypes.from}
-              excludeAccountIds={toAccountId ? [toAccountId] : undefined}
-              placeholder="Select source account..."
-              disabled={isSubmitting}
-              className="h-7 text-xs"
-            />
-          </div>
-
-          <div className="space-y-1 lg:col-span-3">
-            <FieldLabel htmlFor="quick-entry-to" required>
-              To
-            </FieldLabel>
-            <AccountPathPicker
-              id="quick-entry-to"
-              ariaLabel="To account"
-              accounts={accounts}
-              value={toAccountId}
-              onValueChange={(nextId) => {
-                setToAccountId(nextId);
-                setFormError(null);
-              }}
-              allowedTypes={kindTypes.to}
-              excludeAccountIds={fromAccountId ? [fromAccountId] : undefined}
-              placeholder="Select destination account..."
-              disabled={isSubmitting}
-              className="h-7 text-xs"
-            />
-          </div>
-        </div>
-
-        <div className="grid grid-cols-1 items-start gap-2.5 sm:grid-cols-2 lg:grid-cols-12">
-          <div className="space-y-1 lg:col-span-3">
-            <FieldLabel
-              htmlFor="quick-entry-amount"
-              required
-              hint={
-                evalPreview && !evalPreview.error ? (
-                  <Badge tone="accent" mono size="xs">
-                    = {evalPreview.formatted}
-                  </Badge>
-                ) : (
-                  "Expr OK"
-                )
-              }
-            >
-              Amount
-            </FieldLabel>
-            <Input
-              id="quick-entry-amount"
-              inputSize="sm"
-              mono
-              value={amountExpression}
-              onChange={(event) => {
-                setAmountExpression(event.target.value);
-                setFormError(null);
-              }}
-              placeholder="e.g. 45000 + 12500"
-              disabled={isSubmitting}
-            />
-            {evalPreview?.error && <p className="text-[11px] text-negative">{evalPreview.error}</p>}
-          </div>
-
-          <div className="space-y-1 lg:col-span-2">
-            <FieldLabel
-              htmlFor="quick-entry-currency"
-              hint={isFromCurrencyLocked ? "Locked" : "Selectable"}
-            >
-              Currency
-            </FieldLabel>
-            <Combobox
-              id="quick-entry-currency"
-              ariaLabel="Source currency"
-              options={currencyOptions}
-              value={resolvedSourceCurrency}
-              onValueChange={(nextCode) => {
-                setCurrencyOverride(nextCode);
-                setFormError(null);
-              }}
-              disabled={isSubmitting || isFromCurrencyLocked}
-              className="h-7 text-xs"
-            />
-          </div>
-
-          <div className="space-y-1 sm:col-span-2 lg:col-span-4">
-            <FieldLabel htmlFor="quick-entry-tags">Tags</FieldLabel>
-            <TagInput
-              id="quick-entry-tags"
-              ariaLabel="Entry tags"
-              value={entryTags}
-              onChange={setEntryTags}
-              suggestions={tagSuggestions}
-              disabled={isSubmitting}
-            />
-          </div>
-
-          <div className="flex items-end justify-end gap-2 pt-5 sm:col-span-2 lg:col-span-3">
-            <Button
-              type="button"
-              variant="secondary"
-              size="sm"
-              leftIcon={<Save className="h-3.5 w-3.5" />}
-              disabled={isSubmitting}
-              onClick={() => void submitQuickEntry(true)}
-            >
-              Save Draft
-            </Button>
-            <Button
-              type="submit"
-              variant="primary"
-              size="sm"
-              leftIcon={<Send className="h-3.5 w-3.5" />}
-              loading={isSubmitting}
-            >
-              Post (Ctrl+Enter)
-            </Button>
-          </div>
-        </div>
-
-        {isCrossCurrency && (
-          <div className="flex flex-wrap items-end gap-3 rounded-xs border border-info-border bg-canvas px-3 py-2.5">
-            <div className="flex items-center gap-2 self-center">
-              <ArrowRightLeft aria-hidden="true" className="h-3.5 w-3.5 text-info" />
-              <Badge tone="info" mono size="xs">
-                FX Clearing: {resolvedSourceCurrency} → {resolvedTargetCurrency}
-              </Badge>
-            </div>
-
-            <div className="min-w-[160px] flex-1 space-y-1">
-              <FieldLabel htmlFor="quick-entry-target-amount">
-                Target Amount ({resolvedTargetCurrency})
-              </FieldLabel>
-              <Input
-                id="quick-entry-target-amount"
-                inputSize="sm"
-                mono
-                value={targetAmountExpression}
-                onChange={(event) => {
-                  const val = event.target.value;
-                  setTargetAmountExpression(val);
-                  if (val.trim().length > 0) {
-                    setFxRateDecimal("");
-                  }
-                  setFormError(null);
-                }}
-                placeholder={`Amount in ${resolvedTargetCurrency}`}
-                disabled={isSubmitting}
-              />
-            </div>
-
-            <div className="min-w-[180px] flex-1 space-y-1">
-              <FieldLabel htmlFor="quick-entry-fx-rate">
-                FX Rate (1 {resolvedSourceCurrency} = ? {resolvedTargetCurrency})
-              </FieldLabel>
-              <Input
-                id="quick-entry-fx-rate"
-                inputSize="sm"
-                mono
-                value={fxRateDecimal}
-                onChange={(event) => {
-                  const val = event.target.value;
-                  setFxRateDecimal(val);
-                  if (val.trim().length > 0) {
-                    setTargetAmountExpression("");
-                  }
-                  setFormError(null);
-                }}
-                placeholder="e.g. 16000"
-                disabled={isSubmitting}
-              />
-            </div>
-          </div>
-        )}
-
-        <FieldError>{formError}</FieldError>
-      </form>
+      {formContent}
     </Panel>
   );
 }

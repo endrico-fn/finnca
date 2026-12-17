@@ -182,8 +182,11 @@ describe("AutomationRulesPanel, PortabilityPanel, SettingsView & ScheduledDueNot
       privacyMode: false,
       commandPaletteOpen: false,
       vaultManagerOpen: false,
-      quickEntryFocusNonce: 0,
-      pendingQuickEntryFocus: false,
+      entryComposerOpen: false,
+      entryComposerMode: null,
+      entryComposerEditing: null,
+      entryComposerDuplicateSource: null,
+      entryComposerNonce: 0,
       createAccountRequestNonce: 0,
       pendingCreateAccount: false,
       ledgerAccountPrefixFilter: null,
@@ -580,5 +583,80 @@ describe("AutomationRulesPanel, PortabilityPanel, SettingsView & ScheduledDueNot
         expect.objectContaining({ title: "3 scheduled transaction(s) due" }),
       ]);
     });
+  });
+
+  it("settings_danger_zone_requires_name_and_passphrase_then_deletes_vault_and_resets_session", async () => {
+    const user = userEvent.setup();
+    const deleteVaultSpy = vi
+      .spyOn(commands, "deleteVault")
+      .mockResolvedValueOnce({
+        status: "error",
+        error: { code: "InvalidPassphrase" },
+      })
+      .mockResolvedValueOnce({
+        status: "ok",
+        data: null,
+      });
+    vi.spyOn(commands, "listVaults").mockResolvedValue({ status: "ok", data: [] });
+
+    queryClient.setQueryData(["sensitive-cache"], [{ amount: 12345 }]);
+
+    render(
+      <QueryClientProvider client={queryClient}>
+        <SettingsView />
+      </QueryClientProvider>,
+    );
+
+    await screen.findByText("Accounting & Multi-Currency Reporting");
+    await user.click(screen.getByRole("tab", { name: /Security & Vault/i }));
+
+    expect(await screen.findByText("Danger Zone — Delete Active Vault")).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Delete Vault" }));
+
+    const dialog = await screen.findByRole("dialog");
+    const confirmButton = within(dialog).getByRole("button", { name: "Delete Vault Permanently" });
+    expect(confirmButton).toBeDisabled();
+
+    const nameInput = within(dialog).getByLabelText(/Type "Main Books" to confirm/i);
+    const passwordInput = within(dialog).getByLabelText(/Master Passphrase/i);
+
+    await user.type(nameInput, "Wrong Name");
+    await user.type(passwordInput, "wrong-secret");
+    expect(confirmButton).toBeDisabled();
+
+    await user.clear(nameInput);
+    await user.type(nameInput, "Main Books");
+    expect(confirmButton).toBeEnabled();
+
+    // First attempt returns InvalidPassphrase -> inline error shown, dialog stays open
+    await user.click(confirmButton);
+    expect(
+      await within(dialog).findByText(
+        "Incorrect master passphrase. Please check your entry and try again.",
+      ),
+    ).toBeInTheDocument();
+    expect(screen.getByRole("dialog")).toBeInTheDocument();
+
+    // Second attempt succeeds -> clears query cache, resets session to register, pushes toast
+    await user.clear(passwordInput);
+    await user.type(passwordInput, "correct-secret");
+    await user.click(confirmButton);
+
+    await waitFor(() => {
+      expect(deleteVaultSpy).toHaveBeenLastCalledWith("vault-1", "correct-secret", "Main Books");
+    });
+
+    await waitFor(() => {
+      expect(useSessionStore.getState().status).toBe("register");
+    });
+    expect(useSessionStore.getState().session).toBeNull();
+    expect(queryClient.getQueryData(["sensitive-cache"])).toBeUndefined();
+    expect(useUiStore.getState().toasts).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          title: "Vault deleted",
+        }),
+      ]),
+    );
   });
 });

@@ -9,6 +9,7 @@ export {
 } from "./LedgerFilterBar";
 export { LedgerPage, type LedgerPageProps } from "./LedgerPage";
 export { LedgerTable, type LedgerTableProps } from "./LedgerTable";
+export { NewEntryModal } from "./NewEntryModal";
 export { type QuickDraftSeed, QuickInputBar, type QuickInputBarProps } from "./QuickInputBar";
 export {
   LEDGER_QUERY_KEY,

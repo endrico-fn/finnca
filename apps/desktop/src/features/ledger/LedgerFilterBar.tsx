@@ -93,6 +93,7 @@ export interface LedgerFilterBarProps {
   accounts: readonly AccountListItem[];
   currencies: readonly CurrencyDef[];
   tags: readonly TagItem[];
+  embedded?: boolean;
 }
 
 /**
@@ -105,6 +106,7 @@ export function LedgerFilterBar({
   accounts,
   currencies,
   tags,
+  embedded = false,
 }: LedgerFilterBarProps) {
   const prefixDatalistId = useId();
   const activeCount = countActiveLedgerFilters(value);
@@ -125,143 +127,144 @@ export function LedgerFilterBar({
     });
   };
 
-  return (
-    <Panel className="px-3 py-2.5">
-      <div className="flex flex-wrap items-center gap-2">
-        <div className="min-w-[200px] flex-1">
-          <Input
-            inputSize="sm"
-            value={value.search}
-            onChange={(event) => updateField("search", event.target.value)}
-            placeholder="Search description, payee, ref, memo, path..."
-            aria-label="Search ledger entries"
-            leadingSlot={<Search aria-hidden="true" className="h-3.5 w-3.5" />}
-            trailingSlot={
-              value.search.length > 0 ? (
-                <button
-                  type="button"
-                  aria-label="Clear search"
-                  onClick={() => updateField("search", "")}
-                  className="inline-flex h-4 w-4 items-center justify-center rounded-xs text-ink-muted hover:text-ink cursor-pointer"
-                >
-                  <X aria-hidden="true" className="h-3 w-3" />
-                </button>
-              ) : undefined
-            }
-          />
-        </div>
+  const filterContent = (
+    <div className="flex flex-wrap items-center gap-2">
+      <div className="min-w-[200px] flex-1">
+        <Input
+          inputSize="sm"
+          value={value.search}
+          onChange={(event) => updateField("search", event.target.value)}
+          placeholder="Search description, payee, ref, memo, path..."
+          aria-label="Search ledger entries"
+          leadingSlot={<Search aria-hidden="true" className="h-3.5 w-3.5" />}
+          trailingSlot={
+            value.search.length > 0 ? (
+              <button
+                type="button"
+                aria-label="Clear search"
+                onClick={() => updateField("search", "")}
+                className="inline-flex h-4 w-4 items-center justify-center rounded-xs text-ink-muted hover:text-ink cursor-pointer"
+              >
+                <X aria-hidden="true" className="h-3 w-3" />
+              </button>
+            ) : undefined
+          }
+        />
+      </div>
 
-        <div className="w-44">
+      <div className="w-44">
+        <Input
+          inputSize="sm"
+          mono
+          list={prefixDatalistId}
+          value={value.accountPathPrefix}
+          onChange={(event) => updateField("accountPathPrefix", event.target.value)}
+          placeholder="Path prefix (Assets:Bank)"
+          aria-label="Account path prefix"
+        />
+        <datalist id={prefixDatalistId}>
+          {pathSuggestions.map((prefix) => (
+            <option key={prefix} value={prefix} />
+          ))}
+        </datalist>
+      </div>
+
+      <div className="w-32">
+        <Select
+          value={value.currencyCode}
+          onValueChange={(nextCurrency) => updateField("currencyCode", nextCurrency)}
+        >
+          <SelectTrigger aria-label="Filter by currency" className="h-7 text-xs">
+            <SelectValue placeholder="Currency" />
+          </SelectTrigger>
+          <SelectContent>
+            <SelectItem value={ALL_SELECT_SENTINEL}>All currencies</SelectItem>
+            {currencies.map((currency) => (
+              <SelectItem key={currency.code} value={currency.code}>
+                {currency.code}
+              </SelectItem>
+            ))}
+          </SelectContent>
+        </Select>
+      </div>
+
+      <Tabs
+        value={value.status}
+        onValueChange={(nextStatus) => updateField("status", nextStatus as JournalStatus | "ALL")}
+      >
+        <TabsList variant="segmented" aria-label="Entry status filter">
+          <TabsTrigger value="ALL">All</TabsTrigger>
+          <TabsTrigger value="Draft">Draft</TabsTrigger>
+          <TabsTrigger value="Posted">Posted</TabsTrigger>
+          <TabsTrigger value="Reversed">Reversed</TabsTrigger>
+        </TabsList>
+      </Tabs>
+
+      <div className="w-32">
+        <Select value={value.tagName} onValueChange={(nextTag) => updateField("tagName", nextTag)}>
+          <SelectTrigger aria-label="Filter by tag" className="h-7 text-xs">
+            <SelectValue placeholder="Tag" />
+          </SelectTrigger>
+          <SelectContent>
+            <SelectItem value={ALL_SELECT_SENTINEL}>All tags</SelectItem>
+            {tags.map((tag) => (
+              <SelectItem key={tag.id} value={tag.name}>
+                #{tag.name}
+              </SelectItem>
+            ))}
+          </SelectContent>
+        </Select>
+      </div>
+
+      <div className="flex items-center gap-1.5">
+        <div className="w-28">
           <Input
             inputSize="sm"
             mono
-            list={prefixDatalistId}
-            value={value.accountPathPrefix}
-            onChange={(event) => updateField("accountPathPrefix", event.target.value)}
-            placeholder="Path prefix (Assets:Bank)"
-            aria-label="Account path prefix"
+            value={value.dateFrom}
+            onChange={(event) => updateField("dateFrom", event.target.value)}
+            placeholder="From YYYY-MM-DD"
+            aria-label="From date"
           />
-          <datalist id={prefixDatalistId}>
-            {pathSuggestions.map((prefix) => (
-              <option key={prefix} value={prefix} />
-            ))}
-          </datalist>
         </div>
-
-        <div className="w-32">
-          <Select
-            value={value.currencyCode}
-            onValueChange={(nextCurrency) => updateField("currencyCode", nextCurrency)}
-          >
-            <SelectTrigger aria-label="Filter by currency" className="h-7 text-xs">
-              <SelectValue placeholder="Currency" />
-            </SelectTrigger>
-            <SelectContent>
-              <SelectItem value={ALL_SELECT_SENTINEL}>All currencies</SelectItem>
-              {currencies.map((currency) => (
-                <SelectItem key={currency.code} value={currency.code}>
-                  {currency.code}
-                </SelectItem>
-              ))}
-            </SelectContent>
-          </Select>
-        </div>
-
-        <Tabs
-          value={value.status}
-          onValueChange={(nextStatus) => updateField("status", nextStatus as JournalStatus | "ALL")}
-        >
-          <TabsList variant="segmented" aria-label="Entry status filter">
-            <TabsTrigger value="ALL">All</TabsTrigger>
-            <TabsTrigger value="Draft">Draft</TabsTrigger>
-            <TabsTrigger value="Posted">Posted</TabsTrigger>
-            <TabsTrigger value="Reversed">Reversed</TabsTrigger>
-          </TabsList>
-        </Tabs>
-
-        <div className="w-32">
-          <Select
-            value={value.tagName}
-            onValueChange={(nextTag) => updateField("tagName", nextTag)}
-          >
-            <SelectTrigger aria-label="Filter by tag" className="h-7 text-xs">
-              <SelectValue placeholder="Tag" />
-            </SelectTrigger>
-            <SelectContent>
-              <SelectItem value={ALL_SELECT_SENTINEL}>All tags</SelectItem>
-              {tags.map((tag) => (
-                <SelectItem key={tag.id} value={tag.name}>
-                  #{tag.name}
-                </SelectItem>
-              ))}
-            </SelectContent>
-          </Select>
-        </div>
-
-        <div className="flex items-center gap-1.5">
-          <div className="w-28">
-            <Input
-              inputSize="sm"
-              mono
-              value={value.dateFrom}
-              onChange={(event) => updateField("dateFrom", event.target.value)}
-              placeholder="From YYYY-MM-DD"
-              aria-label="From date"
-            />
-          </div>
-          <span className="font-mono text-[10px] text-ink-muted">→</span>
-          <div className="w-28">
-            <Input
-              inputSize="sm"
-              mono
-              value={value.dateTo}
-              onChange={(event) => updateField("dateTo", event.target.value)}
-              placeholder="To YYYY-MM-DD"
-              aria-label="To date"
-            />
-          </div>
-        </div>
-
-        <div className="ml-auto flex items-center gap-1.5">
-          {activeCount > 0 && (
-            <>
-              <Badge tone="accent" mono size="xs">
-                <Filter aria-hidden="true" className="h-2.5 w-2.5" />
-                <span>{activeCount} active</span>
-              </Badge>
-              <Button
-                type="button"
-                variant="ghost"
-                size="xs"
-                leftIcon={<RotateCcw className="h-3 w-3" />}
-                onClick={() => onChange(DEFAULT_LEDGER_FILTER)}
-              >
-                Reset
-              </Button>
-            </>
-          )}
+        <span className="font-mono text-[10px] text-ink-muted">→</span>
+        <div className="w-28">
+          <Input
+            inputSize="sm"
+            mono
+            value={value.dateTo}
+            onChange={(event) => updateField("dateTo", event.target.value)}
+            placeholder="To YYYY-MM-DD"
+            aria-label="To date"
+          />
         </div>
       </div>
-    </Panel>
+
+      <div className="ml-auto flex items-center gap-1.5">
+        {activeCount > 0 && (
+          <>
+            <Badge tone="accent" mono size="xs">
+              <Filter aria-hidden="true" className="h-2.5 w-2.5" />
+              <span>{activeCount} active</span>
+            </Badge>
+            <Button
+              type="button"
+              variant="ghost"
+              size="xs"
+              leftIcon={<RotateCcw className="h-3 w-3" />}
+              onClick={() => onChange(DEFAULT_LEDGER_FILTER)}
+            >
+              Reset
+            </Button>
+          </>
+        )}
+      </div>
+    </div>
   );
+
+  if (embedded) {
+    return filterContent;
+  }
+
+  return <Panel className="px-3 py-2.5">{filterContent}</Panel>;
 }

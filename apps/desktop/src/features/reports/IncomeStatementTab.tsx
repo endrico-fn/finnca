@@ -1,13 +1,4 @@
-import { GitCompareArrows } from "lucide-react";
-import {
-  AccountPathDisplay,
-  Badge,
-  Button,
-  Input,
-  Panel,
-  PanelBody,
-  PanelHeader,
-} from "@/components/ui";
+import { AccountPathDisplay, Badge, Button, Panel, PanelBody, PanelHeader } from "@/components/ui";
 import type { IncomeStatementReport_Serialize, StatementLine_Serialize } from "@/lib/bindings";
 import { cn } from "@/lib/cn";
 import { formatPercentageValue, getDeltaBadgeTone } from "@/lib/dates";
@@ -19,13 +10,7 @@ export interface IncomeStatementTabProps {
   isError: boolean;
   errorMessage?: string;
   onRetry: () => void;
-  dateFrom: string;
-  dateTo: string;
-  onDateFromChange: (value: string) => void;
-  onDateToChange: (value: string) => void;
-  onApplyPreset: (preset: "MTD" | "QTD" | "YTD") => void;
   comparePrior: boolean;
-  onComparePriorChange: (next: boolean) => void;
   privacyMode: boolean;
   onDrilldownPath: (accountPath: string) => void;
 }
@@ -192,79 +177,12 @@ export function IncomeStatementTab({
   isError,
   errorMessage,
   onRetry,
-  dateFrom,
-  dateTo,
-  onDateFromChange,
-  onDateToChange,
-  onApplyPreset,
   comparePrior,
-  onComparePriorChange,
   privacyMode,
   onDrilldownPath,
 }: IncomeStatementTabProps) {
   return (
     <div className="space-y-4">
-      <div className="flex flex-wrap items-end justify-between gap-3 rounded-xs border border-hairline bg-surface px-4 py-3">
-        <div className="flex flex-wrap items-end gap-3">
-          <div className="space-y-1">
-            <label
-              htmlFor="income-date-from"
-              className="block font-mono text-[10px] uppercase tracking-wider text-ink-muted"
-            >
-              From Date
-            </label>
-            <Input
-              id="income-date-from"
-              type="date"
-              inputSize="sm"
-              mono
-              value={dateFrom}
-              onChange={(event) => onDateFromChange(event.target.value)}
-            />
-          </div>
-          <div className="space-y-1">
-            <label
-              htmlFor="income-date-to"
-              className="block font-mono text-[10px] uppercase tracking-wider text-ink-muted"
-            >
-              To Date
-            </label>
-            <Input
-              id="income-date-to"
-              type="date"
-              inputSize="sm"
-              mono
-              value={dateTo}
-              onChange={(event) => onDateToChange(event.target.value)}
-            />
-          </div>
-          <div className="flex items-center gap-1">
-            {(["MTD", "QTD", "YTD"] as const).map((preset) => (
-              <Button
-                key={preset}
-                type="button"
-                size="xs"
-                variant="secondary"
-                onClick={() => onApplyPreset(preset)}
-              >
-                <span className="font-mono">{preset}</span>
-              </Button>
-            ))}
-          </div>
-        </div>
-
-        <Button
-          type="button"
-          size="sm"
-          variant={comparePrior ? "primary" : "secondary"}
-          aria-pressed={comparePrior}
-          leftIcon={<GitCompareArrows className="h-3.5 w-3.5" />}
-          onClick={() => onComparePriorChange(!comparePrior)}
-        >
-          Compare Prior Period
-        </Button>
-      </div>
-
       {isError && (
         <div
           role="alert"

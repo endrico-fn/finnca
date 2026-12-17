@@ -24,7 +24,7 @@ import {
   commands,
   type FxSnapshotInfo,
   type JournalStatus,
-  type LedgerEntryDetail,
+  type LedgerEntryDetail_Serialize,
   type ReconcileState,
 } from "@/lib/bindings";
 import { cn } from "@/lib/cn";
@@ -40,8 +40,8 @@ export interface EntryInspectorDrawerProps {
   accountingPolicy: AccountingPolicy;
   onClose: () => void;
   onSelectEntry: (entryId: string) => void;
-  onEditEntry: (entry: LedgerEntryDetail) => void;
-  onDuplicateEntry: (entry: LedgerEntryDetail) => void;
+  onEditEntry: (entry: LedgerEntryDetail_Serialize) => void;
+  onDuplicateEntry: (entry: LedgerEntryDetail_Serialize) => void;
 }
 
 const STATUS_BADGE_MAP: Record<JournalStatus, { label: string; tone: BadgeTone; muted?: boolean }> =
@@ -62,7 +62,7 @@ const RECONCILE_BADGE_MAP: Record<ReconcileState, { label: string; tone: BadgeTo
  * vault's active accounting policy and posting reconciliation state.
  */
 export function canMutateLedgerEntry(
-  entry: LedgerEntryDetail,
+  entry: LedgerEntryDetail_Serialize,
   accountingPolicy: AccountingPolicy,
 ): boolean {
   if (entry.reversalOfId !== null && entry.reversalOfId !== undefined) {

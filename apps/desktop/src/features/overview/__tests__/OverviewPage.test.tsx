@@ -166,8 +166,11 @@ describe("OverviewPage Executive Financial Cockpit", () => {
       privacyMode: false,
       commandPaletteOpen: false,
       vaultManagerOpen: false,
-      quickEntryFocusNonce: 0,
-      pendingQuickEntryFocus: false,
+      entryComposerOpen: false,
+      entryComposerMode: null,
+      entryComposerEditing: null,
+      entryComposerDuplicateSource: null,
+      entryComposerNonce: 0,
       createAccountRequestNonce: 0,
       pendingCreateAccount: false,
       ledgerAccountPrefixFilter: null,
@@ -375,9 +378,9 @@ describe("OverviewPage Executive Financial Cockpit", () => {
     expect(useUiStore.getState().activeRoute).toBe("ledger");
     expect(useUiStore.getState().ledgerAccountPrefixFilter).toBe("Assets:Cash");
 
-    // Clicking + New Entry triggers quick entry focus
+    // Clicking + New Entry opens the global floating composer without changing route
     await user.click(screen.getAllByRole("button", { name: /New Entry/i })[0] as HTMLElement);
-    expect(useUiStore.getState().pendingQuickEntryFocus).toBe(true);
+    expect(useUiStore.getState().entryComposerOpen).toBe(true);
   });
 
   it("masks_echarts_y_axis_and_tooltip_formatters_when_privacy_mode_is_enabled", async () => {

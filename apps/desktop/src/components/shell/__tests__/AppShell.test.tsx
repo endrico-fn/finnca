@@ -84,8 +84,11 @@ describe("Utilitarian App Shell", () => {
       privacyMode: false,
       commandPaletteOpen: false,
       vaultManagerOpen: false,
-      quickEntryFocusNonce: 0,
-      pendingQuickEntryFocus: false,
+      entryComposerOpen: false,
+      entryComposerMode: null,
+      entryComposerEditing: null,
+      entryComposerDuplicateSource: null,
+      entryComposerNonce: 0,
       createAccountRequestNonce: 0,
       pendingCreateAccount: false,
       ledgerAccountPrefixFilter: null,
@@ -505,48 +508,62 @@ describe("Utilitarian App Shell", () => {
     ).not.toBeInTheDocument();
   });
 
-  it("shortcut_n_navigates_to_ledger_and_increments_quick_entry_focus_outside_inputs", () => {
+  it("shortcut_n_opens_floating_entry_composer_in_place_without_switching_route", () => {
     render(<ShortcutHarness />);
 
+    expect(useUiStore.getState().activeRoute).toBe("overview");
+
     fireEvent.keyDown(window, { key: "n" });
-    expect(useUiStore.getState().activeRoute).toBe("ledger");
-    expect(useUiStore.getState().quickEntryFocusNonce).toBe(1);
+    expect(useUiStore.getState().activeRoute).toBe("overview");
+    expect(useUiStore.getState().entryComposerOpen).toBe(true);
+    expect(useUiStore.getState().entryComposerNonce).toBe(1);
 
+    // Pressing N or G while entryComposerOpen is true is suppressed
     fireEvent.keyDown(window, { key: "N" });
-    expect(useUiStore.getState().quickEntryFocusNonce).toBe(2);
+    expect(useUiStore.getState().entryComposerNonce).toBe(1);
+    fireEvent.keyDown(window, { key: "g" });
+    fireEvent.keyDown(window, { key: "a" });
+    expect(useUiStore.getState().activeRoute).toBe("overview");
 
-    // Modifiers do not trigger quick entry
+    // Closing composer re-enables N
+    useUiStore.getState().closeEntryComposer();
+    fireEvent.keyDown(window, { key: "N" });
+    expect(useUiStore.getState().entryComposerOpen).toBe(true);
+    expect(useUiStore.getState().entryComposerNonce).toBe(2);
+    useUiStore.getState().closeEntryComposer();
+
+    // Modifiers do not trigger entry composer
     fireEvent.keyDown(window, { key: "n", ctrlKey: true });
     fireEvent.keyDown(window, { key: "n", altKey: true });
     fireEvent.keyDown(window, { key: "n", metaKey: true });
-    expect(useUiStore.getState().quickEntryFocusNonce).toBe(2);
+    expect(useUiStore.getState().entryComposerNonce).toBe(2);
 
-    // Completing/cancelling a G chord with N does not trigger quick entry
+    // Completing/cancelling a G chord with N does not trigger entry composer
     fireEvent.keyDown(window, { key: "g" });
     fireEvent.keyDown(window, { key: "n" });
-    expect(useUiStore.getState().quickEntryFocusNonce).toBe(2);
+    expect(useUiStore.getState().entryComposerNonce).toBe(2);
 
     // Suppressed when Command Palette or Vault Manager is open
     useUiStore.getState().setCommandPaletteOpen(true);
     fireEvent.keyDown(window, { key: "n" });
-    expect(useUiStore.getState().quickEntryFocusNonce).toBe(2);
+    expect(useUiStore.getState().entryComposerNonce).toBe(2);
     useUiStore.getState().setCommandPaletteOpen(false);
 
     useUiStore.getState().setVaultManagerOpen(true);
     fireEvent.keyDown(window, { key: "n" });
-    expect(useUiStore.getState().quickEntryFocusNonce).toBe(2);
+    expect(useUiStore.getState().entryComposerNonce).toBe(2);
     useUiStore.getState().setVaultManagerOpen(false);
 
     // Suppressed inside input and contenteditable targets
     const input = screen.getByLabelText("Ledger filter");
     input.focus();
     fireEvent.keyDown(input, { key: "n" });
-    expect(useUiStore.getState().quickEntryFocusNonce).toBe(2);
+    expect(useUiStore.getState().entryComposerNonce).toBe(2);
 
     const editable = screen.getByTestId("rich-note");
     editable.focus();
     fireEvent.keyDown(editable, { key: "n" });
-    expect(useUiStore.getState().quickEntryFocusNonce).toBe(2);
+    expect(useUiStore.getState().entryComposerNonce).toBe(2);
 
     // Suppressed when any modal dialog is open
     const modal = document.createElement("div");
@@ -555,7 +572,7 @@ describe("Utilitarian App Shell", () => {
     try {
       (document.activeElement as HTMLElement | null)?.blur?.();
       fireEvent.keyDown(window, { key: "n" });
-      expect(useUiStore.getState().quickEntryFocusNonce).toBe(2);
+      expect(useUiStore.getState().entryComposerNonce).toBe(2);
     } finally {
       modal.remove();
     }
@@ -600,8 +617,9 @@ describe("Utilitarian App Shell", () => {
     const newEntryButton = screen.getByRole("button", { name: "New Journal Entry" });
     await user.click(newEntryButton);
 
-    expect(useUiStore.getState().activeRoute).toBe("ledger");
-    expect(useUiStore.getState().quickEntryFocusNonce).toBe(1);
+    expect(useUiStore.getState().activeRoute).toBe("overview");
+    expect(useUiStore.getState().entryComposerOpen).toBe(true);
+    expect(useUiStore.getState().entryComposerNonce).toBe(1);
 
     expect(await screen.findByText("ACCOUNTS: 9")).toBeInTheDocument();
     expect(await screen.findByText("BOOKS: DRIFT DETECTED")).toBeInTheDocument();
@@ -632,9 +650,11 @@ describe("Utilitarian App Shell", () => {
     await user.type(searchInput, "New Journal Entry");
     await user.keyboard("{Enter}");
 
-    expect(useUiStore.getState().activeRoute).toBe("ledger");
-    expect(useUiStore.getState().quickEntryFocusNonce).toBe(1);
+    expect(useUiStore.getState().activeRoute).toBe("overview");
+    expect(useUiStore.getState().entryComposerOpen).toBe(true);
+    expect(useUiStore.getState().entryComposerNonce).toBe(1);
     expect(useUiStore.getState().commandPaletteOpen).toBe(false);
+    useUiStore.getState().closeEntryComposer();
 
     useUiStore.getState().setCommandPaletteOpen(true);
     rerender(<CommandPalette />);

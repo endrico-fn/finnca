@@ -1,4 +1,5 @@
 import { create } from "zustand";
+import type { LedgerEntryDetail_Serialize } from "@/lib/bindings";
 
 export type AppRoute =
   | "overview"
@@ -20,14 +21,25 @@ export type ToastItem = {
 
 export type PushToastInput = Omit<ToastItem, "id"> & { id?: string };
 
+export type EntryComposerMode = "quick" | "split";
+
+export interface OpenEntryComposerOptions {
+  mode?: EntryComposerMode;
+  editingEntry?: LedgerEntryDetail_Serialize | null;
+  duplicateFrom?: LedgerEntryDetail_Serialize | null;
+}
+
 export interface UiState {
   activeRoute: AppRoute;
   sidebarCollapsed: boolean;
   privacyMode: boolean;
   commandPaletteOpen: boolean;
   vaultManagerOpen: boolean;
-  quickEntryFocusNonce: number;
-  pendingQuickEntryFocus: boolean;
+  entryComposerOpen: boolean;
+  entryComposerMode: EntryComposerMode | null;
+  entryComposerEditing: LedgerEntryDetail_Serialize | null;
+  entryComposerDuplicateSource: LedgerEntryDetail_Serialize | null;
+  entryComposerNonce: number;
   createAccountRequestNonce: number;
   pendingCreateAccount: boolean;
   ledgerAccountPrefixFilter: string | null;
@@ -38,8 +50,9 @@ export interface UiState {
   setPrivacyMode: (enabled: boolean) => void;
   setCommandPaletteOpen: (open: boolean) => void;
   setVaultManagerOpen: (open: boolean) => void;
+  openEntryComposer: (options?: OpenEntryComposerOptions) => void;
+  closeEntryComposer: () => void;
   requestQuickEntry: () => void;
-  clearQuickEntryFocus: () => void;
   requestCreateAccount: () => void;
   clearCreateAccountRequest: () => void;
   openLedgerForAccount: (accountPath: string) => void;
@@ -63,8 +76,11 @@ export const useUiStore = create<UiState>((set) => ({
   privacyMode: false,
   commandPaletteOpen: false,
   vaultManagerOpen: false,
-  quickEntryFocusNonce: 0,
-  pendingQuickEntryFocus: false,
+  entryComposerOpen: false,
+  entryComposerMode: null,
+  entryComposerEditing: null,
+  entryComposerDuplicateSource: null,
+  entryComposerNonce: 0,
   createAccountRequestNonce: 0,
   pendingCreateAccount: false,
   ledgerAccountPrefixFilter: null,
@@ -88,15 +104,33 @@ export const useUiStore = create<UiState>((set) => ({
 
   setVaultManagerOpen: (open) => set({ vaultManagerOpen: open }),
 
-  requestQuickEntry: () =>
+  openEntryComposer: (options) =>
     set((state) => ({
-      activeRoute: "ledger",
-      quickEntryFocusNonce: state.quickEntryFocusNonce + 1,
-      pendingQuickEntryFocus: true,
+      entryComposerOpen: true,
+      entryComposerMode: options?.mode ?? null,
+      entryComposerEditing: options?.editingEntry ?? null,
+      entryComposerDuplicateSource: options?.duplicateFrom ?? null,
+      entryComposerNonce: state.entryComposerNonce + 1,
       commandPaletteOpen: false,
     })),
 
-  clearQuickEntryFocus: () => set({ pendingQuickEntryFocus: false }),
+  closeEntryComposer: () =>
+    set({
+      entryComposerOpen: false,
+      entryComposerMode: null,
+      entryComposerEditing: null,
+      entryComposerDuplicateSource: null,
+    }),
+
+  requestQuickEntry: () =>
+    set((state) => ({
+      entryComposerOpen: true,
+      entryComposerMode: null,
+      entryComposerEditing: null,
+      entryComposerDuplicateSource: null,
+      entryComposerNonce: state.entryComposerNonce + 1,
+      commandPaletteOpen: false,
+    })),
 
   requestCreateAccount: () =>
     set((state) => ({
@@ -142,7 +176,10 @@ export const useUiStore = create<UiState>((set) => ({
     set({
       commandPaletteOpen: false,
       vaultManagerOpen: false,
-      pendingQuickEntryFocus: false,
+      entryComposerOpen: false,
+      entryComposerMode: null,
+      entryComposerEditing: null,
+      entryComposerDuplicateSource: null,
       pendingCreateAccount: false,
       ledgerAccountPrefixFilter: null,
       toasts: [],

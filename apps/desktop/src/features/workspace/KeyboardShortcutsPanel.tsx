@@ -27,13 +27,13 @@ const SHORTCUT_GROUPS: ReadonlyArray<{
   {
     group: "Journal & Ledger Capture",
     items: [
-      { keys: ["N"], action: "Focus Quick Entry capture bar", context: "Any workbench" },
+      { keys: ["N"], action: "Open New Journal Entry modal", context: "Any workbench" },
       {
         keys: ["Shift", "J"],
-        action: "Toggle Quick Entry / Split Journal Composer",
-        context: "Ledger",
+        action: "Toggle Quick Entry / Split Journal mode",
+        context: "New Entry Modal",
       },
-      { keys: ["Ctrl", "Enter"], action: "Post active journal entry", context: "Quick Input" },
+      { keys: ["Ctrl", "Enter"], action: "Post active journal entry", context: "New Entry Modal" },
     ],
   },
   {

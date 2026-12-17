@@ -10,6 +10,7 @@ import {
   Trash2,
 } from "lucide-react";
 import { useMemo, useState } from "react";
+import { PageBody, PageFrame, PageHeader, PageToolbar } from "@/components/shell";
 import {
   AccountPathDisplay,
   Badge,
@@ -333,8 +334,8 @@ export function PlanningPage({ baseCurrency: propBaseCurrency }: PlanningPagePro
   );
 
   return (
-    <div className="mx-auto flex w-full max-w-6xl flex-col gap-5 px-6 py-5">
-      <header className="flex flex-wrap items-start justify-between gap-4 border-b border-hairline pb-4">
+    <PageFrame>
+      <PageHeader>
         <div>
           <p className="font-mono text-[10px] uppercase tracking-[0.08em] text-ink-muted">
             {"WORKBENCH // PLANNING"}
@@ -380,10 +381,14 @@ export function PlanningPage({ baseCurrency: propBaseCurrency }: PlanningPagePro
             </Button>
           )}
         </div>
-      </header>
+      </PageHeader>
 
-      <Tabs value={activeTab} onValueChange={(value) => setActiveTab(value as PlanningTab)}>
-        <div className="flex flex-wrap items-center justify-between gap-3">
+      <Tabs
+        value={activeTab}
+        onValueChange={(value) => setActiveTab(value as PlanningTab)}
+        className="flex min-h-0 flex-1 flex-col overflow-hidden"
+      >
+        <PageToolbar>
           <TabsList variant="segmented" aria-label="Planning sections">
             <TabsTrigger value="budgets">
               <span>Budgets</span>
@@ -404,373 +409,78 @@ export function PlanningPage({ baseCurrency: propBaseCurrency }: PlanningPagePro
               )}
             </TabsTrigger>
           </TabsList>
-        </div>
+        </PageToolbar>
 
-        <TabsContent value="budgets" className="space-y-4">
-          <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
-            <Panel className="px-3.5 py-3">
-              <div className="font-mono text-[10px] uppercase tracking-wider text-ink-muted">
-                Active Budgets
-              </div>
-              <div className="mt-1 font-mono text-base font-semibold text-ink tabular-nums">
-                {budgetCounts.active}
-              </div>
-            </Panel>
-            <Panel className="px-3.5 py-3">
-              <div className="font-mono text-[10px] uppercase tracking-wider text-ink-muted">
-                On Track
-              </div>
-              <div className="mt-1 font-mono text-base font-semibold text-accent tabular-nums">
-                {budgetCounts.onTrack}
-              </div>
-            </Panel>
-            <Panel className="px-3.5 py-3">
-              <div className="font-mono text-[10px] uppercase tracking-wider text-ink-muted">
-                Near Limit
-              </div>
-              <div className="mt-1 font-mono text-base font-semibold text-warning tabular-nums">
-                {budgetCounts.nearLimit}
-              </div>
-            </Panel>
-            <Panel className="px-3.5 py-3">
-              <div className="font-mono text-[10px] uppercase tracking-wider text-ink-muted">
-                Exceeded
-              </div>
-              <div className="mt-1 font-mono text-base font-semibold text-negative tabular-nums">
-                {budgetCounts.exceeded}
-              </div>
-            </Panel>
-          </div>
-
-          {budgetsQuery.isError && (
-            <div
-              role="alert"
-              className="flex items-center justify-between gap-3 rounded-xs border border-negative-border bg-negative-subtle px-4 py-3 text-xs text-negative"
-            >
-              <span>
-                {budgetsQuery.error instanceof Error
-                  ? budgetsQuery.error.message
-                  : "Failed to load budgets."}
-              </span>
-              <Button size="xs" variant="secondary" onClick={() => void budgetsQuery.refetch()}>
-                Retry
-              </Button>
-            </div>
-          )}
-
-          {budgetsQuery.isLoading ? (
-            <Panel className="px-4 py-12 text-center font-mono text-xs text-ink-muted">
-              Evaluating path budgets...
-            </Panel>
-          ) : budgets.length === 0 ? (
-            <Panel>
-              <PanelBody className="flex flex-col items-center justify-center py-12 text-center">
-                <Target
-                  aria-hidden="true"
-                  className="mb-2.5 h-5 w-5 text-accent"
-                  strokeWidth={1.5}
-                />
-                <p className="text-xs font-medium text-ink">No path budgets configured</p>
-                <p className="mt-1 max-w-md text-[11px] leading-relaxed text-ink-muted">
-                  Attach spending targets to any colon-delimited expense prefix such as{" "}
-                  <span className="font-mono text-ink-secondary">Expenses:Living</span> or{" "}
-                  <span className="font-mono text-ink-secondary">Expenses:Operations:Cloud</span>.
-                </p>
-                <Button
-                  type="button"
-                  variant="primary"
-                  size="sm"
-                  className="mt-4"
-                  leftIcon={<Plus className="h-3.5 w-3.5" />}
-                  onClick={() => {
-                    setEditingBudget(null);
-                    setBudgetModalOpen(true);
-                  }}
-                >
-                  Create First Budget
-                </Button>
-              </PanelBody>
-            </Panel>
-          ) : (
-            <div className="grid grid-cols-1 gap-3 lg:grid-cols-2">
-              {budgets.map((budget) => {
-                const statusMeta = BUDGET_STATUS_META[budget.status];
-                const rawPct = Number(budget.usedPct);
-                const widthPct = Number.isFinite(rawPct) ? Math.max(0, Math.min(100, rawPct)) : 0;
-
-                return (
-                  <Panel key={budget.id} className={cn(!budget.isActive && "opacity-70")}>
-                    <PanelHeader
-                      title={
-                        <div className="flex flex-wrap items-center gap-2">
-                          <AccountPathDisplay path={budget.accountPathPrefix} showRootBadge />
-                          <Badge tone="neutral" mono size="xs">
-                            {budget.currencyCode}
-                          </Badge>
-                          <Badge tone="neutral" size="xs">
-                            {budget.periodType}
-                          </Badge>
-                          {budget.rollover && (
-                            <Badge tone="info" mono size="xs">
-                              {budget.rolloverCarryMinor > 0
-                                ? `Rollover ${formatMinorMoney(
-                                    budget.rolloverCarryMinor,
-                                    budget.exponent,
-                                    budget.symbol,
-                                    { showSign: true, privacyBlur: privacyMode },
-                                  )}`
-                                : "Rollover"}
-                            </Badge>
-                          )}
-                          {!budget.isActive && (
-                            <Badge tone="neutral" size="xs">
-                              Paused
-                            </Badge>
-                          )}
-                        </div>
-                      }
-                      actions={
-                        <div className="flex items-center gap-1">
-                          <Badge tone={statusMeta.badgeTone} size="xs">
-                            {statusMeta.label}
-                          </Badge>
-                          <Button
-                            type="button"
-                            variant="icon"
-                            size="xs"
-                            aria-label={`Edit budget ${budget.accountPathPrefix}`}
-                            onClick={() => {
-                              setEditingBudget(budget);
-                              setBudgetModalOpen(true);
-                            }}
-                          >
-                            <Edit3 className="h-3.5 w-3.5" />
-                          </Button>
-                          <Button
-                            type="button"
-                            variant="icon"
-                            size="xs"
-                            aria-label={`Delete budget ${budget.accountPathPrefix}`}
-                            loading={pendingDeleteBudgetId === budget.id}
-                            onClick={() => deleteBudgetMutation.mutate(budget.id)}
-                            className="hover:text-negative"
-                          >
-                            <Trash2 className="h-3.5 w-3.5" />
-                          </Button>
-                        </div>
-                      }
-                    />
-                    <PanelBody className="space-y-3">
-                      <div>
-                        <div className="mb-1.5 flex items-center justify-between gap-2 font-mono text-xs tabular-nums">
-                          <span className="text-ink">
-                            {formatMinorMoney(budget.spentMinor, budget.exponent, budget.symbol, {
-                              privacyBlur: privacyMode,
-                            })}{" "}
-                            <span className="text-ink-muted">
-                              /{" "}
-                              {formatMinorMoney(
-                                budget.effectiveLimitMinor,
-                                budget.exponent,
-                                budget.symbol,
-                                { privacyBlur: privacyMode },
-                              )}
-                            </span>
-                          </span>
-                          <span className="font-medium text-ink-secondary">
-                            {formatPercentageValue(budget.usedPct, privacyMode)}
-                          </span>
-                        </div>
-                        <div className="h-1.5 w-full overflow-hidden rounded-xs bg-canvas">
-                          <div
-                            className={cn(
-                              "h-full rounded-none transition-all",
-                              statusMeta.barClass,
-                            )}
-                            style={{ width: `${privacyMode ? 40 : widthPct}%` }}
-                          />
-                        </div>
-                      </div>
-
-                      <div className="grid grid-cols-3 gap-2 border-t border-hairline pt-2.5">
-                        <div>
-                          <div className="font-mono text-[10px] uppercase tracking-wider text-ink-muted">
-                            Remaining
-                          </div>
-                          <div
-                            className={cn(
-                              "mt-0.5 font-mono text-xs font-medium tabular-nums",
-                              privacyMode
-                                ? "text-ink"
-                                : budget.remainingMinor < 0
-                                  ? "text-negative"
-                                  : "text-positive",
-                            )}
-                          >
-                            {formatMinorMoney(
-                              budget.remainingMinor,
-                              budget.exponent,
-                              budget.symbol,
-                              { privacyBlur: privacyMode },
-                            )}
-                          </div>
-                        </div>
-
-                        <div>
-                          <div className="font-mono text-[10px] uppercase tracking-wider text-ink-muted">
-                            Daily Safe Spend
-                          </div>
-                          <div className="mt-0.5 font-mono text-xs font-medium text-ink tabular-nums">
-                            {formatMinorMoney(
-                              budget.dailySafeSpendMinor,
-                              budget.exponent,
-                              budget.symbol,
-                              { privacyBlur: privacyMode },
-                            )}
-                          </div>
-                        </div>
-
-                        <div className="text-right">
-                          <div className="font-mono text-[10px] uppercase tracking-wider text-ink-muted">
-                            Window
-                          </div>
-                          <div className="mt-0.5 font-mono text-[11px] text-ink-secondary tabular-nums">
-                            {budget.periodStart} → {budget.periodEnd}
-                          </div>
-                        </div>
-                      </div>
-                    </PanelBody>
-                  </Panel>
-                );
-              })}
-            </div>
-          )}
-        </TabsContent>
-
-        <TabsContent value="scheduled" className="space-y-4">
-          {scheduledQuery.isError && (
-            <div
-              role="alert"
-              className="flex items-center justify-between gap-3 rounded-xs border border-negative-border bg-negative-subtle px-4 py-3 text-xs text-negative"
-            >
-              <span>
-                {scheduledQuery.error instanceof Error
-                  ? scheduledQuery.error.message
-                  : "Failed to load scheduled entries."}
-              </span>
-              <Button size="xs" variant="secondary" onClick={() => void scheduledQuery.refetch()}>
-                Retry
-              </Button>
-            </div>
-          )}
-
-          {dueScheduledQueue.length > 0 && (
-            <Panel className="border-warning-border">
-              <PanelHeader
-                title={
-                  <span className="inline-flex items-center gap-2">
-                    <AlertTriangle aria-hidden="true" className="h-4 w-4 text-warning" />
-                    <span>Due & Overdue Queue</span>
-                    <Badge tone="warning" mono size="xs">
-                      {dueScheduledQueue.length}
-                    </Badge>
-                  </span>
-                }
-                description="Post due templates to the ledger immediately or skip to the next scheduled interval."
-              />
-              <PanelBody compact className="divide-y divide-hairline">
-                {dueScheduledQueue.map((item) => {
-                  const dueBadge = getDueBadge(item);
-                  const amountText = formatScheduledDisplayAmount(
-                    item,
-                    currencyByCode,
-                    resolvedBaseCurrency,
-                    privacyMode,
-                  );
-
-                  return (
-                    <div
-                      key={item.id}
-                      className="flex flex-wrap items-center justify-between gap-3 py-2.5 first:pt-0 last:pb-0"
-                    >
-                      <div className="min-w-0 flex-1 space-y-1">
-                        <div className="flex flex-wrap items-center gap-2">
-                          <span className="text-xs font-medium text-ink">{item.title}</span>
-                          <Badge tone={dueBadge.tone} mono size="xs">
-                            {dueBadge.label}
-                          </Badge>
-                          <Badge tone="neutral" size="xs">
-                            {item.frequency}
-                          </Badge>
-                          <span className="font-mono text-[11px] text-ink-muted tabular-nums">
-                            Due {item.nextDueDate}
-                          </span>
-                        </div>
-                        <div className="flex flex-wrap items-center gap-1.5 text-[11px] text-ink-muted">
-                          <AccountPathDisplay path={item.fromAccountPath} compact />
-                          <span>→</span>
-                          <AccountPathDisplay path={item.toAccountPath} compact />
-                        </div>
-                      </div>
-
-                      <div className="flex shrink-0 items-center gap-2">
-                        <span className="font-mono text-xs font-medium text-ink tabular-nums">
-                          {amountText}
-                        </span>
-                        <Button
-                          type="button"
-                          variant="primary"
-                          size="xs"
-                          leftIcon={<Play className="h-3 w-3" />}
-                          loading={pendingPostScheduledId === item.id}
-                          onClick={() => postScheduledMutation.mutate(item.id)}
-                        >
-                          Post Now
-                        </Button>
-                        <Button
-                          type="button"
-                          variant="secondary"
-                          size="xs"
-                          leftIcon={<SkipForward className="h-3 w-3" />}
-                          loading={pendingSkipScheduledId === item.id}
-                          onClick={() => skipScheduledMutation.mutate(item.id)}
-                        >
-                          Skip
-                        </Button>
-                      </div>
-                    </div>
-                  );
-                })}
-              </PanelBody>
-            </Panel>
-          )}
-
-          <Panel>
-            <PanelHeader
-              title="Recurring Scheduled Entries"
-              description="Configured recurring transaction templates ordered by next due date."
-              actions={
-                <Badge tone="neutral" mono size="xs">
-                  {scheduledEntries.length} total
-                </Badge>
-              }
-            />
-            <PanelBody compact>
-              {scheduledQuery.isLoading ? (
-                <div className="py-10 text-center font-mono text-xs text-ink-muted">
-                  Loading scheduled entries...
+        <PageBody scroll="panel">
+          <TabsContent value="budgets" className="mt-0 space-y-4">
+            <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
+              <Panel className="px-3.5 py-3">
+                <div className="font-mono text-[10px] uppercase tracking-wider text-ink-muted">
+                  Active Budgets
                 </div>
-              ) : scheduledEntries.length === 0 ? (
-                <div className="flex flex-col items-center justify-center py-10 text-center">
-                  <CalendarClock
+                <div className="mt-1 font-mono text-base font-semibold text-ink tabular-nums">
+                  {budgetCounts.active}
+                </div>
+              </Panel>
+              <Panel className="px-3.5 py-3">
+                <div className="font-mono text-[10px] uppercase tracking-wider text-ink-muted">
+                  On Track
+                </div>
+                <div className="mt-1 font-mono text-base font-semibold text-accent tabular-nums">
+                  {budgetCounts.onTrack}
+                </div>
+              </Panel>
+              <Panel className="px-3.5 py-3">
+                <div className="font-mono text-[10px] uppercase tracking-wider text-ink-muted">
+                  Near Limit
+                </div>
+                <div className="mt-1 font-mono text-base font-semibold text-warning tabular-nums">
+                  {budgetCounts.nearLimit}
+                </div>
+              </Panel>
+              <Panel className="px-3.5 py-3">
+                <div className="font-mono text-[10px] uppercase tracking-wider text-ink-muted">
+                  Exceeded
+                </div>
+                <div className="mt-1 font-mono text-base font-semibold text-negative tabular-nums">
+                  {budgetCounts.exceeded}
+                </div>
+              </Panel>
+            </div>
+
+            {budgetsQuery.isError && (
+              <div
+                role="alert"
+                className="flex items-center justify-between gap-3 rounded-xs border border-negative-border bg-negative-subtle px-4 py-3 text-xs text-negative"
+              >
+                <span>
+                  {budgetsQuery.error instanceof Error
+                    ? budgetsQuery.error.message
+                    : "Failed to load budgets."}
+                </span>
+                <Button size="xs" variant="secondary" onClick={() => void budgetsQuery.refetch()}>
+                  Retry
+                </Button>
+              </div>
+            )}
+
+            {budgetsQuery.isLoading ? (
+              <Panel className="px-4 py-12 text-center font-mono text-xs text-ink-muted">
+                Evaluating path budgets...
+              </Panel>
+            ) : budgets.length === 0 ? (
+              <Panel>
+                <PanelBody className="flex flex-col items-center justify-center py-12 text-center">
+                  <Target
                     aria-hidden="true"
                     className="mb-2.5 h-5 w-5 text-accent"
                     strokeWidth={1.5}
                   />
-                  <p className="text-xs font-medium text-ink">No recurring schedules configured</p>
-                  <p className="mt-1 max-w-md text-[11px] text-ink-muted">
-                    Define recurring bills, payroll, subscriptions, or transfers for 1-click journal
-                    posting.
+                  <p className="text-xs font-medium text-ink">No path budgets configured</p>
+                  <p className="mt-1 max-w-md text-[11px] leading-relaxed text-ink-muted">
+                    Attach spending targets to any colon-delimited expense prefix such as{" "}
+                    <span className="font-mono text-ink-secondary">Expenses:Living</span> or{" "}
+                    <span className="font-mono text-ink-secondary">Expenses:Operations:Cloud</span>.
                   </p>
                   <Button
                     type="button"
@@ -779,133 +489,432 @@ export function PlanningPage({ baseCurrency: propBaseCurrency }: PlanningPagePro
                     className="mt-4"
                     leftIcon={<Plus className="h-3.5 w-3.5" />}
                     onClick={() => {
-                      setEditingScheduled(null);
-                      setScheduledModalOpen(true);
+                      setEditingBudget(null);
+                      setBudgetModalOpen(true);
                     }}
                   >
-                    Create First Schedule
+                    Create First Budget
                   </Button>
-                </div>
-              ) : (
-                <div className="overflow-x-auto">
-                  <table className="w-full min-w-[780px] border-collapse text-left text-xs">
-                    <thead>
-                      <tr className="border-b border-hairline font-mono text-[10px] uppercase tracking-wider text-ink-muted">
-                        <th className="px-3 py-2 font-medium">Schedule</th>
-                        <th className="px-3 py-2 font-medium">Due</th>
-                        <th className="px-3 py-2 font-medium">Flow</th>
-                        <th className="px-3 py-2 text-right font-medium">Amount</th>
-                        <th className="px-3 py-2 text-right font-medium">Actions</th>
-                      </tr>
-                    </thead>
-                    <tbody className="divide-y divide-hairline">
-                      {scheduledEntries.map((item) => {
-                        const dueBadge = getDueBadge(item);
-                        const amountText = formatScheduledDisplayAmount(
-                          item,
-                          currencyByCode,
-                          resolvedBaseCurrency,
-                          privacyMode,
-                        );
-                        return (
-                          <tr
-                            key={item.id}
-                            className={cn("hover:bg-hover/40", !item.isActive && "opacity-65")}
-                          >
-                            <td className="px-3 py-2.5">
-                              <div className="flex flex-wrap items-center gap-1.5">
-                                <span className="font-medium text-ink">{item.title}</span>
-                                <Badge tone="neutral" size="xs">
-                                  {item.frequency}
-                                </Badge>
-                                <Badge tone="neutral" size="xs">
-                                  {item.template.kind}
-                                </Badge>
-                              </div>
-                              {(item.template.payee || item.template.description) && (
-                                <div className="mt-0.5 truncate text-[11px] text-ink-muted">
-                                  {[item.template.payee, item.template.description]
-                                    .filter(Boolean)
-                                    .join(" · ")}
-                                </div>
+                </PanelBody>
+              </Panel>
+            ) : (
+              <div className="grid grid-cols-1 gap-3 lg:grid-cols-2">
+                {budgets.map((budget) => {
+                  const statusMeta = BUDGET_STATUS_META[budget.status];
+                  const rawPct = Number(budget.usedPct);
+                  const widthPct = Number.isFinite(rawPct) ? Math.max(0, Math.min(100, rawPct)) : 0;
+
+                  return (
+                    <Panel key={budget.id} className={cn(!budget.isActive && "opacity-70")}>
+                      <PanelHeader
+                        title={
+                          <div className="flex flex-wrap items-center gap-2">
+                            <AccountPathDisplay path={budget.accountPathPrefix} showRootBadge />
+                            <Badge tone="neutral" mono size="xs">
+                              {budget.currencyCode}
+                            </Badge>
+                            <Badge tone="neutral" size="xs">
+                              {budget.periodType}
+                            </Badge>
+                            {budget.rollover && (
+                              <Badge tone="info" mono size="xs">
+                                {budget.rolloverCarryMinor > 0
+                                  ? `Rollover ${formatMinorMoney(
+                                      budget.rolloverCarryMinor,
+                                      budget.exponent,
+                                      budget.symbol,
+                                      { showSign: true, privacyBlur: privacyMode },
+                                    )}`
+                                  : "Rollover"}
+                              </Badge>
+                            )}
+                            {!budget.isActive && (
+                              <Badge tone="neutral" size="xs">
+                                Paused
+                              </Badge>
+                            )}
+                          </div>
+                        }
+                        actions={
+                          <div className="flex items-center gap-1">
+                            <Badge tone={statusMeta.badgeTone} size="xs">
+                              {statusMeta.label}
+                            </Badge>
+                            <Button
+                              type="button"
+                              variant="icon"
+                              size="xs"
+                              aria-label={`Edit budget ${budget.accountPathPrefix}`}
+                              onClick={() => {
+                                setEditingBudget(budget);
+                                setBudgetModalOpen(true);
+                              }}
+                            >
+                              <Edit3 className="h-3.5 w-3.5" />
+                            </Button>
+                            <Button
+                              type="button"
+                              variant="icon"
+                              size="xs"
+                              aria-label={`Delete budget ${budget.accountPathPrefix}`}
+                              loading={pendingDeleteBudgetId === budget.id}
+                              onClick={() => deleteBudgetMutation.mutate(budget.id)}
+                              className="hover:text-negative"
+                            >
+                              <Trash2 className="h-3.5 w-3.5" />
+                            </Button>
+                          </div>
+                        }
+                      />
+                      <PanelBody className="space-y-3">
+                        <div>
+                          <div className="mb-1.5 flex items-center justify-between gap-2 font-mono text-xs tabular-nums">
+                            <span className="text-ink">
+                              {formatMinorMoney(budget.spentMinor, budget.exponent, budget.symbol, {
+                                privacyBlur: privacyMode,
+                              })}{" "}
+                              <span className="text-ink-muted">
+                                /{" "}
+                                {formatMinorMoney(
+                                  budget.effectiveLimitMinor,
+                                  budget.exponent,
+                                  budget.symbol,
+                                  { privacyBlur: privacyMode },
+                                )}
+                              </span>
+                            </span>
+                            <span className="font-medium text-ink-secondary">
+                              {formatPercentageValue(budget.usedPct, privacyMode)}
+                            </span>
+                          </div>
+                          <div className="h-1.5 w-full overflow-hidden rounded-xs bg-canvas">
+                            <div
+                              className={cn(
+                                "h-full rounded-none transition-all",
+                                statusMeta.barClass,
                               )}
-                            </td>
-                            <td className="px-3 py-2.5">
-                              <div className="flex flex-col items-start gap-1">
-                                <span className="font-mono text-[11px] text-ink tabular-nums">
-                                  {item.nextDueDate}
-                                </span>
-                                <Badge tone={dueBadge.tone} mono size="xs">
-                                  {dueBadge.label}
-                                </Badge>
-                              </div>
-                            </td>
-                            <td className="px-3 py-2.5">
-                              <div className="flex flex-col gap-0.5">
-                                <AccountPathDisplay path={item.fromAccountPath} compact />
-                                <AccountPathDisplay path={item.toAccountPath} compact />
-                              </div>
-                            </td>
-                            <td className="px-3 py-2.5 text-right font-mono font-medium text-ink tabular-nums">
-                              {amountText}
-                            </td>
-                            <td className="px-3 py-2.5 text-right">
-                              <div className="inline-flex items-center gap-1">
-                                <Button
-                                  type="button"
-                                  variant="secondary"
-                                  size="xs"
-                                  aria-label={`Post scheduled entry ${item.title}`}
-                                  loading={pendingPostScheduledId === item.id}
-                                  onClick={() => postScheduledMutation.mutate(item.id)}
-                                >
-                                  Post
-                                </Button>
-                                <Button
-                                  type="button"
-                                  variant="ghost"
-                                  size="xs"
-                                  aria-label={`Skip scheduled entry ${item.title}`}
-                                  loading={pendingSkipScheduledId === item.id}
-                                  onClick={() => skipScheduledMutation.mutate(item.id)}
-                                >
-                                  Skip
-                                </Button>
-                                <Button
-                                  type="button"
-                                  variant="icon"
-                                  size="xs"
-                                  aria-label={`Edit schedule ${item.title}`}
-                                  onClick={() => {
-                                    setEditingScheduled(item);
-                                    setScheduledModalOpen(true);
-                                  }}
-                                >
-                                  <Edit3 className="h-3.5 w-3.5" />
-                                </Button>
-                                <Button
-                                  type="button"
-                                  variant="icon"
-                                  size="xs"
-                                  aria-label={`Delete schedule ${item.title}`}
-                                  loading={pendingDeleteScheduledId === item.id}
-                                  onClick={() => deleteScheduledMutation.mutate(item.id)}
-                                  className="hover:text-negative"
-                                >
-                                  <Trash2 className="h-3.5 w-3.5" />
-                                </Button>
-                              </div>
-                            </td>
-                          </tr>
-                        );
-                      })}
-                    </tbody>
-                  </table>
-                </div>
-              )}
-            </PanelBody>
-          </Panel>
-        </TabsContent>
+                              style={{ width: `${privacyMode ? 40 : widthPct}%` }}
+                            />
+                          </div>
+                        </div>
+
+                        <div className="grid grid-cols-3 gap-2 border-t border-hairline pt-2.5">
+                          <div>
+                            <div className="font-mono text-[10px] uppercase tracking-wider text-ink-muted">
+                              Remaining
+                            </div>
+                            <div
+                              className={cn(
+                                "mt-0.5 font-mono text-xs font-medium tabular-nums",
+                                privacyMode
+                                  ? "text-ink"
+                                  : budget.remainingMinor < 0
+                                    ? "text-negative"
+                                    : "text-positive",
+                              )}
+                            >
+                              {formatMinorMoney(
+                                budget.remainingMinor,
+                                budget.exponent,
+                                budget.symbol,
+                                { privacyBlur: privacyMode },
+                              )}
+                            </div>
+                          </div>
+
+                          <div>
+                            <div className="font-mono text-[10px] uppercase tracking-wider text-ink-muted">
+                              Daily Safe Spend
+                            </div>
+                            <div className="mt-0.5 font-mono text-xs font-medium text-ink tabular-nums">
+                              {formatMinorMoney(
+                                budget.dailySafeSpendMinor,
+                                budget.exponent,
+                                budget.symbol,
+                                { privacyBlur: privacyMode },
+                              )}
+                            </div>
+                          </div>
+
+                          <div className="text-right">
+                            <div className="font-mono text-[10px] uppercase tracking-wider text-ink-muted">
+                              Window
+                            </div>
+                            <div className="mt-0.5 font-mono text-[11px] text-ink-secondary tabular-nums">
+                              {budget.periodStart} → {budget.periodEnd}
+                            </div>
+                          </div>
+                        </div>
+                      </PanelBody>
+                    </Panel>
+                  );
+                })}
+              </div>
+            )}
+          </TabsContent>
+
+          <TabsContent value="scheduled" className="mt-0 space-y-4">
+            {scheduledQuery.isError && (
+              <div
+                role="alert"
+                className="flex items-center justify-between gap-3 rounded-xs border border-negative-border bg-negative-subtle px-4 py-3 text-xs text-negative"
+              >
+                <span>
+                  {scheduledQuery.error instanceof Error
+                    ? scheduledQuery.error.message
+                    : "Failed to load scheduled entries."}
+                </span>
+                <Button size="xs" variant="secondary" onClick={() => void scheduledQuery.refetch()}>
+                  Retry
+                </Button>
+              </div>
+            )}
+
+            {dueScheduledQueue.length > 0 && (
+              <Panel className="border-warning-border">
+                <PanelHeader
+                  title={
+                    <span className="inline-flex items-center gap-2">
+                      <AlertTriangle aria-hidden="true" className="h-4 w-4 text-warning" />
+                      <span>Due & Overdue Queue</span>
+                      <Badge tone="warning" mono size="xs">
+                        {dueScheduledQueue.length}
+                      </Badge>
+                    </span>
+                  }
+                  description="Post due templates to the ledger immediately or skip to the next scheduled interval."
+                />
+                <PanelBody compact className="divide-y divide-hairline">
+                  {dueScheduledQueue.map((item) => {
+                    const dueBadge = getDueBadge(item);
+                    const amountText = formatScheduledDisplayAmount(
+                      item,
+                      currencyByCode,
+                      resolvedBaseCurrency,
+                      privacyMode,
+                    );
+
+                    return (
+                      <div
+                        key={item.id}
+                        className="flex flex-wrap items-center justify-between gap-3 py-2.5 first:pt-0 last:pb-0"
+                      >
+                        <div className="min-w-0 flex-1 space-y-1">
+                          <div className="flex flex-wrap items-center gap-2">
+                            <span className="text-xs font-medium text-ink">{item.title}</span>
+                            <Badge tone={dueBadge.tone} mono size="xs">
+                              {dueBadge.label}
+                            </Badge>
+                            <Badge tone="neutral" size="xs">
+                              {item.frequency}
+                            </Badge>
+                            <span className="font-mono text-[11px] text-ink-muted tabular-nums">
+                              Due {item.nextDueDate}
+                            </span>
+                          </div>
+                          <div className="flex flex-wrap items-center gap-1.5 text-[11px] text-ink-muted">
+                            <AccountPathDisplay path={item.fromAccountPath} compact />
+                            <span>→</span>
+                            <AccountPathDisplay path={item.toAccountPath} compact />
+                          </div>
+                        </div>
+
+                        <div className="flex shrink-0 items-center gap-2">
+                          <span className="font-mono text-xs font-medium text-ink tabular-nums">
+                            {amountText}
+                          </span>
+                          <Button
+                            type="button"
+                            variant="primary"
+                            size="xs"
+                            leftIcon={<Play className="h-3 w-3" />}
+                            loading={pendingPostScheduledId === item.id}
+                            onClick={() => postScheduledMutation.mutate(item.id)}
+                          >
+                            Post Now
+                          </Button>
+                          <Button
+                            type="button"
+                            variant="secondary"
+                            size="xs"
+                            leftIcon={<SkipForward className="h-3 w-3" />}
+                            loading={pendingSkipScheduledId === item.id}
+                            onClick={() => skipScheduledMutation.mutate(item.id)}
+                          >
+                            Skip
+                          </Button>
+                        </div>
+                      </div>
+                    );
+                  })}
+                </PanelBody>
+              </Panel>
+            )}
+
+            <Panel>
+              <PanelHeader
+                title="Recurring Scheduled Entries"
+                description="Configured recurring transaction templates ordered by next due date."
+                actions={
+                  <Badge tone="neutral" mono size="xs">
+                    {scheduledEntries.length} total
+                  </Badge>
+                }
+              />
+              <PanelBody compact>
+                {scheduledQuery.isLoading ? (
+                  <div className="py-10 text-center font-mono text-xs text-ink-muted">
+                    Loading scheduled entries...
+                  </div>
+                ) : scheduledEntries.length === 0 ? (
+                  <div className="flex flex-col items-center justify-center py-10 text-center">
+                    <CalendarClock
+                      aria-hidden="true"
+                      className="mb-2.5 h-5 w-5 text-accent"
+                      strokeWidth={1.5}
+                    />
+                    <p className="text-xs font-medium text-ink">
+                      No recurring schedules configured
+                    </p>
+                    <p className="mt-1 max-w-md text-[11px] text-ink-muted">
+                      Define recurring bills, payroll, subscriptions, or transfers for 1-click
+                      journal posting.
+                    </p>
+                    <Button
+                      type="button"
+                      variant="primary"
+                      size="sm"
+                      className="mt-4"
+                      leftIcon={<Plus className="h-3.5 w-3.5" />}
+                      onClick={() => {
+                        setEditingScheduled(null);
+                        setScheduledModalOpen(true);
+                      }}
+                    >
+                      Create First Schedule
+                    </Button>
+                  </div>
+                ) : (
+                  <div className="overflow-x-auto">
+                    <table className="w-full min-w-[780px] border-collapse text-left text-xs">
+                      <thead>
+                        <tr className="border-b border-hairline font-mono text-[10px] uppercase tracking-wider text-ink-muted">
+                          <th className="px-3 py-2 font-medium">Schedule</th>
+                          <th className="px-3 py-2 font-medium">Due</th>
+                          <th className="px-3 py-2 font-medium">Flow</th>
+                          <th className="px-3 py-2 text-right font-medium">Amount</th>
+                          <th className="px-3 py-2 text-right font-medium">Actions</th>
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y divide-hairline">
+                        {scheduledEntries.map((item) => {
+                          const dueBadge = getDueBadge(item);
+                          const amountText = formatScheduledDisplayAmount(
+                            item,
+                            currencyByCode,
+                            resolvedBaseCurrency,
+                            privacyMode,
+                          );
+                          return (
+                            <tr
+                              key={item.id}
+                              className={cn("hover:bg-hover/40", !item.isActive && "opacity-65")}
+                            >
+                              <td className="px-3 py-2.5">
+                                <div className="flex flex-wrap items-center gap-1.5">
+                                  <span className="font-medium text-ink">{item.title}</span>
+                                  <Badge tone="neutral" size="xs">
+                                    {item.frequency}
+                                  </Badge>
+                                  <Badge tone="neutral" size="xs">
+                                    {item.template.kind}
+                                  </Badge>
+                                </div>
+                                {(item.template.payee || item.template.description) && (
+                                  <div className="mt-0.5 truncate text-[11px] text-ink-muted">
+                                    {[item.template.payee, item.template.description]
+                                      .filter(Boolean)
+                                      .join(" · ")}
+                                  </div>
+                                )}
+                              </td>
+                              <td className="px-3 py-2.5">
+                                <div className="flex flex-col items-start gap-1">
+                                  <span className="font-mono text-[11px] text-ink tabular-nums">
+                                    {item.nextDueDate}
+                                  </span>
+                                  <Badge tone={dueBadge.tone} mono size="xs">
+                                    {dueBadge.label}
+                                  </Badge>
+                                </div>
+                              </td>
+                              <td className="px-3 py-2.5">
+                                <div className="flex flex-col gap-0.5">
+                                  <AccountPathDisplay path={item.fromAccountPath} compact />
+                                  <AccountPathDisplay path={item.toAccountPath} compact />
+                                </div>
+                              </td>
+                              <td className="px-3 py-2.5 text-right font-mono font-medium text-ink tabular-nums">
+                                {amountText}
+                              </td>
+                              <td className="px-3 py-2.5 text-right">
+                                <div className="inline-flex items-center gap-1">
+                                  <Button
+                                    type="button"
+                                    variant="secondary"
+                                    size="xs"
+                                    aria-label={`Post scheduled entry ${item.title}`}
+                                    loading={pendingPostScheduledId === item.id}
+                                    onClick={() => postScheduledMutation.mutate(item.id)}
+                                  >
+                                    Post
+                                  </Button>
+                                  <Button
+                                    type="button"
+                                    variant="ghost"
+                                    size="xs"
+                                    aria-label={`Skip scheduled entry ${item.title}`}
+                                    loading={pendingSkipScheduledId === item.id}
+                                    onClick={() => skipScheduledMutation.mutate(item.id)}
+                                  >
+                                    Skip
+                                  </Button>
+                                  <Button
+                                    type="button"
+                                    variant="icon"
+                                    size="xs"
+                                    aria-label={`Edit schedule ${item.title}`}
+                                    onClick={() => {
+                                      setEditingScheduled(item);
+                                      setScheduledModalOpen(true);
+                                    }}
+                                  >
+                                    <Edit3 className="h-3.5 w-3.5" />
+                                  </Button>
+                                  <Button
+                                    type="button"
+                                    variant="icon"
+                                    size="xs"
+                                    aria-label={`Delete schedule ${item.title}`}
+                                    loading={pendingDeleteScheduledId === item.id}
+                                    onClick={() => deleteScheduledMutation.mutate(item.id)}
+                                    className="hover:text-negative"
+                                  >
+                                    <Trash2 className="h-3.5 w-3.5" />
+                                  </Button>
+                                </div>
+                              </td>
+                            </tr>
+                          );
+                        })}
+                      </tbody>
+                    </table>
+                  </div>
+                )}
+              </PanelBody>
+            </Panel>
+          </TabsContent>
+        </PageBody>
       </Tabs>
 
       <BudgetModal
@@ -935,6 +944,6 @@ export function PlanningPage({ baseCurrency: propBaseCurrency }: PlanningPagePro
         tags={tags}
         baseCurrency={resolvedBaseCurrency}
       />
-    </div>
+    </PageFrame>
   );
 }

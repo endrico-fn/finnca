@@ -373,7 +373,7 @@ export function LedgerTable({
   const canNext = items.length > 0 && effectiveOffset + items.length < totalCount;
 
   return (
-    <Panel className="relative overflow-hidden">
+    <Panel className="relative flex min-h-0 flex-1 flex-col overflow-hidden">
       {isError ? (
         <div
           role="alert"
@@ -385,11 +385,11 @@ export function LedgerTable({
           </Button>
         </div>
       ) : isLoading ? (
-        <div className="px-4 py-12 text-center font-mono text-xs text-ink-muted">
+        <div className="flex min-h-[240px] flex-1 items-center justify-center px-4 py-12 text-center font-mono text-xs text-ink-muted">
           Loading double-entry journal...
         </div>
       ) : items.length === 0 ? (
-        <div className="flex flex-col items-center justify-center px-6 py-12 text-center">
+        <div className="flex min-h-[240px] flex-1 flex-col items-center justify-center px-6 py-12 text-center">
           <BookOpen
             aria-hidden="true"
             className="mb-2.5 h-5 w-5 text-ink-muted"
@@ -403,7 +403,7 @@ export function LedgerTable({
           <p className="mt-1 max-w-sm text-[11px] text-ink-muted">
             {hasActiveFilters
               ? "Try resetting your search terms, date bounds, or path prefix filter."
-              : "Use the Quick InputBar above or press Shift+J for multi-line Split Journal mode."}
+              : "Press N or click + New Entry to capture your first double-entry journal posting."}
           </p>
           {hasActiveFilters && (
             <Button
@@ -418,10 +418,7 @@ export function LedgerTable({
           )}
         </div>
       ) : (
-        <div
-          ref={scrollContainerRef}
-          className="max-h-[calc(100vh-360px)] min-h-[260px] overflow-auto"
-        >
+        <div ref={scrollContainerRef} className="min-h-[240px] flex-1 overflow-auto">
           <table className="grid w-full min-w-[900px] border-collapse text-left">
             <thead className="sticky top-0 z-10 grid border-b border-hairline bg-elevated">
               {table.getHeaderGroups().map((headerGroup) => (
@@ -512,7 +509,7 @@ export function LedgerTable({
       {selectedEntryIds.length > 0 && (
         <section
           aria-label="Bulk ledger actions"
-          className="flex flex-wrap items-center justify-between gap-3 border-t border-accent-border bg-elevated px-3.5 py-2"
+          className="flex shrink-0 flex-wrap items-center justify-between gap-3 border-t border-accent-border bg-elevated px-3.5 py-2"
         >
           <div className="flex items-center gap-2">
             <Badge tone="accent" mono size="xs">
@@ -555,7 +552,7 @@ export function LedgerTable({
         </section>
       )}
 
-      <footer className="flex flex-wrap items-center justify-between gap-2 border-t border-hairline bg-surface px-3.5 py-2 text-[11px] text-ink-muted">
+      <footer className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-t border-hairline bg-surface px-3.5 py-2 text-[11px] text-ink-muted">
         <span className="font-mono tabular-nums">
           {totalCount === 0 || items.length === 0
             ? `Showing 0 of ${totalCount} entries`
