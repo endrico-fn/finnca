@@ -366,11 +366,11 @@ export function NewEntryModal() {
       <DialogContent
         className={cn(
           "flex max-h-[88vh] flex-col overflow-hidden p-0",
-          showSplitComposer ? "max-w-3xl" : "max-w-2xl",
+          showSplitComposer ? "max-w-3xl" : "max-w-[660px]",
         )}
       >
-        <DialogHeader className="shrink-0">
-          <div className="flex flex-wrap items-center justify-between gap-3">
+        <DialogHeader className="shrink-0 px-5 py-3 pr-11">
+          <div className="flex items-center justify-between gap-4">
             <div className="min-w-0">
               <div className="flex items-center gap-2">
                 <DialogTitle>{isEditing ? "Edit Journal Entry" : "New Journal Entry"}</DialogTitle>
@@ -378,15 +378,15 @@ export function NewEntryModal() {
                   {baseCurrency}
                 </Badge>
               </div>
-              <DialogDescription className="mt-0.5">
+              <DialogDescription className="mt-0.5 truncate text-[11px]">
                 {isEditing
                   ? "Modify multi-line postings while preserving per-currency zero-sum balance."
-                  : "Record balanced double-entry transactions from anywhere in the workspace."}
+                  : "Record balanced double-entry transactions from anywhere."}
               </DialogDescription>
             </div>
 
             {isEditing ? (
-              <Badge tone="neutral" mono size="xs">
+              <Badge tone="neutral" mono size="xs" className="shrink-0">
                 SPLIT MODE LOCKED
               </Badge>
             ) : (
@@ -396,10 +396,17 @@ export function NewEntryModal() {
                   setHasUserSelectedMode(true);
                   setComposerMode(value as EntryComposerMode);
                 }}
+                className="shrink-0"
               >
-                <TabsList variant="segmented" aria-label="Journal composer mode">
-                  <TabsTrigger value="quick">Quick Entry</TabsTrigger>
-                  <TabsTrigger value="split">
+                <TabsList
+                  variant="segmented"
+                  aria-label="Journal composer mode"
+                  className="h-7 p-0.5"
+                >
+                  <TabsTrigger value="quick" className="h-6 px-2.5 text-[11px]">
+                    Quick Entry
+                  </TabsTrigger>
+                  <TabsTrigger value="split" className="h-6 px-2.5 text-[11px]">
                     <span>Split Journal</span>
                     <kbd className="ml-0.5 hidden h-4 items-center rounded-xs border border-hairline-strong bg-canvas px-1 font-mono text-[9px] leading-none text-ink-muted sm:inline-flex">
                       ⇧J
@@ -411,7 +418,7 @@ export function NewEntryModal() {
           </div>
         </DialogHeader>
 
-        <DialogBody className="min-h-0 flex-1 overflow-y-auto">
+        <DialogBody className="min-h-0 flex-1 overflow-y-auto px-5 py-4">
           {showSplitComposer ? (
             <SplitJournalComposer
               embedded

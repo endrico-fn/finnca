@@ -300,16 +300,15 @@ export function LedgerPage({
     <PageFrame>
       <PageHeader>
         <div>
-          <p className="font-mono text-[10px] uppercase tracking-[0.08em] text-ink-muted">
-            {"WORKBENCH // LEDGER"}
-          </p>
-          <div className="mt-1 flex items-center gap-2.5">
-            <h1 className="text-base font-semibold tracking-tight text-ink">Ledger</h1>
-            <Badge tone="neutral" mono size="sm">
+          <div className="flex items-center gap-2">
+            <h1 className="text-[15px] font-semibold leading-tight tracking-tight text-ink">
+              Ledger
+            </h1>
+            <Badge tone="neutral" mono size="xs">
               {totalCount} {totalCount === 1 ? "entry" : "entries"}
             </Badge>
           </div>
-          <p className="mt-0.5 text-xs text-ink-muted">
+          <p className="mt-0.5 text-[11px] text-ink-muted">
             Double-entry journal enforcing per-currency zero-sum postings and immutable audit
             trails.
           </p>

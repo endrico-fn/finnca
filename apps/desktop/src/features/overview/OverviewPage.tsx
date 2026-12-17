@@ -276,19 +276,26 @@ export function OverviewPage() {
 
   return (
     <PageFrame>
-      <PageHeader className="py-2.5" innerClassName="items-center gap-3">
-        <div className="flex items-center gap-2">
-          <h1 className="text-sm font-semibold tracking-tight text-ink">Overview</h1>
-          {baseCurrency && (
-            <Badge tone="accent" mono size="xs">
-              {baseCurrency}
-            </Badge>
-          )}
-          {metrics && (
-            <span className="hidden font-mono text-[10px] text-ink-muted tabular-nums sm:inline">
-              As of {metrics.asOfDate}
-            </span>
-          )}
+      <PageHeader>
+        <div>
+          <div className="flex items-center gap-2">
+            <h1 className="text-[15px] font-semibold leading-tight tracking-tight text-ink">
+              Overview
+            </h1>
+            {baseCurrency && (
+              <Badge tone="accent" mono size="xs">
+                {baseCurrency}
+              </Badge>
+            )}
+            {metrics && (
+              <span className="hidden font-mono text-[10px] text-ink-muted tabular-nums sm:inline">
+                As of {metrics.asOfDate}
+              </span>
+            )}
+          </div>
+          <p className="mt-0.5 text-[11px] text-ink-muted">
+            Executive financial cockpit derived live from posted double-entry vault records.
+          </p>
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
@@ -321,6 +328,16 @@ export function OverviewPage() {
               ))}
             </TabsList>
           </Tabs>
+
+          <Button
+            type="button"
+            variant="primary"
+            size="xs"
+            leftIcon={<Plus className="h-3.5 w-3.5" />}
+            onClick={requestQuickEntry}
+          >
+            New Entry
+          </Button>
         </div>
       </PageHeader>
 

@@ -372,13 +372,10 @@ export function CurrenciesPage({ baseCurrency: propBaseCurrency }: CurrenciesPag
     <PageFrame>
       <PageHeader>
         <div>
-          <p className="font-mono text-[10px] uppercase tracking-[0.08em] text-ink-muted">
-            {"WORKBENCH // CURRENCIES"}
-          </p>
-          <h1 className="mt-1 text-base font-semibold tracking-tight text-ink">
+          <h1 className="text-[15px] font-semibold leading-tight tracking-tight text-ink">
             Currencies & FX Desk
           </h1>
-          <p className="mt-0.5 text-xs text-ink-muted">
+          <p className="mt-0.5 text-[11px] text-ink-muted">
             Multi-currency FX rate snapshots, Selinger trading positions, and vault precision
             catalog.
           </p>

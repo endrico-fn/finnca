@@ -337,16 +337,15 @@ export function PlanningPage({ baseCurrency: propBaseCurrency }: PlanningPagePro
     <PageFrame>
       <PageHeader>
         <div>
-          <p className="font-mono text-[10px] uppercase tracking-[0.08em] text-ink-muted">
-            {"WORKBENCH // PLANNING"}
-          </p>
-          <div className="mt-1 flex items-center gap-2">
-            <h1 className="text-base font-semibold tracking-tight text-ink">Planning</h1>
+          <div className="flex items-center gap-2">
+            <h1 className="text-[15px] font-semibold leading-tight tracking-tight text-ink">
+              Planning
+            </h1>
             <Badge tone="accent" mono size="xs">
               {resolvedBaseCurrency}
             </Badge>
           </div>
-          <p className="mt-0.5 text-xs text-ink-muted">
+          <p className="mt-0.5 text-[11px] text-ink-muted">
             Multi-currency prefix spending budgets with rollover carry and recurring journal
             schedules.
           </p>

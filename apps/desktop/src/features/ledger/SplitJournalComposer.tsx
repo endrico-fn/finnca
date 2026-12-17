@@ -392,6 +392,92 @@ export function SplitJournalComposer({
     ? "grid-cols-[minmax(175px,2fr)_98px_104px_104px_minmax(110px,1.2fr)_32px]"
     : "grid-cols-[minmax(200px,2fr)_110px_124px_124px_minmax(130px,1.2fr)_36px]";
 
+  const dateField = (
+    <div className={embedded ? "space-y-1" : "space-y-1 lg:col-span-2"}>
+      <FieldLabel htmlFor="split-entry-date" required>
+        Date
+      </FieldLabel>
+      <Input
+        id="split-entry-date"
+        inputSize="sm"
+        mono
+        value={entryDate}
+        onChange={(event) => {
+          setEntryDate(event.target.value);
+          setFormError(null);
+        }}
+        placeholder="YYYY-MM-DD"
+        disabled={isSubmitting}
+      />
+    </div>
+  );
+
+  const payeeField = (
+    <div className={embedded ? "space-y-1" : "space-y-1 lg:col-span-2"}>
+      <FieldLabel htmlFor="split-entry-payee">Payee</FieldLabel>
+      <Input
+        id="split-entry-payee"
+        inputSize="sm"
+        value={payee}
+        onChange={(event) => {
+          setPayee(event.target.value);
+          setFormError(null);
+        }}
+        placeholder="Counterparty"
+        disabled={isSubmitting}
+      />
+    </div>
+  );
+
+  const descriptionField = (
+    <div className={embedded ? "space-y-1" : "space-y-1 lg:col-span-3"}>
+      <FieldLabel htmlFor="split-entry-description">Description</FieldLabel>
+      <Input
+        id="split-entry-description"
+        inputSize="sm"
+        value={description}
+        onChange={(event) => {
+          setDescription(event.target.value);
+          setFormError(null);
+        }}
+        placeholder="Journal entry description"
+        disabled={isSubmitting}
+      />
+    </div>
+  );
+
+  const referenceField = (
+    <div className={embedded ? "space-y-1" : "space-y-1 lg:col-span-2"}>
+      <FieldLabel htmlFor="split-entry-reference">Reference #</FieldLabel>
+      <Input
+        id="split-entry-reference"
+        inputSize="sm"
+        mono
+        value={referenceNo}
+        onChange={(event) => {
+          setReferenceNo(event.target.value);
+          setFormError(null);
+        }}
+        placeholder="INV-2026-01"
+        disabled={isSubmitting}
+      />
+    </div>
+  );
+
+  const tagsField = (
+    <div className={embedded ? "space-y-1" : "space-y-1 sm:col-span-2 lg:col-span-3"}>
+      <FieldLabel htmlFor="split-entry-tags">Tags</FieldLabel>
+      <TagInput
+        id="split-entry-tags"
+        ariaLabel="Split entry tags"
+        value={entryTags}
+        onChange={setEntryTags}
+        suggestions={tagSuggestions}
+        disabled={isSubmitting}
+      />
+    </div>
+  );
+
   const formContent = (
     <form
       onSubmit={handleSubmit}
@@ -399,83 +485,27 @@ export function SplitJournalComposer({
       noValidate
       className={embedded ? "space-y-3" : "space-y-3 p-3"}
     >
-      <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2 lg:grid-cols-12">
-        <div className="space-y-1 lg:col-span-2">
-          <FieldLabel htmlFor="split-entry-date" required>
-            Date
-          </FieldLabel>
-          <Input
-            id="split-entry-date"
-            inputSize="sm"
-            mono
-            value={entryDate}
-            onChange={(event) => {
-              setEntryDate(event.target.value);
-              setFormError(null);
-            }}
-            placeholder="YYYY-MM-DD"
-            disabled={isSubmitting}
-          />
+      {embedded ? (
+        <div className="space-y-2.5">
+          <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-[138px_1fr_1.35fr]">
+            {dateField}
+            {payeeField}
+            {descriptionField}
+          </div>
+          <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-[180px_1fr]">
+            {referenceField}
+            {tagsField}
+          </div>
         </div>
-
-        <div className="space-y-1 lg:col-span-2">
-          <FieldLabel htmlFor="split-entry-payee">Payee</FieldLabel>
-          <Input
-            id="split-entry-payee"
-            inputSize="sm"
-            value={payee}
-            onChange={(event) => {
-              setPayee(event.target.value);
-              setFormError(null);
-            }}
-            placeholder="Counterparty"
-            disabled={isSubmitting}
-          />
+      ) : (
+        <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2 lg:grid-cols-12">
+          {dateField}
+          {payeeField}
+          {descriptionField}
+          {referenceField}
+          {tagsField}
         </div>
-
-        <div className="space-y-1 lg:col-span-3">
-          <FieldLabel htmlFor="split-entry-description">Description</FieldLabel>
-          <Input
-            id="split-entry-description"
-            inputSize="sm"
-            value={description}
-            onChange={(event) => {
-              setDescription(event.target.value);
-              setFormError(null);
-            }}
-            placeholder="Journal entry description"
-            disabled={isSubmitting}
-          />
-        </div>
-
-        <div className="space-y-1 lg:col-span-2">
-          <FieldLabel htmlFor="split-entry-reference">Reference #</FieldLabel>
-          <Input
-            id="split-entry-reference"
-            inputSize="sm"
-            mono
-            value={referenceNo}
-            onChange={(event) => {
-              setReferenceNo(event.target.value);
-              setFormError(null);
-            }}
-            placeholder="INV-2026-01"
-            disabled={isSubmitting}
-          />
-        </div>
-
-        <div className="space-y-1 sm:col-span-2 lg:col-span-3">
-          <FieldLabel htmlFor="split-entry-tags">Tags</FieldLabel>
-          <TagInput
-            id="split-entry-tags"
-            ariaLabel="Split entry tags"
-            value={entryTags}
-            onChange={setEntryTags}
-            suggestions={tagSuggestions}
-            disabled={isSubmitting}
-          />
-        </div>
-      </div>
+      )}
 
       <div className="overflow-x-auto rounded-xs border border-hairline bg-canvas">
         <div className={embedded ? "min-w-[660px]" : "min-w-[760px]"}>

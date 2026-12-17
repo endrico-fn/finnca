@@ -439,11 +439,10 @@ export function SettingsView() {
     <PageFrame>
       <PageHeader maxWidthClassName="max-w-5xl">
         <div>
-          <p className="font-mono text-[10px] uppercase tracking-[0.08em] text-ink-muted">
-            {"WORKBENCH // SETTINGS"}
-          </p>
-          <h1 className="mt-1 text-base font-semibold tracking-tight text-ink">Settings</h1>
-          <p className="mt-0.5 text-xs text-ink-muted">
+          <h1 className="text-[15px] font-semibold leading-tight tracking-tight text-ink">
+            Settings
+          </h1>
+          <p className="mt-0.5 text-[11px] text-ink-muted">
             Accounting policy, encrypted vault security, automation rules, data portability, and
             keyboard shortcuts.
           </p>

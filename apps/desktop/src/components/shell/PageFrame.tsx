@@ -33,12 +33,12 @@ export function PageHeader({
 }: PageHeaderProps) {
   return (
     <header
-      className={cn("shrink-0 border-b border-hairline bg-canvas px-6 py-4", className)}
+      className={cn("shrink-0 border-b border-hairline bg-canvas px-6 py-2.5", className)}
       {...props}
     >
       <div
         className={cn(
-          "mx-auto flex w-full flex-wrap items-start justify-between gap-4",
+          "mx-auto flex w-full flex-wrap items-center justify-between gap-3",
           maxWidthClassName,
           innerClassName,
         )}

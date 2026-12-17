@@ -452,7 +452,7 @@ describe("OverviewPage Executive Financial Cockpit", () => {
 
     expect(await screen.findByText("Vault Ready for First Journal Entry")).toBeInTheDocument();
 
-    await user.click(screen.getByRole("button", { name: /New Entry/i }));
+    await user.click(screen.getAllByRole("button", { name: /New Entry/i })[0] as HTMLElement);
     expect(useUiStore.getState().entryComposerOpen).toBe(true);
   });
 
