@@ -193,6 +193,80 @@ describe("OverviewPage Executive Financial Cockpit", () => {
       status: "ok",
       data: [],
     });
+    vi.spyOn(commands, "listBudgets").mockResolvedValue({
+      status: "ok",
+      data: [
+        {
+          id: "budget-1",
+          accountPathPrefix: "Expenses:Business",
+          currencyCode: "USD",
+          symbol: "$",
+          exponent: 2,
+          periodType: "Monthly",
+          periodStart: "2026-03-01",
+          periodEnd: "2026-03-31",
+          limitMinor: 2_000_00,
+          rollover: false,
+          rolloverCarryMinor: 0,
+          effectiveLimitMinor: 2_000_00,
+          spentMinor: 1_500_00,
+          remainingMinor: 500_00,
+          dailySafeSpendMinor: 50_00,
+          usedPct: "75.0",
+          status: "OnTrack",
+          isActive: true,
+        },
+      ],
+    });
+    vi.spyOn(commands, "queryEntries").mockResolvedValue({
+      status: "ok",
+      data: {
+        items: [
+          {
+            id: "je-recent-1",
+            entryDate: "2026-03-31",
+            description: "Cloud Hosting",
+            payee: "Fly.io",
+            status: "Posted",
+            entryMode: "Quick",
+            accountPaths: ["Assets:Bank:Mercury", "Expenses:Business"],
+            tags: [],
+            primaryCurrency: "USD",
+            primarySymbol: "$",
+            primaryExponent: 2,
+            primaryAmountMinor: -240_00,
+            isMultiCurrency: false,
+            hasClearedPostings: true,
+            hasReconciledPostings: false,
+            postingIds: ["p-1", "p-2"],
+          },
+        ],
+        totalCount: 1,
+        booksBalanced: true,
+      },
+    });
+    vi.spyOn(commands, "getFxExposure").mockResolvedValue({
+      status: "ok",
+      data: {
+        baseCurrency: "USD",
+        baseSymbol: "$",
+        baseExponent: 2,
+        items: [
+          {
+            currencyCode: "EUR",
+            symbol: "€",
+            exponent: 2,
+            assetsMinor: 3_600_00,
+            liabilitiesMinor: 0,
+            netNativeMinor: 3_600_00,
+            tradingPositionMinor: 0,
+            baseEquivalentMinor: 4_000_00,
+            latestRateDecimal: "1.1111",
+          },
+        ],
+        missingFxCurrencies: [],
+      },
+    });
     vi.spyOn(commands, "listCurrencies").mockResolvedValue({
       status: "ok",
       data: [
@@ -223,7 +297,7 @@ describe("OverviewPage Executive Financial Cockpit", () => {
     expect(cashflowSeriesQueryKey("vault-1", "OneYear", null)[0]).toBe("reports");
   });
 
-  it("renders_kpis_charts_and_switches_time_range_tabs", async () => {
+  it("renders_5_kpis_switches_panel_tabs_cockpit_modes_and_time_ranges", async () => {
     const user = userEvent.setup();
     renderOverviewPage();
 
@@ -236,39 +310,55 @@ describe("OverviewPage Executive Financial Cockpit", () => {
     expect(screen.getByText("+25.0%")).toBeInTheDocument();
     expect(screen.getByText("-10.0%")).toBeInTheDocument();
 
-    // Chart fallback containers render cleanly in jsdom
+    // Default Overview mode shows Net Worth chart, Accounts liquidity, and Recent Entries
     expect(screen.getByTestId("overview-net-worth-chart")).toHaveAttribute(
       "data-chart-fallback",
       "true",
     );
-    expect(screen.getByTestId("overview-cashflow-chart")).toHaveAttribute(
-      "data-chart-fallback",
-      "true",
-    );
-
-    // Top expense paths & liquidity accounts render flat colon paths
-    expect(screen.getByTitle("Expenses:Business")).toBeInTheDocument();
-    expect(screen.getByTitle("Assets:Bank:Mercury")).toBeInTheDocument();
+    expect(screen.getAllByTitle("Assets:Bank:Mercury").length).toBeGreaterThanOrEqual(1);
     expect(screen.getByTitle("Assets:Bank:Wise:EUR")).toBeInTheDocument();
     expect(screen.getByText("€3,600.00")).toBeInTheDocument();
     expect(screen.getByText("≈ $4,000.00")).toBeInTheDocument();
+    expect(await screen.findByText("Fly.io")).toBeInTheDocument();
 
-    // Switch range tab to YTD
-    const ytdTab = screen.getByRole("tab", { name: "YTD" });
-    await user.click(ytdTab);
+    // Switch Zone 2 chart tab to Cashflow and Expense Mix
+    await user.click(screen.getByRole("tab", { name: "Cashflow" }));
+    expect(screen.getByTestId("overview-cashflow-chart")).toBeInTheDocument();
+    await user.click(screen.getByRole("tab", { name: "Expense Mix" }));
+    expect(screen.getByTestId("overview-expense-mix-chart")).toBeInTheDocument();
 
+    // Switch Zone 3 control tab to Budgets
+    await user.click(screen.getByRole("tab", { name: "Budgets" }));
+    expect(await screen.findByText("75.0%")).toBeInTheDocument();
+
+    // Switch Zone 4 activity tab to Top Expenses and FX Exposure
+    await user.click(screen.getByRole("tab", { name: "Top Expenses" }));
+    expect(screen.getAllByTitle("Expenses:Business").length).toBeGreaterThanOrEqual(1);
+    await user.click(screen.getByRole("tab", { name: "FX Exposure" }));
+    expect(await screen.findByText("1 EUR = 1.1111 USD")).toBeInTheDocument();
+
+    // Switch global cockpit mode to Charts (both Net Worth & Cashflow side-by-side)
+    await user.click(screen.getByRole("tab", { name: "Charts" }));
+    expect(screen.getByTestId("overview-net-worth-chart")).toBeInTheDocument();
+    expect(screen.getByTestId("overview-cashflow-chart")).toBeInTheDocument();
+
+    // Switch global cockpit mode to Operations (charts hidden, lists expanded)
+    await user.click(screen.getByRole("tab", { name: "Operations" }));
+    expect(screen.queryByTestId("overview-net-worth-chart")).not.toBeInTheDocument();
+    expect(screen.getByRole("tab", { name: "Recent Entries" })).toBeInTheDocument();
+
+    // Switch range tabs
+    await user.click(screen.getByRole("tab", { name: "YTD" }));
     await waitFor(() => {
       expect(commands.getNetWorthSeries).toHaveBeenCalledWith("YearToDate", null);
       expect(commands.getCashflowSeries).toHaveBeenCalledWith("YearToDate", null);
     });
 
-    // Switch range tab to 1M (daily cashflow subtitle)
+    await user.click(screen.getByRole("tab", { name: "Charts" }));
     await user.click(screen.getByRole("tab", { name: "1M" }));
     await waitFor(() => {
       expect(commands.getCashflowSeries).toHaveBeenCalledWith("OneMonth", null);
-      expect(
-        screen.getByText("Daily operating inflow, outflow, and net surplus"),
-      ).toBeInTheDocument();
+      expect(screen.getByText("Daily Cashflow")).toBeInTheDocument();
     });
   });
 
@@ -323,7 +413,7 @@ describe("OverviewPage Executive Financial Cockpit", () => {
     expect(useUiStore.getState().activeRoute).toBe("currencies");
   });
 
-  it("renders_empty_vault_prompt_and_triggers_quick_entry_and_drilldowns", async () => {
+  it("renders_empty_vault_prompt_and_triggers_quick_entry", async () => {
     const user = userEvent.setup();
     vi.spyOn(commands, "getOverviewMetrics").mockResolvedValue({
       status: "ok",
@@ -340,18 +430,7 @@ describe("OverviewPage Executive Financial Cockpit", () => {
         inflowDeltaPct: null,
         outflowDeltaPct: null,
         topExpensePaths: [],
-        liquidityAccounts: [
-          {
-            accountId: "acc-cash",
-            path: "Assets:Cash",
-            accountType: "Asset",
-            nativeCurrency: "USD",
-            nativeSymbol: "$",
-            nativeExponent: 2,
-            nativeMinor: 0,
-            baseEquivalentMinor: 0,
-          },
-        ],
+        liquidityAccounts: [],
       },
     });
     vi.spyOn(commands, "getNetWorthSeries").mockResolvedValue({
@@ -373,23 +452,21 @@ describe("OverviewPage Executive Financial Cockpit", () => {
 
     expect(await screen.findByText("Vault Ready for First Journal Entry")).toBeInTheDocument();
 
-    // Clicking liquidity account navigates to Ledger filtered to that account
-    await user.click(screen.getByTitle("Assets:Cash"));
-    expect(useUiStore.getState().activeRoute).toBe("ledger");
-    expect(useUiStore.getState().ledgerAccountPrefixFilter).toBe("Assets:Cash");
-
-    // Clicking + New Entry opens the global floating composer without changing route
-    await user.click(screen.getAllByRole("button", { name: /New Entry/i })[0] as HTMLElement);
+    await user.click(screen.getByRole("button", { name: /New Entry/i }));
     expect(useUiStore.getState().entryComposerOpen).toBe(true);
   });
 
   it("masks_echarts_y_axis_and_tooltip_formatters_when_privacy_mode_is_enabled", async () => {
+    const user = userEvent.setup();
     vi.spyOn(HTMLCanvasElement.prototype, "getContext").mockReturnValue(
       {} as unknown as CanvasRenderingContext2D,
     );
 
     renderOverviewPage();
     await screen.findByText("$12,500.00");
+
+    // Switch to Charts mode so both Net Worth and Cashflow render simultaneously
+    await user.click(screen.getByRole("tab", { name: "Charts" }));
 
     await waitFor(() => {
       expect(echartsMocks.setOption.mock.calls.length).toBeGreaterThanOrEqual(2);
@@ -423,7 +500,7 @@ describe("OverviewPage Executive Financial Cockpit", () => {
     }
   });
 
-  it("renders_due_scheduled_entries_widget_posts_entry_and_respects_privacy_mode", async () => {
+  it("renders_due_scheduled_entries_in_control_panel_posts_entry_and_respects_privacy_mode", async () => {
     const user = userEvent.setup();
     vi.spyOn(commands, "listScheduled").mockResolvedValue({
       status: "ok",
@@ -473,6 +550,10 @@ describe("OverviewPage Executive Financial Cockpit", () => {
     });
 
     renderOverviewPage();
+
+    const scheduledTab = await screen.findByRole("tab", { name: /Scheduled/i });
+    expect(await within(scheduledTab).findByText("1")).toBeInTheDocument();
+    await user.click(scheduledTab);
 
     expect(await screen.findByText("Office Lease")).toBeInTheDocument();
     expect(screen.getByText("Due Today")).toBeInTheDocument();
