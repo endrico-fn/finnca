@@ -110,3 +110,26 @@ pub async fn archive_account(
     emit_ledger_mutated(&app, vec![updated.id.clone()], mutation_kind);
     Ok(updated)
 }
+
+/// Permanently deletes an unused non-system account and emits [`LedgerMutated`](crate::events::LedgerMutated).
+///
+/// # Errors
+///
+/// Returns [`FinncaError::VaultLocked`] if locked, [`FinncaError::AccountNotFound`] if missing,
+/// [`FinncaError::InvalidAccountPath`] if system-managed, [`FinncaError::AccountInUse`] if any
+/// posting, reconciliation, scheduled entry, or automation rule references the account, or
+/// [`FinncaError::StorageError`] on persistence failures.
+#[tauri::command]
+#[allow(clippy::needless_pass_by_value)]
+pub async fn delete_account(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    account_id: String,
+) -> Result<(), FinncaError> {
+    let target_id = account_id.clone();
+    state
+        .run_vault(move |manager| manager.delete_account(&target_id))
+        .await?;
+    emit_ledger_mutated(&app, vec![account_id], "account_deleted");
+    Ok(())
+}

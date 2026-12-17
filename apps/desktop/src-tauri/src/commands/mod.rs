@@ -10,6 +10,7 @@ use crate::events::LedgerMutated;
 
 pub mod accounts;
 pub mod currencies;
+pub mod dialog;
 pub mod ledger;
 pub mod planning;
 pub mod portability;

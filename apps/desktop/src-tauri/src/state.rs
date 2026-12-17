@@ -6,7 +6,7 @@ use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
 
 use finnca_core::FinncaError;
-use finnca_vault::{SessionWatchdog, VaultManager, VaultSessionInfo};
+use finnca_vault::{SessionWatchdog, VaultManager, VaultPaths, VaultSessionInfo};
 use tauri::{AppHandle, Runtime};
 use tauri_specta::Event;
 
@@ -17,13 +17,14 @@ const WATCHDOG_WARNING_LEAD: Duration = Duration::from_secs(30);
 /// Thread-safe desktop application state managed by Tauri.
 #[derive(Debug, Clone)]
 pub struct AppState {
+    paths: VaultPaths,
     manager: Arc<Mutex<VaultManager>>,
     watchdog: Arc<Mutex<SessionWatchdog>>,
     session_generation: Arc<AtomicU64>,
 }
 
 impl AppState {
-    /// Initializes [`AppState`] with a [`VaultManager`] bound to `app_data_dir`.
+    /// Initializes [`AppState`] with a [`VaultManager`] bound to a single `app_data_dir`.
     ///
     /// # Errors
     ///
@@ -34,14 +35,33 @@ impl AppState {
         Ok(Self::from_manager(manager))
     }
 
+    /// Initializes [`AppState`] with a [`VaultManager`] using OS-native [`VaultPaths`].
+    ///
+    /// # Errors
+    ///
+    /// Returns [`FinncaError::StorageError`] if required directories cannot be initialized or
+    /// the local vault registry is malformed.
+    pub fn with_paths(paths: VaultPaths) -> Result<Self, FinncaError> {
+        let manager = VaultManager::new_with_paths(paths)?;
+        Ok(Self::from_manager(manager))
+    }
+
     /// Wraps an existing [`VaultManager`] instance inside [`AppState`].
     #[must_use]
     pub fn from_manager(manager: VaultManager) -> Self {
+        let paths = manager.paths().clone();
         Self {
+            paths,
             manager: Arc::new(Mutex::new(manager)),
             watchdog: Arc::new(Mutex::new(SessionWatchdog::new())),
             session_generation: Arc::new(AtomicU64::new(0)),
         }
+    }
+
+    /// Returns the resolved [`VaultPaths`] used by this application instance.
+    #[must_use]
+    pub const fn paths(&self) -> &VaultPaths {
+        &self.paths
     }
 
     /// Executes a synchronous [`VaultManager`] operation on Tokio's blocking thread pool.

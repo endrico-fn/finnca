@@ -128,6 +128,12 @@ pub enum FinncaError {
         /// Path of the archived account.
         path: String,
     },
+    /// Account cannot be deleted because it is still referenced by ledger records, schedules, or rules.
+    #[error("Account is in use: {message}")]
+    AccountInUse {
+        /// Human-readable explanation of blocking references.
+        message: String,
+    },
 }
 
 #[cfg(test)]
@@ -196,6 +202,13 @@ mod tests {
             }
             .to_string(),
             "Account is archived: Assets:OldBank"
+        );
+        assert_eq!(
+            FinncaError::AccountInUse {
+                message: "referenced by 2 postings".to_string(),
+            }
+            .to_string(),
+            "Account is in use: referenced by 2 postings"
         );
     }
 }

@@ -41,8 +41,6 @@ const mockRuntime = vi.hoisted(() => {
   return {
     createdChannels,
     MockChannel,
-    openDialog: vi.fn(),
-    saveDialog: vi.fn(),
   };
 });
 
@@ -53,11 +51,6 @@ vi.mock("@tauri-apps/api/core", async (importOriginal) => {
     Channel: mockRuntime.MockChannel,
   };
 });
-
-vi.mock("@tauri-apps/plugin-dialog", () => ({
-  open: mockRuntime.openDialog,
-  save: mockRuntime.saveDialog,
-}));
 
 const TEST_CURRENCIES: CurrencyDef[] = [
   { code: "USD", name: "US Dollar", symbol: "$", exponent: 2, isCustom: false },
@@ -161,8 +154,6 @@ describe("AutomationRulesPanel, PortabilityPanel, SettingsView & ScheduledDueNot
   beforeEach(() => {
     queryClient.clear();
     mockRuntime.createdChannels.length = 0;
-    mockRuntime.openDialog.mockReset();
-    mockRuntime.saveDialog.mockReset();
 
     Element.prototype.hasPointerCapture = () => false;
     Element.prototype.releasePointerCapture = () => {};
@@ -318,10 +309,13 @@ describe("AutomationRulesPanel, PortabilityPanel, SettingsView & ScheduledDueNot
 
   it("previews_and_streams_import_export_and_encrypted_backup_channels", async () => {
     const user = userEvent.setup();
-    mockRuntime.openDialog.mockResolvedValue("/tmp/bank-march.csv");
-    mockRuntime.saveDialog
-      .mockResolvedValueOnce("/tmp/exported-ledger.csv")
-      .mockResolvedValueOnce("/tmp/main-backup.finnca");
+    const pickOpenSpy = vi
+      .spyOn(commands, "pickOpenFile")
+      .mockResolvedValue({ status: "ok", data: "/tmp/bank-march.csv" });
+    const pickSaveSpy = vi
+      .spyOn(commands, "pickSaveFile")
+      .mockResolvedValueOnce({ status: "ok", data: "/tmp/exported-ledger.csv" })
+      .mockResolvedValueOnce({ status: "ok", data: "/tmp/main-backup.finnca" });
 
     const previewSpy = vi.spyOn(commands, "previewImport").mockResolvedValue({
       status: "ok",
@@ -419,6 +413,11 @@ describe("AutomationRulesPanel, PortabilityPanel, SettingsView & ScheduledDueNot
     });
 
     await user.click(screen.getByRole("button", { name: /Browse\.\.\./i }));
+    expect(pickOpenSpy).toHaveBeenCalledWith({
+      title: "Select CSV Statement",
+      defaultName: null,
+      filters: [{ name: "CSV Statement", extensions: ["csv", "tsv", "txt"] }],
+    });
     expect(screen.getByLabelText(/Source File Path/i)).toHaveValue("/tmp/bank-march.csv");
 
     await user.click(screen.getByRole("combobox", { name: /^Source Account$/i }));
@@ -453,6 +452,11 @@ describe("AutomationRulesPanel, PortabilityPanel, SettingsView & ScheduledDueNot
 
     const saveAsButtons = screen.getAllByRole("button", { name: /Save As\.\.\./i });
     await user.click(saveAsButtons[0] as HTMLElement);
+    expect(pickSaveSpy).toHaveBeenNthCalledWith(1, {
+      title: "Export Ledger (CSV)",
+      defaultName: "finnca-ledger.csv",
+      filters: [{ name: "CSV Ledger", extensions: ["csv"] }],
+    });
     await user.click(screen.getByRole("button", { name: /^Export$/i }));
     await waitFor(() => {
       expect(exportSpy).toHaveBeenCalledWith(
@@ -466,6 +470,11 @@ describe("AutomationRulesPanel, PortabilityPanel, SettingsView & ScheduledDueNot
     ).toBeInTheDocument();
 
     await user.click(saveAsButtons[1] as HTMLElement);
+    expect(pickSaveSpy).toHaveBeenNthCalledWith(2, {
+      title: "Save Encrypted Vault Backup",
+      defaultName: "main-books-backup.finnca",
+      filters: [{ name: "Finnca Encrypted Vault", extensions: ["finnca"] }],
+    });
     await user.click(screen.getByRole("button", { name: /Export Encrypted Backup/i }));
     await waitFor(() => {
       expect(backupSpy).toHaveBeenCalledWith(

@@ -3,6 +3,7 @@
 pub mod crypto;
 pub mod db;
 pub mod manager;
+pub mod paths;
 pub mod portability;
 pub mod registry;
 pub mod repositories;
@@ -14,6 +15,7 @@ use finnca_core::CrateInfo;
 pub use crypto::KdfParams;
 pub use db::{CURRENT_SCHEMA_VERSION, IntegrityReport, VaultConnection, apply_migrations};
 pub use manager::{CreateVaultInput, VaultManager, VaultSessionInfo};
+pub use paths::VaultPaths;
 pub use portability::{
     BackupSummary, CsvColumnMapping, ExecuteImportInput, ExportFormat, ExportProgress,
     ExportSummary, ImportFormat, ImportPreviewResult, ImportPreviewRow, ImportProgress,

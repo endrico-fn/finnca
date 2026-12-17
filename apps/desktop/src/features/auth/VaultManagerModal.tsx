@@ -1,4 +1,3 @@
-import { open as openFileDialog } from "@tauri-apps/plugin-dialog";
 import {
   AlertTriangle,
   ArrowLeft,
@@ -266,10 +265,16 @@ export function VaultManagerModal({ initialView = "list", onCloseReset }: VaultM
   const handleBrowseFile = async () => {
     setImportError(null);
     try {
-      const selected = await openFileDialog({
-        multiple: false,
+      const result = await commands.pickOpenFile({
+        title: "Open Finnca Vault",
+        defaultName: null,
         filters: [{ name: "Finnca Vault", extensions: ["finnca"] }],
       });
+      if (result.status === "error") {
+        setImportError(formatErrorForModal(result.error));
+        return;
+      }
+      const selected = result.data;
       if (typeof selected === "string" && selected.length > 0) {
         setImportPath(selected);
         if (importName.trim().length === 0) {

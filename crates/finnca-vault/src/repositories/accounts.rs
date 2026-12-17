@@ -601,6 +601,150 @@ pub fn archive_account(
     load_account_item(conn, account_id)
 }
 
+/// Permanently deletes an unused non-system account.
+///
+/// Rejects deletion if the account is system-managed or referenced by any posting (regardless of
+/// status or reconcile state), reconciliation record, scheduled recurring entry template, or
+/// automation rule.
+///
+/// # Errors
+///
+/// Returns [`FinncaError::AccountNotFound`] if `account_id` does not exist,
+/// [`FinncaError::InvalidAccountPath`] if the account is system-managed,
+/// [`FinncaError::AccountInUse`] if any posting, reconciliation, scheduled entry, or automation
+/// rule still references the account, or [`FinncaError::StorageError`] on `SQLite` failures.
+pub fn delete_account(conn: &mut Connection, account_id: &str) -> Result<(), FinncaError> {
+    let tx = conn
+        .transaction_with_behavior(TransactionBehavior::Immediate)
+        .map_err(|err| map_sqlite_error("failed to begin delete_account transaction", &err))?;
+
+    let existing = load_account_identity(&tx, account_id)?;
+    if existing.is_system {
+        return Err(FinncaError::InvalidAccountPath {
+            path: existing.path,
+            reason: "system-managed accounts cannot be deleted".to_string(),
+        });
+    }
+
+    let posting_count = count_rows_referencing_account(
+        &tx,
+        "SELECT COUNT(*) FROM postings WHERE account_id = ?1",
+        account_id,
+        "postings",
+    )?;
+    let reconciliation_count = count_rows_referencing_account(
+        &tx,
+        "SELECT COUNT(*) FROM reconciliations WHERE account_id = ?1",
+        account_id,
+        "reconciliations",
+    )?;
+    let scheduled_count = count_scheduled_entries_referencing_account(&tx, account_id)?;
+    let rule_count = count_rows_referencing_account(
+        &tx,
+        "SELECT COUNT(*) FROM automation_rules WHERE target_account_id = ?1",
+        account_id,
+        "automation rules",
+    )?;
+
+    let mut blocking_parts = Vec::new();
+    if posting_count > 0 {
+        blocking_parts.push(format!("{posting_count} posting(s)"));
+    }
+    if reconciliation_count > 0 {
+        blocking_parts.push(format!("{reconciliation_count} reconciliation(s)"));
+    }
+    if scheduled_count > 0 {
+        blocking_parts.push(format!("{scheduled_count} scheduled entry(ies)"));
+    }
+    if rule_count > 0 {
+        blocking_parts.push(format!("{rule_count} automation rule(s)"));
+    }
+
+    if !blocking_parts.is_empty() {
+        return Err(FinncaError::AccountInUse {
+            message: format!(
+                "Account '{}' cannot be deleted because it is referenced by {}. Archive the account instead.",
+                existing.path,
+                blocking_parts.join(", ")
+            ),
+        });
+    }
+
+    let affected = tx
+        .execute("DELETE FROM accounts WHERE id = ?1", params![account_id])
+        .map_err(|err| map_sqlite_error("failed to delete account", &err))?;
+
+    if affected == 0 {
+        return Err(FinncaError::AccountNotFound {
+            id: account_id.to_string(),
+        });
+    }
+
+    tx.commit()
+        .map_err(|err| map_sqlite_error("failed to commit delete_account transaction", &err))?;
+    Ok(())
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct ScheduledTemplateAccountRefs {
+    from_account_id: String,
+    to_account_id: String,
+}
+
+fn count_rows_referencing_account(
+    tx: &Transaction<'_>,
+    sql: &str,
+    account_id: &str,
+    label: &str,
+) -> Result<u64, FinncaError> {
+    let raw: i64 = tx
+        .query_row(sql, params![account_id], |row| row.get(0))
+        .map_err(|err| {
+            map_sqlite_error(
+                &format!("failed to check {label} referencing account"),
+                &err,
+            )
+        })?;
+    u64::try_from(raw).map_err(|err| FinncaError::StorageError {
+        message: format!("{label} reference count out of range ({raw}): {err}"),
+    })
+}
+
+fn count_scheduled_entries_referencing_account(
+    tx: &Transaction<'_>,
+    account_id: &str,
+) -> Result<u64, FinncaError> {
+    let mut stmt = tx
+        .prepare("SELECT template_json FROM scheduled_entries")
+        .map_err(|err| {
+            map_sqlite_error(
+                "failed to prepare scheduled_entries account reference query",
+                &err,
+            )
+        })?;
+
+    let rows = stmt
+        .query_map([], |row| row.get::<_, String>(0))
+        .map_err(|err| map_sqlite_error("failed to query scheduled_entries templates", &err))?;
+
+    let mut count = 0_u64;
+    for row_res in rows {
+        let template_json = row_res.map_err(|err| {
+            map_sqlite_error("failed to read scheduled_entries template row", &err)
+        })?;
+        let refs: ScheduledTemplateAccountRefs =
+            serde_json::from_str(&template_json).map_err(|err| FinncaError::StorageError {
+                message: format!("failed to parse scheduled entry template_json: {err}"),
+            })?;
+        if refs.from_account_id == account_id || refs.to_account_id == account_id {
+            count = count.saturating_add(1);
+        }
+    }
+
+    Ok(count)
+}
+
 struct OpeningBalanceParams<'a> {
     account_id: &'a str,
     account_path: &'a AccountPath,

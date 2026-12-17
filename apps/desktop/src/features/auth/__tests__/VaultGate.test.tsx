@@ -373,6 +373,10 @@ describe("VaultGate, Auth Flows, VaultManagerModal & Settings", () => {
         accountCount: 6,
       },
     });
+    const pickOpenSpy = vi.spyOn(commands, "pickOpenFile").mockResolvedValue({
+      status: "ok",
+      data: "/tmp/archive.finnca",
+    });
 
     useSessionStore.setState({
       status: "locked",
@@ -398,7 +402,17 @@ describe("VaultGate, Auth Flows, VaultManagerModal & Settings", () => {
     useUiStore.setState({ vaultManagerOpen: true });
     await user.click(screen.getByRole("button", { name: "Open Existing .finnca" }));
 
-    await user.type(screen.getByLabelText(/Vault File Path/i), "/tmp/archive.finnca");
+    await user.click(screen.getByRole("button", { name: /Browse/i }));
+    await waitFor(() => {
+      expect(pickOpenSpy).toHaveBeenCalledWith({
+        title: "Open Finnca Vault",
+        defaultName: null,
+        filters: [{ name: "Finnca Vault", extensions: ["finnca"] }],
+      });
+    });
+    expect(screen.getByLabelText(/Vault File Path/i)).toHaveValue("/tmp/archive.finnca");
+    expect(screen.getByLabelText(/Display Name/i)).toHaveValue("archive");
+    await user.clear(screen.getByLabelText(/Display Name/i));
     await user.type(screen.getByLabelText(/Display Name/i), "Archive");
     await user.type(screen.getByLabelText(/Master Password/i), "archive-passphrase-1");
     await user.click(screen.getByRole("button", { name: "Open & Unlock Vault" }));

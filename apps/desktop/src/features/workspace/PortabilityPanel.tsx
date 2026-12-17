@@ -1,6 +1,5 @@
 import { useQuery } from "@tanstack/react-query";
 import { Channel } from "@tauri-apps/api/core";
-import { open as openFileDialog, save as saveFileDialog } from "@tauri-apps/plugin-dialog";
 import { Download, Eye, FolderOpen, Lock, Play, ShieldCheck, Upload } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
 import {
@@ -246,10 +245,16 @@ export function PortabilityPanel() {
     setImportError(null);
     const formatMeta = IMPORT_FORMAT_META[importFormat];
     try {
-      const selected = await openFileDialog({
-        multiple: false,
+      const result = await commands.pickOpenFile({
+        title: `Select ${formatMeta.label} Statement`,
+        defaultName: null,
         filters: [{ name: `${formatMeta.label} Statement`, extensions: formatMeta.extensions }],
       });
+      if (result.status === "error") {
+        setImportError(formatFinncaError(result.error));
+        return;
+      }
+      const selected = result.data;
       if (typeof selected === "string" && selected.length > 0) {
         setImportFilePath(selected);
         setPreviewResult(null);
@@ -375,10 +380,16 @@ export function PortabilityPanel() {
     setExportError(null);
     const meta = EXPORT_FORMAT_META[exportFormat];
     try {
-      const selected = await saveFileDialog({
-        defaultPath: `finnca-ledger.${meta.extension}`,
+      const result = await commands.pickSaveFile({
+        title: `Export Ledger (${meta.label})`,
+        defaultName: `finnca-ledger.${meta.extension}`,
         filters: [{ name: meta.filterName, extensions: [meta.extension] }],
       });
+      if (result.status === "error") {
+        setExportError(formatFinncaError(result.error));
+        return;
+      }
+      const selected = result.data;
       if (typeof selected === "string" && selected.length > 0) {
         setExportOutputPath(selected);
         setExportSummary(null);
@@ -430,10 +441,16 @@ export function PortabilityPanel() {
         .toLowerCase()
         .replace(/[^a-z0-9]+/g, "-")
         .replace(/(^-|-$)/g, "");
-      const selected = await saveFileDialog({
-        defaultPath: `${vaultSlug || "finnca"}-backup.finnca`,
+      const result = await commands.pickSaveFile({
+        title: "Save Encrypted Vault Backup",
+        defaultName: `${vaultSlug || "finnca"}-backup.finnca`,
         filters: [{ name: "Finnca Encrypted Vault", extensions: ["finnca"] }],
       });
+      if (result.status === "error") {
+        setBackupError(formatFinncaError(result.error));
+        return;
+      }
+      const selected = result.data;
       if (typeof selected === "string" && selected.length > 0) {
         setBackupDestPath(selected);
         setBackupSummary(null);

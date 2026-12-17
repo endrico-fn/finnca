@@ -160,6 +160,12 @@ describe("formatFinncaError", () => {
         details: { path: "Assets:OldBank" },
       }),
     ).toContain("Assets:OldBank");
+    expect(
+      formatFinncaError({
+        code: "AccountInUse",
+        details: { message: "Account is referenced by 2 posting(s)." },
+      }),
+    ).toContain("2 posting(s)");
   });
 });
 

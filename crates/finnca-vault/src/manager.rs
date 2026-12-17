@@ -16,6 +16,7 @@ use zeroize::Zeroizing;
 
 use crate::crypto::KdfParams;
 use crate::db::{IntegrityReport, VaultConnection, apply_migrations};
+use crate::paths::VaultPaths;
 use crate::portability::{
     self, BackupSummary, ExecuteImportInput, ExportFormat, ExportProgress, ExportSummary,
     ImportPreviewResult, ImportProgress, ImportSummary, PreviewImportInput,
@@ -48,7 +49,6 @@ use crate::repositories::tags::TagItem;
 use crate::settings::{VaultSettings, load_settings, save_settings, validate_and_normalize};
 
 const MIN_PASSWORD_CHARS: usize = 8;
-const VAULTS_SUBDIR: &str = "vaults";
 
 /// Input payload required to initialize and register a new encrypted vault.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, specta::Type)]
@@ -95,14 +95,14 @@ struct ActiveVault {
 /// Stateful orchestrator for vault registry management, passphrase verification, rekeying, and settings.
 #[derive(Debug)]
 pub struct VaultManager {
-    app_data_dir: PathBuf,
+    paths: VaultPaths,
     kdf_params: KdfParams,
     registry: VaultRegistry,
     active_vault: Option<ActiveVault>,
 }
 
 impl VaultManager {
-    /// Creates a [`VaultManager`] bound to `app_data_dir` using OWASP-recommended `Argon2id` parameters.
+    /// Creates a [`VaultManager`] bound to a single `app_data_dir` using OWASP-recommended `Argon2id` parameters.
     ///
     /// # Errors
     ///
@@ -112,7 +112,7 @@ impl VaultManager {
         Self::with_kdf_params(app_data_dir, KdfParams::owasp_default())
     }
 
-    /// Creates a [`VaultManager`] bound to `app_data_dir` with explicit `kdf_params`.
+    /// Creates a [`VaultManager`] bound to a single `app_data_dir` with explicit `kdf_params`.
     ///
     /// # Errors
     ///
@@ -122,20 +122,52 @@ impl VaultManager {
         app_data_dir: PathBuf,
         kdf_params: KdfParams,
     ) -> Result<Self, FinncaError> {
+        Self::with_paths(VaultPaths::from_single_dir(app_data_dir), kdf_params)
+    }
+
+    /// Creates a [`VaultManager`] using OS-native [`VaultPaths`] and OWASP-recommended `Argon2id` parameters.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`FinncaError::StorageError`] if required directories cannot be created or
+    /// `registry.json` exists and is unreadable or malformed.
+    pub fn new_with_paths(paths: VaultPaths) -> Result<Self, FinncaError> {
+        Self::with_paths(paths, KdfParams::owasp_default())
+    }
+
+    /// Creates a [`VaultManager`] using OS-native [`VaultPaths`] and explicit `kdf_params`.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`FinncaError::StorageError`] if `kdf_params` are invalid, directories cannot be
+    /// created, or `registry.json` fails to load.
+    pub fn with_paths(paths: VaultPaths, kdf_params: KdfParams) -> Result<Self, FinncaError> {
         let _ = kdf_params.to_argon2_params()?;
-        fs::create_dir_all(&app_data_dir).map_err(|err| FinncaError::StorageError {
+        fs::create_dir_all(&paths.config_dir).map_err(|err| FinncaError::StorageError {
             message: format!(
-                "failed to create app data directory {}: {err}",
-                app_data_dir.display()
+                "failed to create config directory {}: {err}",
+                paths.config_dir.display()
             ),
         })?;
-        let registry = VaultRegistry::load(&app_data_dir)?;
+        fs::create_dir_all(&paths.data_dir).map_err(|err| FinncaError::StorageError {
+            message: format!(
+                "failed to create data directory {}: {err}",
+                paths.data_dir.display()
+            ),
+        })?;
+        let registry = VaultRegistry::load(&paths.config_dir)?;
         Ok(Self {
-            app_data_dir,
+            paths,
             kdf_params,
             registry,
             active_vault: None,
         })
+    }
+
+    /// Returns the resolved [`VaultPaths`] configured for this manager.
+    #[must_use]
+    pub const fn paths(&self) -> &VaultPaths {
+        &self.paths
     }
 
     /// Lists all registered vaults with dynamic `file_exists` status checks.
@@ -184,7 +216,7 @@ impl VaultManager {
                 code: base_currency.trim().to_ascii_uppercase(),
             })?;
 
-        let target_dir = resolve_target_dir(&self.app_data_dir, custom_dir.as_deref())?;
+        let target_dir = resolve_target_dir(&self.paths, custom_dir.as_deref())?;
         fs::create_dir_all(&target_dir).map_err(|err| FinncaError::StorageError {
             message: format!(
                 "failed to create vault directory {}: {err}",
@@ -691,6 +723,16 @@ impl VaultManager {
     ) -> Result<AccountListItem, FinncaError> {
         let conn = self.active_connection_mut()?.conn_mut();
         repositories::accounts::archive_account(conn, account_id, archived)
+    }
+
+    /// Permanently deletes an unused non-system account in the active vault.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`FinncaError::VaultLocked`] if locked, or propagates errors from [`repositories::accounts::delete_account`].
+    pub fn delete_account(&mut self, account_id: &str) -> Result<(), FinncaError> {
+        let conn = self.active_connection_mut()?.conn_mut();
+        repositories::accounts::delete_account(conn, account_id)
     }
 
     /// Queries paginated ledger journal entry rows matching `filter`.
@@ -1296,7 +1338,7 @@ fn validate_new_password(password: &str, confirm_password: &str) -> Result<(), F
 }
 
 fn resolve_target_dir(
-    app_data_dir: &Path,
+    paths: &VaultPaths,
     custom_dir: Option<&str>,
 ) -> Result<PathBuf, FinncaError> {
     if let Some(raw_dir) = custom_dir {
@@ -1308,7 +1350,7 @@ fn resolve_target_dir(
         }
         return Ok(PathBuf::from(trimmed));
     }
-    Ok(app_data_dir.join(VAULTS_SUBDIR))
+    Ok(paths.vaults_dir())
 }
 
 fn build_vault_filename(vault_name: &str, vault_uuid: Uuid) -> String {

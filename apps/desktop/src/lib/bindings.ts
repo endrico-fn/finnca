@@ -219,6 +219,41 @@ export const commands = {
 	 */
 	archiveAccount: (accountId: string, archived: boolean, options?: InvokeOptions) => typedError<AccountListItem_Serialize, FinncaError>(__TAURI_INVOKE("archive_account", { accountId, archived }, options)),
 	/**
+	 * Permanently deletes an unused non-system account and emits [`LedgerMutated`](crate::events::LedgerMutated).
+	 * 
+	 * # Errors
+	 * 
+	 * Returns [`FinncaError::VaultLocked`] if locked, [`FinncaError::AccountNotFound`] if missing,
+	 * [`FinncaError::InvalidAccountPath`] if system-managed, [`FinncaError::AccountInUse`] if any
+	 * posting, reconciliation, scheduled entry, or automation rule references the account, or
+	 * [`FinncaError::StorageError`] on persistence failures.
+	 */
+	deleteAccount: (accountId: string, options?: InvokeOptions) => typedError<null, FinncaError>(__TAURI_INVOKE("delete_account", { accountId }, options)),
+	/**
+	 * Opens a native single-file picker dialog attached to the calling desktop window.
+	 * 
+	 * On Linux this routes through `xdg-desktop-portal` over D-Bus so KDE Plasma, GNOME,
+	 * and Wayland environments render the desktop's native file chooser.
+	 * 
+	 * # Errors
+	 * 
+	 * Currently returns `Ok(None)` if the user cancels the dialog; returns [`FinncaError`] only on
+	 * unexpected IPC failures.
+	 */
+	pickOpenFile: (options: FileDialogOptions_Deserialize, _options?: InvokeOptions) => typedError<string | null, FinncaError>(__TAURI_INVOKE("pick_open_file", { options }, _options)),
+	/**
+	 * Opens a native save-file dialog attached to the calling desktop window.
+	 * 
+	 * On Linux this routes through `xdg-desktop-portal` over D-Bus so KDE Plasma, GNOME,
+	 * and Wayland environments render the desktop's native save dialog.
+	 * 
+	 * # Errors
+	 * 
+	 * Currently returns `Ok(None)` if the user cancels the dialog; returns [`FinncaError`] only on
+	 * unexpected IPC failures.
+	 */
+	pickSaveFile: (options: FileDialogOptions_Deserialize, _options?: InvokeOptions) => typedError<string | null, FinncaError>(__TAURI_INVOKE("pick_save_file", { options }, _options)),
+	/**
 	 * Queries paginated journal entry rows matching `filter`.
 	 * 
 	 * # Errors
@@ -1484,6 +1519,37 @@ export type ExportSummary = {
 	entryCount: number,
 };
 
+/**  Configuration options for native open/save file picker dialogs. */
+export type FileDialogOptions = FileDialogOptions_Serialize | FileDialogOptions_Deserialize;
+
+/**  Configuration options for native open/save file picker dialogs. */
+export type FileDialogOptions_Deserialize = {
+	/**  Optional dialog window title. */
+	title?: string | null,
+	/**  Optional suggested file name (used by save dialogs). */
+	defaultName?: string | null,
+	/**  Optional list of file extension filters. */
+	filters: FileFilterSpec[],
+};
+
+/**  Configuration options for native open/save file picker dialogs. */
+export type FileDialogOptions_Serialize = {
+	/**  Optional dialog window title. */
+	title: string | null,
+	/**  Optional suggested file name (used by save dialogs). */
+	defaultName: string | null,
+	/**  Optional list of file extension filters. */
+	filters: FileFilterSpec[],
+};
+
+/**  Extension filter definition passed to native OS file pickers. */
+export type FileFilterSpec = {
+	/**  Human-readable filter label (e.g. `"Finnca Vault"`). */
+	name: string,
+	/**  Allowed file extensions without leading dots (e.g. `["finnca"]`). */
+	extensions: string[],
+};
+
 /**  Unified error type returned across Finnca core logic, vault operations, and IPC boundaries. */
 export type FinncaError = 
 /**  Operation requires an unlocked vault session. */
@@ -1588,6 +1654,11 @@ export type FinncaError =
 { code: "AccountArchived"; details: {
 	/**  Path of the archived account. */
 	path: string,
+} } | 
+/**  Account cannot be deleted because it is still referenced by ledger records, schedules, or rules. */
+{ code: "AccountInUse"; details: {
+	/**  Human-readable explanation of blocking references. */
+	message: string,
 } };
 
 /**  Multi-currency FX exposure summary returned by [`get_fx_exposure`]. */
