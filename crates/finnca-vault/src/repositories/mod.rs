@@ -3,10 +3,13 @@
 pub mod accounts;
 pub mod currencies;
 pub mod ledger;
+pub mod planning;
+pub mod reconciliation;
 pub mod reports;
+pub mod rules;
 pub mod tags;
 
-use chrono::Utc;
+use chrono::{Months, NaiveDate, Utc};
 use finnca_core::{
     AccountPath, AccountType, FinncaError, FxRatePoint, resolve_fx_conversion,
     validate_custom_exponent, validate_iso_date,
@@ -328,6 +331,77 @@ pub(crate) fn map_sqlite_error(context: &str, err: &rusqlite::Error) -> FinncaEr
     FinncaError::StorageError {
         message: format!("{context}: {err}"),
     }
+}
+
+pub(crate) fn normalize_optional(raw: Option<&str>) -> Option<&str> {
+    raw.map(str::trim).filter(|s| !s.is_empty())
+}
+
+pub(crate) fn escape_like_pattern(raw: &str) -> String {
+    let mut out = String::with_capacity(raw.len());
+    for ch in raw.chars() {
+        if matches!(ch, '\\' | '%' | '_') {
+            out.push('\\');
+        }
+        out.push(ch);
+    }
+    out
+}
+
+pub(crate) fn resolve_as_of_date(as_of_date: Option<&str>) -> Result<String, FinncaError> {
+    match normalize_optional(as_of_date) {
+        Some(raw) => {
+            validate_iso_date(raw)?;
+            Ok(raw.to_string())
+        }
+        None => Ok(Utc::now().format("%Y-%m-%d").to_string()),
+    }
+}
+
+pub(crate) fn parse_naive_date(iso: &str) -> Result<NaiveDate, FinncaError> {
+    NaiveDate::parse_from_str(iso, "%Y-%m-%d").map_err(|err| FinncaError::StorageError {
+        message: format!("invalid ISO date '{iso}': {err}"),
+    })
+}
+
+pub(crate) fn last_day_of_month(year: i32, month: u32) -> Result<NaiveDate, FinncaError> {
+    let first =
+        NaiveDate::from_ymd_opt(year, month, 1).ok_or_else(|| FinncaError::StorageError {
+            message: format!("invalid year/month {year:04}-{month:02}"),
+        })?;
+    let next_month =
+        first
+            .checked_add_months(Months::new(1))
+            .ok_or_else(|| FinncaError::StorageError {
+                message: format!("month overflow after {year:04}-{month:02}"),
+            })?;
+    next_month
+        .pred_opt()
+        .ok_or_else(|| FinncaError::StorageError {
+            message: format!("date underflow in {year:04}-{month:02}"),
+        })
+}
+
+pub(crate) fn checked_add_i64(acc: i64, val: i64, context: &str) -> Result<i64, FinncaError> {
+    acc.checked_add(val)
+        .ok_or_else(|| FinncaError::InvalidAmount {
+            input: val.to_string(),
+            reason: format!("{context} overflowed signed 64-bit minor units"),
+        })
+}
+
+pub(crate) fn checked_sub_i64(lhs: i64, rhs: i64, context: &str) -> Result<i64, FinncaError> {
+    lhs.checked_sub(rhs)
+        .ok_or_else(|| FinncaError::InvalidAmount {
+            input: rhs.to_string(),
+            reason: format!("{context} overflowed signed 64-bit minor units"),
+        })
+}
+
+pub(crate) fn parse_count_u32(label: &str, count_i64: i64) -> Result<u32, FinncaError> {
+    u32::try_from(count_i64).map_err(|err| FinncaError::StorageError {
+        message: format!("{label} count out of u32 range ({count_i64}): {err}"),
+    })
 }
 
 fn find_account_id_by_canonical(

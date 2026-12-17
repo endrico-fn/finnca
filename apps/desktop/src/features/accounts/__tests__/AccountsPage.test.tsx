@@ -169,8 +169,11 @@ describe("AccountsPage Flat Path Directory", () => {
       privacyMode: false,
       commandPaletteOpen: false,
       vaultManagerOpen: false,
-      quickEntryFocusNonce: 0,
-      pendingQuickEntryFocus: false,
+      entryComposerOpen: false,
+      entryComposerMode: null,
+      entryComposerEditing: null,
+      entryComposerDuplicateSource: null,
+      entryComposerNonce: 0,
       createAccountRequestNonce: 0,
       pendingCreateAccount: false,
       ledgerAccountPrefixFilter: null,
@@ -581,6 +584,7 @@ describe("AccountsPage Flat Path Directory", () => {
     expect(within(drawer).getByLabelText(/account path/i)).toBeDisabled();
     expect(within(drawer).getByRole("button", { name: "Save Changes" })).toBeDisabled();
     expect(within(drawer).getByRole("button", { name: "Archive Account" })).toBeDisabled();
+    expect(within(drawer).getByRole("button", { name: "Delete Account" })).toBeDisabled();
   });
 
   it("sorts_rows_when_clicking_account_path_and_balance_column_headers", async () => {
@@ -809,5 +813,81 @@ describe("AccountsPage Flat Path Directory", () => {
 
     expect(useUiStore.getState().activeRoute).toBe("ledger");
     expect(useUiStore.getState().ledgerAccountPrefixFilter).toBe("Assets:Bank:BCA");
+  });
+
+  it("enables_delete_for_unused_accounts_and_disables_for_accounts_with_postings", async () => {
+    const user = userEvent.setup();
+    const unusedAccount: AccountListItem_Serialize = {
+      id: "acc-unused",
+      path: "Assets:Cash:Petty",
+      accountType: "Asset",
+      currencyCode: "IDR",
+      description: "Unused cash drawer",
+      isSystem: false,
+      isArchived: false,
+      createdAt: "2026-03-01T00:00:00Z",
+      balances: [],
+      postingCount: 0,
+      lastActivityDate: null,
+    };
+
+    vi.spyOn(commands, "listAccounts").mockResolvedValue({
+      status: "ok",
+      data: [...SAMPLE_ACCOUNTS, unusedAccount],
+    });
+    vi.spyOn(commands, "getAccountDetail").mockImplementation(async (accountId) => {
+      const target =
+        accountId === "acc-unused"
+          ? unusedAccount
+          : (SAMPLE_ACCOUNTS[0] as AccountListItem_Serialize);
+      return {
+        status: "ok",
+        data: {
+          account: target,
+          recentPostings: [],
+        },
+      };
+    });
+    const deleteSpy = vi
+      .spyOn(commands, "deleteAccount")
+      .mockResolvedValue({ status: "ok", data: null });
+
+    const { container } = renderAccountsPage();
+
+    await waitFor(() => {
+      expect(container.querySelector('[title="Assets:Bank:BCA"]')).toBeInTheDocument();
+      expect(container.querySelector('[title="Assets:Cash:Petty"]')).toBeInTheDocument();
+    });
+
+    // Account with recorded postings (postingCount = 12) disables Delete Account
+    await user.click(container.querySelector('[title="Assets:Bank:BCA"]') as HTMLElement);
+    const bcaDrawer = await screen.findByRole("complementary");
+    expect(within(bcaDrawer).getByRole("button", { name: "Delete Account" })).toBeDisabled();
+
+    // Unused account (postingCount = 0, !isSystem) enables Delete Account with inline confirmation
+    await user.click(container.querySelector('[title="Assets:Cash:Petty"]') as HTMLElement);
+    const unusedDrawer = await screen.findByRole("complementary");
+    const deleteBtn = within(unusedDrawer).getByRole("button", { name: "Delete Account" });
+    expect(deleteBtn).toBeEnabled();
+
+    await user.click(deleteBtn);
+    expect(
+      within(unusedDrawer).getByText("Permanently delete this unused account?"),
+    ).toBeInTheDocument();
+
+    await user.click(within(unusedDrawer).getByRole("button", { name: "Confirm Delete" }));
+
+    await waitFor(() => {
+      expect(deleteSpy).toHaveBeenCalledWith("acc-unused");
+    });
+    expect(useUiStore.getState().toasts).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          tone: "positive",
+          title: "Account deleted",
+          description: "Assets:Cash:Petty",
+        }),
+      ]),
+    );
   });
 });

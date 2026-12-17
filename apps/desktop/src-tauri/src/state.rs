@@ -6,24 +6,25 @@ use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
 
 use finnca_core::FinncaError;
-use finnca_vault::{SessionWatchdog, VaultManager, VaultSessionInfo};
+use finnca_vault::{SessionWatchdog, VaultManager, VaultPaths, VaultSessionInfo};
 use tauri::{AppHandle, Runtime};
 use tauri_specta::Event;
 
-use crate::events::{LockReason, SessionTimeoutWarning, VaultLocked};
+use crate::events::{LockReason, ScheduledDueNotice, SessionTimeoutWarning, VaultLocked};
 
 const WATCHDOG_WARNING_LEAD: Duration = Duration::from_secs(30);
 
 /// Thread-safe desktop application state managed by Tauri.
 #[derive(Debug, Clone)]
 pub struct AppState {
+    paths: VaultPaths,
     manager: Arc<Mutex<VaultManager>>,
     watchdog: Arc<Mutex<SessionWatchdog>>,
     session_generation: Arc<AtomicU64>,
 }
 
 impl AppState {
-    /// Initializes [`AppState`] with a [`VaultManager`] bound to `app_data_dir`.
+    /// Initializes [`AppState`] with a [`VaultManager`] bound to a single `app_data_dir`.
     ///
     /// # Errors
     ///
@@ -34,14 +35,33 @@ impl AppState {
         Ok(Self::from_manager(manager))
     }
 
+    /// Initializes [`AppState`] with a [`VaultManager`] using OS-native [`VaultPaths`].
+    ///
+    /// # Errors
+    ///
+    /// Returns [`FinncaError::StorageError`] if required directories cannot be initialized or
+    /// the local vault registry is malformed.
+    pub fn with_paths(paths: VaultPaths) -> Result<Self, FinncaError> {
+        let manager = VaultManager::new_with_paths(paths)?;
+        Ok(Self::from_manager(manager))
+    }
+
     /// Wraps an existing [`VaultManager`] instance inside [`AppState`].
     #[must_use]
     pub fn from_manager(manager: VaultManager) -> Self {
+        let paths = manager.paths().clone();
         Self {
+            paths,
             manager: Arc::new(Mutex::new(manager)),
             watchdog: Arc::new(Mutex::new(SessionWatchdog::new())),
             session_generation: Arc::new(AtomicU64::new(0)),
         }
+    }
+
+    /// Returns the resolved [`VaultPaths`] used by this application instance.
+    #[must_use]
+    pub const fn paths(&self) -> &VaultPaths {
+        &self.paths
     }
 
     /// Executes a synchronous [`VaultManager`] operation on Tokio's blocking thread pool.
@@ -85,20 +105,27 @@ impl AppState {
     {
         let manager = Arc::clone(&self.manager);
         let generation = Arc::clone(&self.session_generation);
-        let session = tokio::task::spawn_blocking(move || {
+        let (session, due_scheduled_count) = tokio::task::spawn_blocking(move || {
             let mut guard = manager.lock().map_err(|_| FinncaError::StorageError {
                 message: "Vault manager mutex poisoned".to_string(),
             })?;
             let info = operation(&mut guard)?;
+            let due_count = guard.count_due_scheduled(None).unwrap_or(0);
             generation.fetch_add(1, Ordering::SeqCst);
-            Ok::<VaultSessionInfo, FinncaError>(info)
+            Ok::<(VaultSessionInfo, u32), FinncaError>((info, due_count))
         })
         .await
         .map_err(|err| FinncaError::StorageError {
             message: format!("Vault worker task failed: {err}"),
         })??;
 
-        self.start_watchdog_for_session(app, session.timeout_seconds);
+        self.start_watchdog_for_session(app.clone(), session.timeout_seconds);
+        if due_scheduled_count > 0 {
+            let _ = ScheduledDueNotice {
+                count: due_scheduled_count,
+            }
+            .emit(&app);
+        }
         Ok(session)
     }
 
@@ -199,7 +226,9 @@ mod tests {
     use tempfile::tempdir;
 
     use super::AppState;
-    use crate::events::{LedgerMutated, LockReason, SessionTimeoutWarning, VaultLocked};
+    use crate::events::{
+        LedgerMutated, LockReason, ScheduledDueNotice, SessionTimeoutWarning, VaultLocked,
+    };
 
     fn create_test_app_with_events() -> Result<tauri::App<tauri::test::MockRuntime>, String> {
         let app = tauri::test::mock_app();
@@ -207,6 +236,7 @@ mod tests {
             VaultLocked,
             SessionTimeoutWarning,
             LedgerMutated,
+            ScheduledDueNotice,
         ]);
         specta.mount_events(&app).map_err(|err| err.to_string())?;
         Ok(app)
@@ -339,6 +369,93 @@ mod tests {
             "expected at least one SessionTimeoutWarning event"
         );
         assert_eq!(captured_locks, vec![LockReason::Timeout]);
+
+        Ok(())
+    }
+
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn unlock_emits_scheduled_due_notice_when_entries_are_due()
+    -> Result<(), Box<dyn std::error::Error>> {
+        use finnca_core::{AccountType, QuickEntryKind};
+        use finnca_vault::{
+            AccountFilter, RecurrenceFrequency, ScheduledEntryTemplate, UpsertScheduledInput,
+        };
+
+        let dir = tempdir()?;
+        let manager =
+            VaultManager::with_kdf_params(dir.path().to_path_buf(), KdfParams::fast_for_tests())?;
+        let state = AppState::from_manager(manager);
+        let app = create_test_app_with_events()?;
+
+        let notices = Arc::new(Mutex::new(Vec::<u32>::new()));
+        let notices_rec = Arc::clone(&notices);
+        ScheduledDueNotice::listen(&app, move |event| {
+            if let Ok(mut guard) = notices_rec.lock() {
+                guard.push(event.payload.count);
+            }
+        });
+
+        let session = state
+            .activate_session(app.handle().clone(), |mgr| {
+                mgr.create_vault(CreateVaultInput {
+                    name: "Due Notice Vault".to_string(),
+                    password: "correct-horse-battery".to_string(),
+                    confirm_password: "correct-horse-battery".to_string(),
+                    base_currency: "USD".to_string(),
+                    template: StarterTemplate::MinimalStarter,
+                    custom_dir: None,
+                })
+            })
+            .await?;
+
+        let vault_id = session.vault_id.clone();
+        state
+            .run_vault(|mgr| {
+                let accounts = mgr.list_accounts(&AccountFilter::default())?;
+                let bank = accounts
+                    .iter()
+                    .find(|a| a.account_type == AccountType::Asset)
+                    .ok_or_else(|| finnca_core::FinncaError::AccountNotFound {
+                        id: "asset".to_string(),
+                    })?;
+                let exp = accounts
+                    .iter()
+                    .find(|a| a.account_type == AccountType::Expense)
+                    .ok_or_else(|| finnca_core::FinncaError::AccountNotFound {
+                        id: "expense".to_string(),
+                    })?;
+                mgr.upsert_scheduled(UpsertScheduledInput {
+                    id: None,
+                    title: "Overdue Utility".to_string(),
+                    frequency: RecurrenceFrequency::Monthly,
+                    next_due_date: "2020-01-01".to_string(),
+                    template: ScheduledEntryTemplate {
+                        kind: QuickEntryKind::Expense,
+                        description: "Utility".to_string(),
+                        payee: "Grid Co".to_string(),
+                        from_account_id: bank.id.clone(),
+                        to_account_id: exp.id.clone(),
+                        amount_expression: "45.00".to_string(),
+                        currency_code: Some("USD".to_string()),
+                        tags: Vec::new(),
+                    },
+                    auto_post: false,
+                    is_active: true,
+                })
+            })
+            .await?;
+
+        state.lock_with_reason(app.handle(), LockReason::Manual);
+        state
+            .activate_session(app.handle().clone(), move |mgr| {
+                mgr.unlock_vault(&vault_id, "correct-horse-battery")
+            })
+            .await?;
+        state.stop_watchdog();
+
+        tokio::time::sleep(Duration::from_millis(50)).await;
+        let recorded = notices.lock().map_err(|_| "notices lock poisoned")?.clone();
+        assert_eq!(recorded, vec![1]);
 
         Ok(())
     }

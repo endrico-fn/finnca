@@ -170,7 +170,7 @@ export function FinncaChart({
         data-testid={testId}
         style={{ height: heightStyle }}
         className={cn(
-          "flex w-full items-center justify-center rounded-sm border border-hairline bg-canvas/50 font-mono text-[11px] text-ink-muted",
+          "flex w-full items-center justify-center rounded-xs border border-hairline bg-canvas/50 font-mono text-[11px] text-ink-muted",
           className,
         )}
       >
@@ -188,7 +188,7 @@ export function FinncaChart({
         data-chart-empty="true"
         style={{ height: heightStyle }}
         className={cn(
-          "flex w-full items-center justify-center rounded-sm border border-dashed border-hairline bg-canvas/40 px-4 text-center text-xs text-ink-muted",
+          "flex w-full items-center justify-center rounded-xs border border-dashed border-hairline bg-canvas/40 px-4 text-center text-xs text-ink-muted",
           className,
         )}
       >
@@ -208,7 +208,7 @@ export function FinncaChart({
       className={cn("relative w-full overflow-hidden", className)}
     >
       {!canvasSupported && (
-        <div className="flex h-full w-full items-center justify-center rounded-sm border border-hairline bg-canvas/40 px-4 text-center font-mono text-[11px] text-ink-muted">
+        <div className="flex h-full w-full items-center justify-center rounded-xs border border-hairline bg-canvas/40 px-4 text-center font-mono text-[11px] text-ink-muted">
           {ariaLabel}
         </div>
       )}

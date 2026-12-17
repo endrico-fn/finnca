@@ -2,6 +2,7 @@ import { PanelLeftClose, PanelLeftOpen } from "lucide-react";
 import { motion } from "motion/react";
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/components/ui";
 import { cn } from "@/lib/cn";
+import { DURATION_FAST, EASE_OUT_EXPO, SPRING_PANEL } from "@/lib/motion";
 import { useUiStore } from "@/stores/uiStore";
 import { SHELL_NAV_ITEMS, type ShellNavItem } from "./navigation";
 
@@ -26,7 +27,7 @@ function SidebarNavButton({ item, isActive, collapsed, onSelect }: SidebarNavBut
       aria-current={isActive ? "page" : undefined}
       onClick={onSelect}
       className={cn(
-        "group relative flex h-8 w-full items-center rounded-sm text-xs transition-colors duration-100 cursor-pointer",
+        "group relative flex h-8 w-full items-center rounded-xs text-xs transition-colors duration-150 ease-[var(--ease-snappy)] cursor-pointer",
         collapsed ? "justify-center px-0" : "justify-between px-2.5",
         isActive
           ? "bg-active font-medium text-ink"
@@ -36,7 +37,7 @@ function SidebarNavButton({ item, isActive, collapsed, onSelect }: SidebarNavBut
       {isActive && (
         <motion.span
           layoutId="sidebar-active-indicator"
-          transition={{ duration: 0.16, ease: [0.2, 0.8, 0.2, 1] }}
+          transition={SPRING_PANEL}
           aria-hidden="true"
           className="absolute top-1.5 bottom-1.5 left-0 w-[2px] bg-accent"
         />
@@ -47,17 +48,31 @@ function SidebarNavButton({ item, isActive, collapsed, onSelect }: SidebarNavBut
           aria-hidden="true"
           strokeWidth={1.5}
           className={cn(
-            "h-4 w-4 shrink-0 transition-colors",
+            "h-4 w-4 shrink-0 transition-colors duration-150 ease-[var(--ease-snappy)]",
             isActive ? "text-accent" : "text-ink-muted group-hover:text-ink-secondary",
           )}
         />
-        {!collapsed && <span className="truncate">{item.label}</span>}
+        {!collapsed && (
+          <motion.span
+            initial={{ opacity: 0, x: -4 }}
+            animate={{ opacity: 1, x: 0 }}
+            transition={{ duration: DURATION_FAST, ease: EASE_OUT_EXPO }}
+            className="truncate"
+          >
+            {item.label}
+          </motion.span>
+        )}
       </span>
 
       {!collapsed && (
-        <span className="font-mono text-[10px] tracking-wider text-ink-subtle tabular-nums">
+        <motion.span
+          initial={{ opacity: 0 }}
+          animate={{ opacity: 1 }}
+          transition={{ duration: DURATION_FAST, ease: EASE_OUT_EXPO }}
+          className="font-mono text-[10px] tracking-wider text-ink-subtle tabular-nums"
+        >
           G {item.chordKey}
-        </span>
+        </motion.span>
       )}
     </button>
   );
@@ -96,7 +111,7 @@ export function Sidebar({ className }: SidebarProps) {
       <aside
         aria-label="Workspace sidebar"
         className={cn(
-          "relative flex shrink-0 flex-col justify-between border-r border-hairline bg-surface select-none transition-[width] duration-150 ease-snappy",
+          "relative flex shrink-0 flex-col justify-between overflow-hidden border-r border-hairline bg-surface select-none transition-[width] duration-150 ease-[var(--ease-snappy)]",
           sidebarCollapsed ? "w-[52px]" : "w-[216px]",
           className,
         )}
@@ -131,7 +146,7 @@ export function Sidebar({ className }: SidebarProps) {
                 aria-label={collapseLabel}
                 onClick={toggleSidebar}
                 className={cn(
-                  "flex h-8 w-full items-center rounded-sm text-xs text-ink-muted transition-colors duration-100 hover:bg-hover hover:text-ink cursor-pointer",
+                  "flex h-8 w-full items-center rounded-xs text-xs text-ink-muted transition-colors duration-150 ease-[var(--ease-snappy)] hover:bg-hover hover:text-ink cursor-pointer",
                   sidebarCollapsed ? "justify-center px-0" : "justify-between px-2.5",
                 )}
               >
@@ -141,12 +156,26 @@ export function Sidebar({ className }: SidebarProps) {
                   ) : (
                     <PanelLeftClose aria-hidden="true" strokeWidth={1.5} className="h-4 w-4" />
                   )}
-                  {!sidebarCollapsed && <span>Collapse Rail</span>}
+                  {!sidebarCollapsed && (
+                    <motion.span
+                      initial={{ opacity: 0, x: -4 }}
+                      animate={{ opacity: 1, x: 0 }}
+                      transition={{ duration: DURATION_FAST, ease: EASE_OUT_EXPO }}
+                      className="whitespace-nowrap"
+                    >
+                      Collapse Rail
+                    </motion.span>
+                  )}
                 </span>
                 {!sidebarCollapsed && (
-                  <span className="font-mono text-[10px] tracking-wider text-ink-subtle tabular-nums">
+                  <motion.span
+                    initial={{ opacity: 0 }}
+                    animate={{ opacity: 1 }}
+                    transition={{ duration: DURATION_FAST, ease: EASE_OUT_EXPO }}
+                    className="font-mono text-[10px] tracking-wider text-ink-subtle tabular-nums"
+                  >
                     ^B
-                  </span>
+                  </motion.span>
                 )}
               </button>
             </TooltipTrigger>

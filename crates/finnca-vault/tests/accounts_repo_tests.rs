@@ -1,15 +1,25 @@
-use finnca_core::{AccountType, FinncaError, JournalStatus, ReconcileState, StarterTemplate};
+use finnca_core::{
+    AccountType, FinncaError, JournalStatus, QuickEntryKind, ReconcileState, StarterTemplate,
+};
 use finnca_vault::crypto::KdfParams;
 use finnca_vault::repositories::accounts::{
     AccountDetail, AccountFilter, AccountListItem, AccountPostingSummary, CreateAccountInput,
-    CurrencyBalance, UpdateAccountInput, archive_account, create_account, get_account_detail,
-    list_accounts, update_account,
+    CurrencyBalance, UpdateAccountInput, archive_account, create_account, delete_account,
+    get_account_detail, list_accounts, update_account,
 };
+use finnca_vault::repositories::ledger::{CreateQuickEntryInput, create_quick_entry};
+use finnca_vault::repositories::planning::{
+    RecurrenceFrequency, ScheduledEntryTemplate, UpsertScheduledInput, upsert_scheduled,
+};
+use finnca_vault::repositories::reconciliation::{
+    CompleteReconciliationInput, complete_reconciliation,
+};
+use finnca_vault::repositories::rules::{RuleMatchField, UpsertRuleInput, upsert_rule};
 use finnca_vault::repositories::{
     CurrencyMeta, convert_minor_using_latest_fx, ensure_opening_balances_account,
     ensure_trading_fx_account, lookup_currency, verify_entry_balanced_in_db,
 };
-use finnca_vault::{AccountingPolicy, CreateVaultInput, VaultManager};
+use finnca_vault::{AccountingPolicy, CreateVaultInput, VaultManager, VaultPaths};
 use rusqlite::{Connection, TransactionBehavior, params};
 use tempfile::tempdir;
 use uuid::Uuid;
@@ -793,5 +803,207 @@ fn create_account_opening_balance_rejects_archived_or_pinned_equity()
             .any(|a| a.path == "Assets:Bank:BCA")
     );
 
+    Ok(())
+}
+
+#[test]
+fn delete_account_succeeds_for_unused_and_rejects_missing_or_system()
+-> Result<(), Box<dyn std::error::Error>> {
+    let dir = tempdir()?;
+    let mut manager = setup_empty_vault(dir.path(), "USD")?;
+    let conn = manager.active_connection_mut()?.conn_mut();
+
+    // Missing account returns AccountNotFound.
+    assert!(matches!(
+        delete_account(conn, "nonexistent-account"),
+        Err(FinncaError::AccountNotFound { .. })
+    ));
+
+    // Unused user account deletes cleanly (even if archived).
+    let unused = create_account(conn, account_input("Expenses:TempUnused", None, "Unused"))?;
+    let _ = archive_account(conn, &unused.id, true)?;
+    delete_account(conn, &unused.id)?;
+    let remaining = list_accounts(conn, &make_filter(None, None, true, true))?;
+    assert!(!remaining.iter().any(|a| a.id == unused.id));
+
+    // System account (Trading:FX:USD) cannot be deleted.
+    let trading_id = {
+        let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
+        let id = ensure_trading_fx_account(&tx, "USD")?;
+        tx.commit()?;
+        id
+    };
+    assert!(matches!(
+        delete_account(conn, &trading_id),
+        Err(FinncaError::InvalidAccountPath { .. })
+    ));
+
+    // VaultManager::delete_account delegates properly.
+    let disposable = manager.create_account(account_input(
+        "Expenses:ManagerDisposable",
+        None,
+        "Disposable",
+    ))?;
+    manager.delete_account(&disposable.id)?;
+    assert!(matches!(
+        manager.get_account_detail(&disposable.id, 10),
+        Err(FinncaError::AccountNotFound { .. })
+    ));
+
+    Ok(())
+}
+
+fn quick_expense(
+    from_account_id: &str,
+    to_account_id: &str,
+    entry_date: &str,
+    amount_expression: &str,
+    save_as_draft: bool,
+) -> CreateQuickEntryInput {
+    CreateQuickEntryInput {
+        kind: QuickEntryKind::Expense,
+        entry_date: entry_date.to_string(),
+        description: "Test expense".to_string(),
+        payee: "Vendor".to_string(),
+        from_account_id: from_account_id.to_string(),
+        to_account_id: to_account_id.to_string(),
+        amount_expression: amount_expression.to_string(),
+        currency_code: Some("USD".to_string()),
+        target_amount_expression: None,
+        fx_rate_decimal: None,
+        tags: Vec::new(),
+        save_as_draft,
+        reference_no: None,
+        idempotency_key: None,
+    }
+}
+
+#[test]
+fn delete_account_rejects_accounts_referenced_by_postings_reconciliations_schedules_or_rules()
+-> Result<(), Box<dyn std::error::Error>> {
+    let dir = tempdir()?;
+    let mut manager = setup_empty_vault(dir.path(), "USD")?;
+    let conn = manager.active_connection_mut()?.conn_mut();
+
+    let bank = create_account(conn, account_input("Assets:Bank:Main", Some("USD"), "Main"))?;
+    let bank_reconciled = create_account(
+        conn,
+        account_input("Assets:Bank:Reconciled", Some("USD"), "Rec"),
+    )?;
+    let expense_posted = create_account(conn, account_input("Expenses:Posted", None, "Posted"))?;
+    let expense_draft = create_account(conn, account_input("Expenses:Draft", None, "Draft"))?;
+    let expense_sched = create_account(conn, account_input("Expenses:Scheduled", None, "Sched"))?;
+    let expense_rule = create_account(conn, account_input("Expenses:RuleTarget", None, "Rule"))?;
+
+    // Posted entry blocks deletion.
+    let _posted = create_quick_entry(
+        conn,
+        quick_expense(&bank.id, &expense_posted.id, "2026-03-10", "25.00", false),
+    )?;
+    assert!(matches!(
+        delete_account(conn, &expense_posted.id),
+        Err(FinncaError::AccountInUse { .. })
+    ));
+
+    // Draft posting also blocks deletion.
+    let _draft = create_quick_entry(
+        conn,
+        quick_expense(&bank.id, &expense_draft.id, "2026-03-11", "10.00", true),
+    )?;
+    assert!(matches!(
+        delete_account(conn, &expense_draft.id),
+        Err(FinncaError::AccountInUse { .. })
+    ));
+
+    // Reconciliation record blocks deletion even without postings.
+    let _rec = complete_reconciliation(
+        conn,
+        CompleteReconciliationInput {
+            account_id: bank_reconciled.id.clone(),
+            statement_date: "2026-03-15".to_string(),
+            statement_balance_expression: "0.00".to_string(),
+            posting_ids: Vec::new(),
+        },
+    )?;
+    assert!(matches!(
+        delete_account(conn, &bank_reconciled.id),
+        Err(FinncaError::AccountInUse { .. })
+    ));
+
+    // Scheduled entry referencing account blocks deletion.
+    let _sched = upsert_scheduled(
+        conn,
+        UpsertScheduledInput {
+            id: None,
+            title: "Monthly Rent".to_string(),
+            frequency: RecurrenceFrequency::Monthly,
+            next_due_date: "2026-04-01".to_string(),
+            template: ScheduledEntryTemplate {
+                kind: QuickEntryKind::Expense,
+                description: "Rent".to_string(),
+                payee: "Landlord".to_string(),
+                from_account_id: bank.id,
+                to_account_id: expense_sched.id.clone(),
+                amount_expression: "1000.00".to_string(),
+                currency_code: Some("USD".to_string()),
+                tags: Vec::new(),
+            },
+            auto_post: false,
+            is_active: true,
+        },
+    )?;
+    assert!(matches!(
+        delete_account(conn, &expense_sched.id),
+        Err(FinncaError::AccountInUse { .. })
+    ));
+
+    // Automation rule referencing target_account_id blocks deletion.
+    let _rule = upsert_rule(
+        conn,
+        &UpsertRuleInput {
+            id: None,
+            name: "Coffee Rule".to_string(),
+            priority: 10,
+            match_field: RuleMatchField::Payee,
+            match_pattern: "coffee".to_string(),
+            target_account_id: expense_rule.id.clone(),
+            tag_names: Vec::new(),
+            is_active: true,
+        },
+    )?;
+    assert!(matches!(
+        delete_account(conn, &expense_rule.id),
+        Err(FinncaError::AccountInUse { .. })
+    ));
+
+    Ok(())
+}
+
+#[test]
+fn vault_manager_with_separated_xdg_paths_splits_registry_and_vault_files()
+-> Result<(), Box<dyn std::error::Error>> {
+    let root = tempdir()?;
+    let paths = VaultPaths {
+        config_dir: root.path().join("config/finnca"),
+        data_dir: root.path().join("data/finnca"),
+        state_dir: root.path().join("state/finnca"),
+        cache_dir: root.path().join("cache/finnca"),
+    };
+
+    let mut manager = VaultManager::with_paths(paths.clone(), KdfParams::fast_for_tests())?;
+    let session = manager.create_vault(CreateVaultInput {
+        name: "XDG Personal".to_string(),
+        password: "strong-test-password".to_string(),
+        confirm_password: "strong-test-password".to_string(),
+        base_currency: "USD".to_string(),
+        template: StarterTemplate::MinimalStarter,
+        custom_dir: None,
+    })?;
+
+    assert!(paths.registry_file().is_file());
+    assert!(!paths.data_dir.join("registry.json").exists());
+    let created_path = std::path::PathBuf::from(&session.file_path);
+    assert!(created_path.is_file());
+    assert!(created_path.starts_with(paths.vaults_dir()));
     Ok(())
 }

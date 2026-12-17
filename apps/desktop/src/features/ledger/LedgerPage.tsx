@@ -1,15 +1,10 @@
 import { useQuery } from "@tanstack/react-query";
+import { Plus } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { Badge, Status } from "@/components/ui";
-import { getTodayIsoDate } from "@/features/accounts/accountMeta";
+import { PageBody, PageFrame, PageHeader, PageToolbar } from "@/components/shell";
+import { Badge, Button, Status } from "@/components/ui";
 import { ACCOUNTS_QUERY_KEY, accountListQueryKey } from "@/features/accounts/queryKeys";
-import {
-  type AccountingPolicy,
-  type CurrencyDef,
-  commands,
-  type LedgerEntryDetail,
-  type QuickEntryKind,
-} from "@/lib/bindings";
+import { type AccountingPolicy, commands, type LedgerEntryDetail_Serialize } from "@/lib/bindings";
 import { currenciesCatalogQueryKey, fetchCurrenciesFromIpc } from "@/lib/currencies";
 import { formatFinncaError } from "@/lib/format";
 import { queryClient } from "@/lib/queryClient";
@@ -24,131 +19,39 @@ import {
   toLedgerQueryFilter,
 } from "./LedgerFilterBar";
 import { LedgerTable } from "./LedgerTable";
-import { type QuickDraftSeed, QuickInputBar } from "./QuickInputBar";
 import {
   LEDGER_QUERY_KEY,
   ledgerPageQueryKey,
   tagsQueryKey,
   vaultSettingsQueryKey,
 } from "./queryKeys";
-import { type SplitDraftSeed, SplitJournalComposer } from "./SplitJournalComposer";
-import { formatMinorBigIntDecimal } from "./splitMath";
 
 export interface LedgerPageProps {
   baseCurrency?: string;
   initialEntryId?: string | null;
   onInitialEntryConsumed?: () => void;
-  focusNonce?: number;
 }
 
 const PAGE_SIZE = 50;
 
-function isEditableKeyboardTarget(target: EventTarget | null): boolean {
-  if (!(target instanceof HTMLElement)) {
-    return false;
-  }
-  if (target.isContentEditable) {
-    return true;
-  }
-  const tagName = target.tagName;
-  if (tagName === "INPUT" || tagName === "TEXTAREA" || tagName === "SELECT") {
-    return true;
-  }
-  return Boolean(target.closest('[contenteditable="true"], [role="textbox"]'));
-}
-
-function buildQuickDraftFromEntry(entry: LedgerEntryDetail, nonce: number): QuickDraftSeed | null {
-  if (entry.entryMode !== "Quick") {
-    return null;
-  }
-  const userPostings = entry.postings.filter((posting) => !posting.isSystemAccount);
-  const fromPosting = userPostings.find((posting) => posting.amountMinor < 0);
-  const toPosting = userPostings.find((posting) => posting.amountMinor > 0);
-  if (userPostings.length !== 2 || !fromPosting || !toPosting) {
-    return null;
-  }
-
-  let kind: QuickEntryKind = "Transfer";
-  if (toPosting.accountType === "Expense") {
-    kind = "Expense";
-  } else if (fromPosting.accountType === "Income") {
-    kind = "Income";
-  }
-
-  const isCrossCurrency = fromPosting.currencyCode !== toPosting.currencyCode;
-  return {
-    nonce,
-    kind,
-    entryDate: getTodayIsoDate(),
-    payee: entry.payee,
-    description: entry.description,
-    fromAccountId: fromPosting.accountId,
-    toAccountId: toPosting.accountId,
-    amountExpression: formatMinorBigIntDecimal(
-      BigInt(-fromPosting.amountMinor),
-      fromPosting.exponent,
-    ),
-    currencyCode: fromPosting.currencyCode,
-    targetAmountExpression: isCrossCurrency
-      ? formatMinorBigIntDecimal(BigInt(toPosting.amountMinor), toPosting.exponent)
-      : "",
-    fxRateDecimal: "",
-    tags: entry.tags.map((tag) => tag.name),
-  };
-}
-
-function buildSplitDraftFromEntry(entry: LedgerEntryDetail, nonce: number): SplitDraftSeed {
-  const sourcePostings = entry.postings.filter((posting) => !posting.isSystemAccount);
-  const linesToCopy = sourcePostings.length >= 2 ? sourcePostings : entry.postings;
-
-  return {
-    nonce,
-    entryDate: getTodayIsoDate(),
-    payee: entry.payee,
-    description: entry.description,
-    referenceNo: entry.referenceNo,
-    tags: entry.tags.map((tag) => tag.name),
-    lines: linesToCopy.map((posting) => {
-      const isDebit = posting.amountMinor > 0;
-      const absMinor = isDebit ? BigInt(posting.amountMinor) : BigInt(-posting.amountMinor);
-      const formatted = formatMinorBigIntDecimal(absMinor, posting.exponent);
-      return {
-        accountId: posting.accountId,
-        currencyCode: posting.currencyCode,
-        debitText: isDebit ? formatted : "",
-        creditText: !isDebit ? formatted : "",
-        memo: posting.memo,
-      };
-    }),
-  };
-}
-
 /**
- * Primary high-density Double-Entry Ledger Workbench combining docked Quick InputBar,
- * Split Journal Composer (`Shift+J`), multi-facet filter bar, virtualized table with
- * bulk statement clearing, and 380px Entry Inspector Drawer with Storno Reversal.
+ * Primary high-density Double-Entry Ledger Workbench featuring a pinned header,
+ * pinned multi-facet filter toolbar, full-viewport virtualized table with bulk
+ * statement clearing, and 380px Entry Inspector Drawer with Storno Reversal.
  */
 export function LedgerPage({
   baseCurrency: propBaseCurrency,
   initialEntryId = null,
   onInitialEntryConsumed,
-  focusNonce = 0,
 }: LedgerPageProps) {
   const session = useSessionStore((state) => state.session);
   const pushToast = useUiStore((state) => state.pushToast);
-  const quickEntryFocusNonce = useUiStore((state) => state.quickEntryFocusNonce);
-  const pendingQuickEntryFocus = useUiStore((state) => state.pendingQuickEntryFocus);
-  const clearQuickEntryFocus = useUiStore((state) => state.clearQuickEntryFocus);
+  const openEntryComposer = useUiStore((state) => state.openEntryComposer);
   const ledgerAccountPrefixFilter = useUiStore((state) => state.ledgerAccountPrefixFilter);
   const clearLedgerAccountPrefixFilter = useUiStore(
     (state) => state.clearLedgerAccountPrefixFilter,
   );
 
-  const [composerMode, setComposerMode] = useState<"quick" | "split">("quick");
-  const [hasToggledMode, setHasToggledMode] = useState(false);
-  const [editingEntry, setEditingEntry] = useState<LedgerEntryDetail | null>(null);
-  const [quickDraftSeed, setQuickDraftSeed] = useState<QuickDraftSeed | null>(null);
-  const [splitDraftSeed, setSplitDraftSeed] = useState<SplitDraftSeed | null>(null);
   const [filterState, setFilterState] = useState<LedgerFilterState>(() => {
     const initialPrefix = useUiStore.getState().ledgerAccountPrefixFilter;
     return initialPrefix
@@ -159,27 +62,8 @@ export function LedgerPage({
   const [activeEntryId, setActiveEntryId] = useState<string | null>(initialEntryId);
   const [selectedEntryIds, setSelectedEntryIds] = useState<string[]>([]);
   const [isBulkMutating, setIsBulkMutating] = useState(false);
-  const [storeFocusNonce, setStoreFocusNonce] = useState(0);
 
-  const draftNonceRef = useRef(0);
   const consumedInitialEntryIdRef = useRef<string | null>(null);
-  const lastQuickFocusNonceRef = useRef(quickEntryFocusNonce);
-  const editingEntryRef = useRef(editingEntry);
-  editingEntryRef.current = editingEntry;
-
-  useEffect(() => {
-    if (pendingQuickEntryFocus || quickEntryFocusNonce !== lastQuickFocusNonceRef.current) {
-      lastQuickFocusNonceRef.current = quickEntryFocusNonce;
-      if (pendingQuickEntryFocus) {
-        clearQuickEntryFocus();
-      }
-      if (!editingEntryRef.current) {
-        setHasToggledMode(true);
-        setComposerMode("quick");
-      }
-      setStoreFocusNonce((prev) => prev + 1);
-    }
-  }, [quickEntryFocusNonce, pendingQuickEntryFocus, clearQuickEntryFocus]);
 
   useEffect(() => {
     if (!ledgerAccountPrefixFilter) {
@@ -222,12 +106,6 @@ export function LedgerPage({
       return result.data;
     },
   });
-
-  useEffect(() => {
-    if (!hasToggledMode && !editingEntry && settingsQuery.data?.defaultEntryMode === "Split") {
-      setComposerMode("split");
-    }
-  }, [hasToggledMode, editingEntry, settingsQuery.data?.defaultEntryMode]);
 
   const accountsQuery = useQuery({
     queryKey: accountListQueryKey(session?.vaultId, false, false),
@@ -304,53 +182,6 @@ export function LedgerPage({
       setSelectedEntryIds([]);
     }
   }, [ledgerQuery.data, offset, totalCount]);
-
-  const currencyByCode = useMemo(() => {
-    const map = new Map<string, CurrencyDef>();
-    for (const currency of currencies) {
-      map.set(currency.code, currency);
-    }
-    return map;
-  }, [currencies]);
-
-  useEffect(() => {
-    const handleKeyDown = (event: KeyboardEvent) => {
-      if (event.repeat || event.defaultPrevented) {
-        return;
-      }
-      if (!event.shiftKey || event.ctrlKey || event.metaKey || event.altKey) {
-        return;
-      }
-      if (event.key.toLowerCase() !== "j") {
-        return;
-      }
-      const uiState = useUiStore.getState();
-      if (uiState.commandPaletteOpen || uiState.vaultManagerOpen) {
-        return;
-      }
-      if (document.querySelector('[role="dialog"]')) {
-        return;
-      }
-      if (
-        isEditableKeyboardTarget(event.target) ||
-        isEditableKeyboardTarget(document.activeElement)
-      ) {
-        return;
-      }
-      if (editingEntry) {
-        return;
-      }
-
-      event.preventDefault();
-      setHasToggledMode(true);
-      setComposerMode((prev) => (prev === "quick" ? "split" : "quick"));
-    };
-
-    window.addEventListener("keydown", handleKeyDown);
-    return () => {
-      window.removeEventListener("keydown", handleKeyDown);
-    };
-  }, [editingEntry]);
 
   const handleFilterChange = (next: LedgerFilterState) => {
     setFilterState(next);
@@ -450,39 +281,24 @@ export function LedgerPage({
     }
   };
 
-  const handleEditEntry = (entry: LedgerEntryDetail) => {
-    setEditingEntry(entry);
+  const handleEditEntry = (entry: LedgerEntryDetail_Serialize) => {
     setActiveEntryId(null);
+    openEntryComposer({ mode: "split", editingEntry: entry });
   };
 
-  const handleDuplicateEntry = (entry: LedgerEntryDetail) => {
-    draftNonceRef.current += 1;
-    const nonce = draftNonceRef.current;
-    setEditingEntry(null);
+  const handleDuplicateEntry = (entry: LedgerEntryDetail_Serialize) => {
     setActiveEntryId(null);
-
-    const quickSeed = buildQuickDraftFromEntry(entry, nonce);
-    if (quickSeed) {
-      setQuickDraftSeed(quickSeed);
-      setComposerMode("quick");
-      setHasToggledMode(true);
-      return;
-    }
-
-    setSplitDraftSeed(buildSplitDraftFromEntry(entry, nonce));
-    setComposerMode("split");
-    setHasToggledMode(true);
+    openEntryComposer({
+      mode: entry.entryMode === "Split" ? "split" : "quick",
+      duplicateFrom: entry,
+    });
   };
-
-  const consumeQuickDraft = useCallback(() => setQuickDraftSeed(null), []);
-  const consumeSplitDraft = useCallback(() => setSplitDraftSeed(null), []);
 
   const hasActiveFilters = countActiveLedgerFilters(filterState) > 0;
-  const showSplitComposer = composerMode === "split" || Boolean(editingEntry);
 
   return (
-    <div className="mx-auto flex w-full max-w-7xl flex-col gap-4 px-6 py-5">
-      <header className="flex flex-wrap items-start justify-between gap-4 border-b border-hairline pb-4">
+    <PageFrame>
+      <PageHeader>
         <div>
           <p className="font-mono text-[10px] uppercase tracking-[0.08em] text-ink-muted">
             {"WORKBENCH // LEDGER"}
@@ -510,82 +326,55 @@ export function LedgerPage({
           <Badge tone="accent" mono size="xs">
             {baseCurrency}
           </Badge>
+          <Button
+            type="button"
+            variant="primary"
+            size="sm"
+            leftIcon={<Plus className="h-3.5 w-3.5" />}
+            onClick={() => openEntryComposer()}
+          >
+            <span>New Entry</span>
+            <kbd className="ml-0.5 inline-flex h-4 min-w-4 items-center justify-center rounded-xs border border-black/25 bg-black/15 px-1 font-mono text-[10px] leading-none">
+              N
+            </kbd>
+          </Button>
         </div>
-      </header>
+      </PageHeader>
 
-      {showSplitComposer ? (
-        <SplitJournalComposer
+      <PageToolbar>
+        <LedgerFilterBar
+          embedded
+          value={filterState}
+          onChange={handleFilterChange}
           accounts={accounts}
           currencies={currencies}
-          currencyByCode={currencyByCode}
           tags={tags}
-          baseCurrency={baseCurrency}
-          editingEntry={editingEntry}
-          initialDraft={splitDraftSeed}
-          onDraftConsumed={consumeSplitDraft}
-          onSwitchToQuick={() => {
-            setHasToggledMode(true);
-            setComposerMode("quick");
-          }}
-          onSaved={(saved) => {
-            if (editingEntry) {
-              setEditingEntry(null);
-              setActiveEntryId(saved.id);
-            }
-          }}
-          onCancelEdit={() => {
-            if (editingEntry) {
-              setActiveEntryId(editingEntry.id);
-            }
-            setEditingEntry(null);
-          }}
         />
-      ) : (
-        <QuickInputBar
-          accounts={accounts}
-          currencies={currencies}
-          currencyByCode={currencyByCode}
-          tags={tags}
-          baseCurrency={baseCurrency}
-          focusNonce={focusNonce + storeFocusNonce}
-          initialDraft={quickDraftSeed}
-          onDraftConsumed={consumeQuickDraft}
-          onSwitchToSplit={() => {
-            setHasToggledMode(true);
-            setComposerMode("split");
-          }}
+      </PageToolbar>
+
+      <PageBody scroll="none">
+        <LedgerTable
+          items={items}
+          totalCount={totalCount}
+          limit={PAGE_SIZE}
+          offset={offset}
+          isLoading={ledgerQuery.isLoading}
+          isError={ledgerQuery.isError}
+          errorMessage={ledgerQuery.error instanceof Error ? ledgerQuery.error.message : undefined}
+          onRetry={() => void ledgerQuery.refetch()}
+          activeEntryId={activeEntryId}
+          selectedEntryIds={selectedEntryIds}
+          onToggleSelectRow={handleToggleSelectRow}
+          onToggleSelectAllPage={handleToggleSelectAllPage}
+          onClearSelection={() => setSelectedEntryIds([])}
+          onBulkReconcile={handleBulkReconcile}
+          isBulkMutating={isBulkMutating}
+          onSelectEntry={(id) => setActiveEntryId(id)}
+          onPageChange={handlePageChange}
+          hasActiveFilters={hasActiveFilters}
+          onResetFilters={() => handleFilterChange(DEFAULT_LEDGER_FILTER)}
         />
-      )}
-
-      <LedgerFilterBar
-        value={filterState}
-        onChange={handleFilterChange}
-        accounts={accounts}
-        currencies={currencies}
-        tags={tags}
-      />
-
-      <LedgerTable
-        items={items}
-        totalCount={totalCount}
-        limit={PAGE_SIZE}
-        offset={offset}
-        isLoading={ledgerQuery.isLoading}
-        isError={ledgerQuery.isError}
-        errorMessage={ledgerQuery.error instanceof Error ? ledgerQuery.error.message : undefined}
-        onRetry={() => void ledgerQuery.refetch()}
-        activeEntryId={activeEntryId}
-        selectedEntryIds={selectedEntryIds}
-        onToggleSelectRow={handleToggleSelectRow}
-        onToggleSelectAllPage={handleToggleSelectAllPage}
-        onClearSelection={() => setSelectedEntryIds([])}
-        onBulkReconcile={handleBulkReconcile}
-        isBulkMutating={isBulkMutating}
-        onSelectEntry={(id) => setActiveEntryId(id)}
-        onPageChange={handlePageChange}
-        hasActiveFilters={hasActiveFilters}
-        onResetFilters={() => handleFilterChange(DEFAULT_LEDGER_FILTER)}
-      />
+      </PageBody>
 
       <EntryInspectorDrawer
         entryId={activeEntryId}
@@ -595,6 +384,6 @@ export function LedgerPage({
         onEditEntry={handleEditEntry}
         onDuplicateEntry={handleDuplicateEntry}
       />
-    </div>
+    </PageFrame>
   );
 }

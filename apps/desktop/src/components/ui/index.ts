@@ -68,6 +68,7 @@ export {
 } from "./Tabs";
 export { TagInput, type TagInputProps } from "./TagInput";
 export { ToastCard, type ToastCardProps, ToastViewport, type ToastViewportProps } from "./Toast";
+export { ToggleSwitch, type ToggleSwitchProps } from "./ToggleSwitch";
 export {
   Tooltip,
   TooltipContent,

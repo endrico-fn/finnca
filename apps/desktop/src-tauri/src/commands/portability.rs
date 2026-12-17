@@ -1,0 +1,258 @@
+//! Streaming import/export portability and encrypted `.finnca` backup IPC handlers.
+
+use std::path::PathBuf;
+
+use finnca_core::FinncaError;
+use finnca_vault::{
+    BackupSummary, ExecuteImportInput, ExportFormat, ExportProgress, ExportSummary,
+    ImportPreviewResult, ImportProgress, ImportSummary, PreviewImportInput,
+};
+use tauri::ipc::Channel;
+use tauri::{AppHandle, State};
+
+use crate::state::AppState;
+
+use super::emit_ledger_mutated;
+
+/// Previews a CSV, OFX/QFX, or Beancount file with automation rule suggestions and duplicate checks.
+///
+/// # Errors
+///
+/// Returns [`FinncaError::VaultLocked`] if locked, or propagates I/O, currency, or parse errors.
+#[tauri::command]
+pub async fn preview_import(
+    state: State<'_, AppState>,
+    input: PreviewImportInput,
+) -> Result<ImportPreviewResult, FinncaError> {
+    state
+        .run_vault(move |manager| manager.preview_import(&input))
+        .await
+}
+
+/// Imports entries from CSV, OFX/QFX, or Beancount while streaming progress over `on_progress`,
+/// then emits [`LedgerMutated`](crate::events::LedgerMutated) if entries were imported.
+///
+/// # Errors
+///
+/// Returns [`FinncaError::VaultLocked`] if locked, or propagates validation, period-lock, or I/O errors.
+#[tauri::command]
+#[allow(clippy::needless_pass_by_value)]
+pub async fn execute_import(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    input: ExecuteImportInput,
+    on_progress: Channel<ImportProgress>,
+) -> Result<ImportSummary, FinncaError> {
+    let source_account_id = input.source_account_id.clone();
+    let summary = state
+        .run_vault(move |manager| {
+            manager.execute_import(&input, |progress| {
+                let _ = on_progress.send(progress);
+            })
+        })
+        .await?;
+    if summary.imported > 0 {
+        emit_ledger_mutated(&app, vec![source_account_id], "entries_imported");
+    }
+    Ok(summary)
+}
+
+/// Exports the active vault ledger in `Csv`, `Json`, or `Beancount` format while streaming progress over `on_progress`.
+///
+/// # Errors
+///
+/// Returns [`FinncaError::VaultLocked`] if locked, or [`FinncaError::StorageError`] on write errors.
+#[tauri::command]
+#[allow(clippy::needless_pass_by_value)]
+pub async fn export_ledger(
+    state: State<'_, AppState>,
+    format: ExportFormat,
+    output_path: String,
+    on_progress: Channel<ExportProgress>,
+) -> Result<ExportSummary, FinncaError> {
+    state
+        .run_vault(move |manager| {
+            let path = PathBuf::from(output_path);
+            manager.export_ledger(format, &path, |progress| {
+                let _ = on_progress.send(progress);
+            })
+        })
+        .await
+}
+
+/// Exports an integrity-verified, WAL-checkpointed encrypted `.finnca` backup while streaming progress over `on_progress`.
+///
+/// # Errors
+///
+/// Returns [`FinncaError::VaultLocked`] if locked, or [`FinncaError::StorageError`] if backup verification or I/O fails.
+#[tauri::command]
+#[allow(clippy::needless_pass_by_value)]
+pub async fn export_encrypted_backup(
+    state: State<'_, AppState>,
+    dest_path: String,
+    on_progress: Channel<ExportProgress>,
+) -> Result<BackupSummary, FinncaError> {
+    state
+        .run_vault(move |manager| {
+            let path = PathBuf::from(dest_path);
+            manager.export_encrypted_backup(&path, |progress| {
+                let _ = on_progress.send(progress);
+            })
+        })
+        .await
+}
+
+#[cfg(test)]
+mod tests {
+    use std::fs;
+    use std::sync::{Arc, Mutex};
+
+    use finnca_core::{AccountType, StarterTemplate};
+    use finnca_vault::crypto::KdfParams;
+    use finnca_vault::{
+        AccountFilter, CreateVaultInput, ExecuteImportInput, ExportFormat, ExportProgress,
+        ImportFormat, ImportProgress, VaultManager,
+    };
+    use tauri::ipc::{Channel, InvokeResponseBody};
+    use tempfile::tempdir;
+
+    use crate::state::AppState;
+
+    async fn setup_test_vault_accounts(
+        dir: &std::path::Path,
+    ) -> Result<(AppState, String, String, String), Box<dyn std::error::Error>> {
+        let manager =
+            VaultManager::with_kdf_params(dir.to_path_buf(), KdfParams::fast_for_tests())?;
+        let state = AppState::from_manager(manager);
+
+        state
+            .run_vault(|mgr| {
+                mgr.create_vault(CreateVaultInput {
+                    name: "Channel Test".to_string(),
+                    password: "correct-horse-battery".to_string(),
+                    confirm_password: "correct-horse-battery".to_string(),
+                    base_currency: "USD".to_string(),
+                    template: StarterTemplate::MinimalStarter,
+                    custom_dir: None,
+                })
+            })
+            .await?;
+
+        let accounts = state
+            .run_vault(|mgr| mgr.list_accounts(&AccountFilter::default()))
+            .await?;
+        let bank_id = accounts
+            .iter()
+            .find(|a| a.account_type == AccountType::Asset)
+            .ok_or("missing asset account")?
+            .id
+            .clone();
+        let exp_id = accounts
+            .iter()
+            .find(|a| a.account_type == AccountType::Expense)
+            .ok_or("missing expense account")?
+            .id
+            .clone();
+        let inc_id = accounts
+            .iter()
+            .find(|a| a.account_type == AccountType::Income)
+            .ok_or("missing income account")?
+            .id
+            .clone();
+
+        Ok((state, bank_id, exp_id, inc_id))
+    }
+
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn streaming_channels_emit_ordered_import_and_export_progress()
+    -> Result<(), Box<dyn std::error::Error>> {
+        let dir = tempdir()?;
+        let (state, bank_id, exp_id, inc_id) = setup_test_vault_accounts(dir.path()).await?;
+
+        let csv_path = dir.path().join("stream.csv");
+        fs::write(
+            &csv_path,
+            "Date,Description,Amount\n2026-03-01,Lunch,-12.50\n2026-03-02,Salary,1000.00\n",
+        )?;
+
+        let import_events = Arc::new(Mutex::new(Vec::<ImportProgress>::new()));
+        let import_sink = Arc::clone(&import_events);
+        let import_channel: Channel<ImportProgress> = Channel::new(move |body| {
+            if let InvokeResponseBody::Json(raw) = body
+                && let Ok(parsed) = serde_json::from_str::<ImportProgress>(&raw)
+                && let Ok(mut guard) = import_sink.lock()
+            {
+                guard.push(parsed);
+            }
+            Ok(())
+        });
+
+        let summary = state
+            .run_vault(move |mgr| {
+                mgr.execute_import(
+                    &ExecuteImportInput {
+                        format: ImportFormat::Csv,
+                        file_path: csv_path.to_string_lossy().into_owned(),
+                        source_account_id: bank_id,
+                        fallback_expense_account_id: exp_id,
+                        fallback_income_account_id: inc_id,
+                        csv_mapping: None,
+                        skip_duplicates: true,
+                        apply_rules: false,
+                    },
+                    |p| {
+                        let _ = import_channel.send(p);
+                    },
+                )
+            })
+            .await?;
+        assert_eq!(summary.imported, 2);
+
+        let recorded_import = import_events
+            .lock()
+            .map_err(|_| "import events poisoned")?
+            .clone();
+        assert!(recorded_import.len() >= 2);
+        assert_eq!(recorded_import[0].processed, 0);
+        assert_eq!(
+            recorded_import.last().map(|p| (p.processed, p.imported)),
+            Some((2, 2))
+        );
+
+        let export_events = Arc::new(Mutex::new(Vec::<ExportProgress>::new()));
+        let export_sink = Arc::clone(&export_events);
+        let export_channel: Channel<ExportProgress> = Channel::new(move |body| {
+            if let InvokeResponseBody::Json(raw) = body
+                && let Ok(parsed) = serde_json::from_str::<ExportProgress>(&raw)
+                && let Ok(mut guard) = export_sink.lock()
+            {
+                guard.push(parsed);
+            }
+            Ok(())
+        });
+
+        let backup_out = dir.path().join("channel-backup.finnca");
+        let backup_summary = state
+            .run_vault(move |mgr| {
+                mgr.export_encrypted_backup(&backup_out, |p| {
+                    let _ = export_channel.send(p);
+                })
+            })
+            .await?;
+        assert!(backup_summary.integrity_verified);
+
+        let export_out = dir.path().join("channel-export.beancount");
+        let export_summary = state
+            .run_vault(move |mgr| mgr.export_ledger(ExportFormat::Beancount, &export_out, |_| {}))
+            .await?;
+        assert_eq!(export_summary.entry_count, 2);
+
+        let recorded_export = export_events
+            .lock()
+            .map_err(|_| "export events poisoned")?
+            .clone();
+        assert_eq!(recorded_export.last().map(|p| p.percent), Some(100));
+
+        Ok(())
+    }
+}

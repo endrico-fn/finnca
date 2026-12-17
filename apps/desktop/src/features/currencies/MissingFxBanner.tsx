@@ -22,7 +22,7 @@ export function MissingFxBanner({ currencies, onOpenCurrencies, className }: Mis
       role="status"
       aria-label="Missing FX rates warning"
       className={cn(
-        "flex flex-wrap items-center justify-between gap-3 rounded-md border border-warning-border bg-warning-subtle px-3.5 py-2.5 text-xs text-warning",
+        "flex flex-wrap items-center justify-between gap-3 rounded-xs border border-warning-border bg-warning-subtle px-3.5 py-2.5 text-xs text-warning",
         className,
       )}
     >

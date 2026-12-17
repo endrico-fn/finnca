@@ -17,6 +17,7 @@ import {
 } from "@tanstack/react-virtual";
 import { ArrowDown, ArrowUp, ArrowUpDown, FolderKanban, Search, X } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
+import { PageBody, PageFrame, PageHeader, PageToolbar } from "@/components/shell";
 import {
   AccountPathDisplay,
   Badge,
@@ -356,8 +357,8 @@ export function AccountsPage({ baseCurrency: propBaseCurrency, onOpenEntry }: Ac
   };
 
   return (
-    <div className="mx-auto flex w-full max-w-6xl flex-col gap-4 px-6 py-5">
-      <header className="flex flex-wrap items-start justify-between gap-4 border-b border-hairline pb-4">
+    <PageFrame>
+      <PageHeader>
         <div>
           <p className="font-mono text-[10px] uppercase tracking-[0.08em] text-ink-muted">
             {"WORKBENCH // ACCOUNTS"}
@@ -376,9 +377,9 @@ export function AccountsPage({ baseCurrency: propBaseCurrency, onOpenEntry }: Ac
         <Button type="button" variant="primary" size="sm" onClick={() => setCreateOpen(true)}>
           + New Account
         </Button>
-      </header>
+      </PageHeader>
 
-      <div className="flex flex-wrap items-center justify-between gap-3">
+      <PageToolbar innerClassName="flex flex-wrap items-center justify-between gap-3">
         <Tabs value={typeFilter} onValueChange={(value) => setTypeFilter(value as TypeFilterValue)}>
           <TabsList variant="segmented" aria-label="Account root classification filter">
             <TabsTrigger value="ALL">All</TabsTrigger>
@@ -439,172 +440,174 @@ export function AccountsPage({ baseCurrency: propBaseCurrency, onOpenEntry }: Ac
             Show FX Clearing
           </Button>
         </div>
-      </div>
+      </PageToolbar>
 
-      <Panel className="overflow-hidden">
-        {accountsQuery.isError ? (
-          <div
-            role="alert"
-            className="flex items-center justify-between gap-3 bg-negative-subtle px-4 py-3 text-xs text-negative"
-          >
-            <span>
-              {accountsQuery.error instanceof Error
-                ? accountsQuery.error.message
-                : "Failed to load chart of accounts."}
-            </span>
-            <Button size="xs" variant="secondary" onClick={() => void accountsQuery.refetch()}>
-              Retry
-            </Button>
-          </div>
-        ) : accountsQuery.isLoading ? (
-          <div className="px-4 py-12 text-center font-mono text-xs text-ink-muted">
-            Loading chart of accounts...
-          </div>
-        ) : filteredAccounts.length === 0 ? (
-          <div className="flex flex-col items-center justify-center px-6 py-12 text-center">
-            <FolderKanban
-              aria-hidden="true"
-              className="mb-2.5 h-5 w-5 text-ink-muted"
-              strokeWidth={1.5}
-            />
-            <p className="text-xs font-medium text-ink">
-              {hasActiveFilters ? "No accounts match the active filter" : "No accounts in vault"}
-            </p>
-            <p className="mt-1 max-w-sm text-[11px] text-ink-muted">
-              {hasActiveFilters
-                ? "Try clearing your fuzzy path query or switching root classification tabs."
-                : "Create your first flat colon-delimited account to start recording balanced postings."}
-            </p>
-            <div className="mt-4 flex items-center gap-2">
-              {hasActiveFilters ? (
-                <Button type="button" variant="secondary" size="sm" onClick={clearAllFilters}>
-                  Clear Filters
-                </Button>
-              ) : (
-                <Button
-                  type="button"
-                  variant="primary"
-                  size="sm"
-                  onClick={() => setCreateOpen(true)}
-                >
-                  Create First Account
-                </Button>
-              )}
+      <PageBody scroll="none">
+        <Panel className="flex min-h-0 flex-1 flex-col overflow-hidden">
+          {accountsQuery.isError ? (
+            <div
+              role="alert"
+              className="flex items-center justify-between gap-3 bg-negative-subtle px-4 py-3 text-xs text-negative"
+            >
+              <span>
+                {accountsQuery.error instanceof Error
+                  ? accountsQuery.error.message
+                  : "Failed to load chart of accounts."}
+              </span>
+              <Button size="xs" variant="secondary" onClick={() => void accountsQuery.refetch()}>
+                Retry
+              </Button>
             </div>
-          </div>
-        ) : (
-          <div
-            ref={scrollContainerRef}
-            className="max-h-[calc(100vh-250px)] min-h-[280px] overflow-auto"
-          >
-            <table className="grid w-full min-w-[796px] border-collapse text-left">
-              <thead className="sticky top-0 z-10 grid border-b border-hairline bg-elevated">
-                {table.getHeaderGroups().map((headerGroup) => (
-                  <tr
-                    key={headerGroup.id}
-                    className="grid items-center"
-                    style={{ gridTemplateColumns: GRID_COLUMNS }}
+          ) : accountsQuery.isLoading ? (
+            <div className="flex min-h-[240px] flex-1 items-center justify-center px-4 py-12 text-center font-mono text-xs text-ink-muted">
+              Loading chart of accounts...
+            </div>
+          ) : filteredAccounts.length === 0 ? (
+            <div className="flex min-h-[240px] flex-1 flex-col items-center justify-center px-6 py-12 text-center">
+              <FolderKanban
+                aria-hidden="true"
+                className="mb-2.5 h-5 w-5 text-ink-muted"
+                strokeWidth={1.5}
+              />
+              <p className="text-xs font-medium text-ink">
+                {hasActiveFilters ? "No accounts match the active filter" : "No accounts in vault"}
+              </p>
+              <p className="mt-1 max-w-sm text-[11px] text-ink-muted">
+                {hasActiveFilters
+                  ? "Try clearing your fuzzy path query or switching root classification tabs."
+                  : "Create your first flat colon-delimited account to start recording balanced postings."}
+              </p>
+              <div className="mt-4 flex items-center gap-2">
+                {hasActiveFilters ? (
+                  <Button type="button" variant="secondary" size="sm" onClick={clearAllFilters}>
+                    Clear Filters
+                  </Button>
+                ) : (
+                  <Button
+                    type="button"
+                    variant="primary"
+                    size="sm"
+                    onClick={() => setCreateOpen(true)}
                   >
-                    {headerGroup.headers.map((header) => {
-                      const sortState = header.column.getIsSorted();
-                      const alignRight = header.column.columnDef.meta?.align === "right";
-                      const ariaSort =
-                        sortState === "asc"
-                          ? "ascending"
-                          : sortState === "desc"
-                            ? "descending"
-                            : "none";
-
-                      return (
-                        <th
-                          key={header.id}
-                          aria-sort={ariaSort}
-                          className={cn(
-                            "px-3 py-2 font-mono text-[10px] font-medium uppercase tracking-wider text-ink-muted select-none",
-                            alignRight && "text-right",
-                          )}
-                        >
-                          <button
-                            type="button"
-                            onClick={header.column.getToggleSortingHandler()}
-                            className={cn(
-                              "inline-flex items-center gap-1 transition-colors hover:text-ink cursor-pointer",
-                              alignRight && "flex-row-reverse",
-                            )}
-                          >
-                            <span>
-                              {header.isPlaceholder ? null : <table.FlexRender header={header} />}
-                            </span>
-                            {sortState === "asc" ? (
-                              <ArrowUp aria-hidden="true" className="h-3 w-3 text-accent" />
-                            ) : sortState === "desc" ? (
-                              <ArrowDown aria-hidden="true" className="h-3 w-3 text-accent" />
-                            ) : (
-                              <ArrowUpDown aria-hidden="true" className="h-3 w-3 text-ink-subtle" />
-                            )}
-                          </button>
-                        </th>
-                      );
-                    })}
-                  </tr>
-                ))}
-              </thead>
-
-              <tbody
-                className="relative grid"
-                style={{ height: `${rowVirtualizer.getTotalSize()}px` }}
-              >
-                {virtualItems.map((virtualRow) => {
-                  const row = rows[virtualRow.index];
-                  if (!row) {
-                    return null;
-                  }
-                  const isSelected = row.original.id === selectedAccountId;
-
-                  return (
+                    Create First Account
+                  </Button>
+                )}
+              </div>
+            </div>
+          ) : (
+            <div ref={scrollContainerRef} className="min-h-[240px] flex-1 overflow-auto">
+              <table className="grid w-full min-w-[796px] border-collapse text-left">
+                <thead className="sticky top-0 z-10 grid border-b border-hairline bg-elevated">
+                  {table.getHeaderGroups().map((headerGroup) => (
                     <tr
-                      key={row.id}
-                      data-index={virtualRow.index}
-                      ref={rowVirtualizer.measureElement}
-                      tabIndex={0}
-                      aria-selected={isSelected}
-                      onClick={() => setSelectedAccountId(row.original.id)}
-                      onKeyDown={(event) => {
-                        if (event.key === "Enter" || event.key === " ") {
-                          event.preventDefault();
-                          setSelectedAccountId(row.original.id);
-                        }
-                      }}
-                      className={cn(
-                        "absolute top-0 left-0 grid w-full items-center border-b border-hairline transition-colors duration-75 cursor-pointer",
-                        "focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-inset focus-visible:ring-accent",
-                        isSelected ? "bg-active" : "hover:bg-hover/60",
-                        row.original.isArchived && "opacity-70",
-                      )}
-                      style={{
-                        gridTemplateColumns: GRID_COLUMNS,
-                        transform: `translateY(${virtualRow.start}px)`,
-                      }}
+                      key={headerGroup.id}
+                      className="grid items-center"
+                      style={{ gridTemplateColumns: GRID_COLUMNS }}
                     >
-                      {row.getAllCells().map((cell) => {
-                        const alignRight = cell.column.columnDef.meta?.align === "right";
+                      {headerGroup.headers.map((header) => {
+                        const sortState = header.column.getIsSorted();
+                        const alignRight = header.column.columnDef.meta?.align === "right";
+                        const ariaSort =
+                          sortState === "asc"
+                            ? "ascending"
+                            : sortState === "desc"
+                              ? "descending"
+                              : "none";
+
                         return (
-                          <td
-                            key={cell.id}
-                            className={cn("min-w-0 px-3 py-2.5", alignRight && "text-right")}
+                          <th
+                            key={header.id}
+                            aria-sort={ariaSort}
+                            className={cn(
+                              "px-3 py-2 font-mono text-[10px] font-medium uppercase tracking-wider text-ink-muted select-none",
+                              alignRight && "text-right",
+                            )}
                           >
-                            <table.FlexRender cell={cell} />
-                          </td>
+                            <button
+                              type="button"
+                              onClick={header.column.getToggleSortingHandler()}
+                              className={cn(
+                                "inline-flex items-center gap-1 transition-colors hover:text-ink cursor-pointer",
+                                alignRight && "flex-row-reverse",
+                              )}
+                            >
+                              <span>
+                                {header.isPlaceholder ? null : <table.FlexRender header={header} />}
+                              </span>
+                              {sortState === "asc" ? (
+                                <ArrowUp aria-hidden="true" className="h-3 w-3 text-accent" />
+                              ) : sortState === "desc" ? (
+                                <ArrowDown aria-hidden="true" className="h-3 w-3 text-accent" />
+                              ) : (
+                                <ArrowUpDown
+                                  aria-hidden="true"
+                                  className="h-3 w-3 text-ink-subtle"
+                                />
+                              )}
+                            </button>
+                          </th>
                         );
                       })}
                     </tr>
-                  );
-                })}
-              </tbody>
-            </table>
-          </div>
-        )}
-      </Panel>
+                  ))}
+                </thead>
+
+                <tbody
+                  className="relative grid"
+                  style={{ height: `${rowVirtualizer.getTotalSize()}px` }}
+                >
+                  {virtualItems.map((virtualRow) => {
+                    const row = rows[virtualRow.index];
+                    if (!row) {
+                      return null;
+                    }
+                    const isSelected = row.original.id === selectedAccountId;
+
+                    return (
+                      <tr
+                        key={row.id}
+                        data-index={virtualRow.index}
+                        ref={rowVirtualizer.measureElement}
+                        tabIndex={0}
+                        aria-selected={isSelected}
+                        onClick={() => setSelectedAccountId(row.original.id)}
+                        onKeyDown={(event) => {
+                          if (event.key === "Enter" || event.key === " ") {
+                            event.preventDefault();
+                            setSelectedAccountId(row.original.id);
+                          }
+                        }}
+                        className={cn(
+                          "absolute top-0 left-0 grid w-full items-center border-b border-hairline transition-colors duration-75 cursor-pointer",
+                          "focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-inset focus-visible:ring-accent",
+                          isSelected ? "bg-active" : "hover:bg-hover/60",
+                          row.original.isArchived && "opacity-70",
+                        )}
+                        style={{
+                          gridTemplateColumns: GRID_COLUMNS,
+                          transform: `translateY(${virtualRow.start}px)`,
+                        }}
+                      >
+                        {row.getAllCells().map((cell) => {
+                          const alignRight = cell.column.columnDef.meta?.align === "right";
+                          return (
+                            <td
+                              key={cell.id}
+                              className={cn("min-w-0 px-3 py-2.5", alignRight && "text-right")}
+                            >
+                              <table.FlexRender cell={cell} />
+                            </td>
+                          );
+                        })}
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
+          )}
+        </Panel>
+      </PageBody>
 
       <AccountCreateModal
         open={createOpen}
@@ -623,6 +626,6 @@ export function AccountsPage({ baseCurrency: propBaseCurrency, onOpenEntry }: Ac
         onClose={() => setSelectedAccountId(null)}
         onOpenEntry={onOpenEntry}
       />
-    </div>
+    </PageFrame>
   );
 }

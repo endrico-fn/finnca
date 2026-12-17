@@ -53,11 +53,12 @@
     "JetBrains Mono Variable", "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, Monaco,
     Consolas, monospace;
 
-  /* Sharp utilitarian geometry (4px / 6px / 8px) */
+  /* Unified sharp 2px utilitarian geometry */
+  --radius-none: 0px;
   --radius-xs: 2px;
-  --radius-sm: 4px;
-  --radius-md: 6px;
-  --radius-lg: 8px;
+  --radius-sm: 2px;
+  --radius-md: 2px;
+  --radius-lg: 2px;
 
   /* Restrained surface depth shadows (popovers & dialogs only) */
   --shadow-popover: 0 8px 24px rgba(0, 0, 0, 0.55);
@@ -70,5 +71,6 @@
   --spacing-sidebar-collapsed: 52px;
 
   /* Motion easing */
-  --ease-snappy: cubic-bezier(0.2, 0.8, 0.2, 1);
+  --ease-snappy: cubic-bezier(0.16, 1, 0.3, 1);
+  --ease-exit: cubic-bezier(0.7, 0, 0.84, 0);
 }

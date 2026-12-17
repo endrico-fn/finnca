@@ -1,6 +1,7 @@
 import { QueryClientProvider } from "@tanstack/react-query";
 import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import type { ReactNode } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   AppShell,
@@ -12,6 +13,7 @@ import {
   Topbar,
 } from "@/components/shell";
 import { useGlobalShortcuts } from "@/hooks/useGlobalShortcuts";
+import { useSessionBridge } from "@/hooks/useSessionBridge";
 import {
   type AccountListItem_Serialize,
   commands,
@@ -33,6 +35,15 @@ const UNLOCKED_SESSION = {
   timeoutSeconds: 900,
   accountCount: 6,
 };
+
+/**
+ * Mounts the root-level session bridge together with the shell, mirroring the
+ * production composition in `App.tsx` where the bridge lives above `AppShell`.
+ */
+function SessionBridgeShell({ children }: { children: ReactNode }) {
+  useSessionBridge();
+  return <AppShell>{children}</AppShell>;
+}
 
 function ShortcutHarness() {
   useGlobalShortcuts();
@@ -73,8 +84,11 @@ describe("Utilitarian App Shell", () => {
       privacyMode: false,
       commandPaletteOpen: false,
       vaultManagerOpen: false,
-      quickEntryFocusNonce: 0,
-      pendingQuickEntryFocus: false,
+      entryComposerOpen: false,
+      entryComposerMode: null,
+      entryComposerEditing: null,
+      entryComposerDuplicateSource: null,
+      entryComposerNonce: 0,
       createAccountRequestNonce: 0,
       pendingCreateAccount: false,
       ledgerAccountPrefixFilter: null,
@@ -101,9 +115,9 @@ describe("Utilitarian App Shell", () => {
     expect(queryClient.getQueryCache().getAll()).toHaveLength(1);
 
     render(
-      <AppShell>
+      <SessionBridgeShell>
         <div data-testid="sensitive-workspace">Confidential Balances</div>
-      </AppShell>,
+      </SessionBridgeShell>,
     );
 
     expect(screen.getByTestId("sensitive-workspace")).toBeInTheDocument();
@@ -368,9 +382,9 @@ describe("Utilitarian App Shell", () => {
     nowSpy.mockReturnValue(10_000);
 
     render(
-      <AppShell>
+      <SessionBridgeShell>
         <div data-testid="workspace-ready">Ready</div>
-      </AppShell>,
+      </SessionBridgeShell>,
     );
 
     await waitFor(() => {
@@ -432,9 +446,9 @@ describe("Utilitarian App Shell", () => {
     vi.spyOn(events.ledgerMutated, "listen").mockResolvedValue(() => {});
 
     const { unmount } = render(
-      <AppShell>
+      <SessionBridgeShell>
         <div data-testid="workspace-active">Active</div>
-      </AppShell>,
+      </SessionBridgeShell>,
     );
 
     unmount();
@@ -460,73 +474,96 @@ describe("Utilitarian App Shell", () => {
     vi.spyOn(Date, "now").mockReturnValue(0);
 
     render(
-      <AppShell>
+      <SessionBridgeShell>
         <div>Epoch zero</div>
-      </AppShell>,
+      </SessionBridgeShell>,
     );
 
     fireEvent.pointerDown(window);
     expect(heartbeatSpy).toHaveBeenCalledTimes(1);
   });
 
-  it("statusline_shows_privacy_and_unbalanced_indicators_and_lock_curtain_renders_custom_unlock_slot", () => {
+  it("statusline_shows_privacy_and_unbalanced_indicators_and_lock_curtain_renders_fallback_and_custom_slot", () => {
     useUiStore.getState().setPrivacyMode(true);
     render(<Statusline booksBalanced={false} />);
 
     expect(screen.getByText("PRIVACY ON")).toBeInTheDocument();
     expect(screen.getByText("BOOKS: DRIFT DETECTED")).toBeInTheDocument();
 
-    render(
+    const { rerender } = render(<LockCurtain lockReason="Manual" />);
+    expect(screen.getByRole("region", { name: "Locked vault screen" })).toBeInTheDocument();
+    expect(screen.getByText("Locked manually")).toBeInTheDocument();
+    expect(
+      screen.getByText("All decrypted ledger memory and cached queries have been wiped."),
+    ).toBeInTheDocument();
+
+    rerender(
       <LockCurtain lockReason="Manual">
         <div data-testid="unlock-slot">Passphrase Prompt</div>
       </LockCurtain>,
     );
-    expect(screen.getByText("Locked manually")).toBeInTheDocument();
     expect(screen.getByTestId("unlock-slot")).toBeInTheDocument();
+    expect(
+      screen.queryByText("All decrypted ledger memory and cached queries have been wiped."),
+    ).not.toBeInTheDocument();
   });
 
-  it("shortcut_n_navigates_to_ledger_and_increments_quick_entry_focus_outside_inputs", () => {
+  it("shortcut_n_opens_floating_entry_composer_in_place_without_switching_route", () => {
     render(<ShortcutHarness />);
 
+    expect(useUiStore.getState().activeRoute).toBe("overview");
+
     fireEvent.keyDown(window, { key: "n" });
-    expect(useUiStore.getState().activeRoute).toBe("ledger");
-    expect(useUiStore.getState().quickEntryFocusNonce).toBe(1);
+    expect(useUiStore.getState().activeRoute).toBe("overview");
+    expect(useUiStore.getState().entryComposerOpen).toBe(true);
+    expect(useUiStore.getState().entryComposerNonce).toBe(1);
 
+    // Pressing N or G while entryComposerOpen is true is suppressed
     fireEvent.keyDown(window, { key: "N" });
-    expect(useUiStore.getState().quickEntryFocusNonce).toBe(2);
+    expect(useUiStore.getState().entryComposerNonce).toBe(1);
+    fireEvent.keyDown(window, { key: "g" });
+    fireEvent.keyDown(window, { key: "a" });
+    expect(useUiStore.getState().activeRoute).toBe("overview");
 
-    // Modifiers do not trigger quick entry
+    // Closing composer re-enables N
+    useUiStore.getState().closeEntryComposer();
+    fireEvent.keyDown(window, { key: "N" });
+    expect(useUiStore.getState().entryComposerOpen).toBe(true);
+    expect(useUiStore.getState().entryComposerNonce).toBe(2);
+    useUiStore.getState().closeEntryComposer();
+
+    // Modifiers do not trigger entry composer
     fireEvent.keyDown(window, { key: "n", ctrlKey: true });
     fireEvent.keyDown(window, { key: "n", altKey: true });
     fireEvent.keyDown(window, { key: "n", metaKey: true });
-    expect(useUiStore.getState().quickEntryFocusNonce).toBe(2);
+    expect(useUiStore.getState().entryComposerNonce).toBe(2);
 
-    // Completing/cancelling a G chord with N does not trigger quick entry
+    // Completing/cancelling a G chord with N does not trigger entry composer
     fireEvent.keyDown(window, { key: "g" });
     fireEvent.keyDown(window, { key: "n" });
-    expect(useUiStore.getState().quickEntryFocusNonce).toBe(2);
+    expect(useUiStore.getState().entryComposerNonce).toBe(2);
 
     // Suppressed when Command Palette or Vault Manager is open
     useUiStore.getState().setCommandPaletteOpen(true);
     fireEvent.keyDown(window, { key: "n" });
-    expect(useUiStore.getState().quickEntryFocusNonce).toBe(2);
+    expect(useUiStore.getState().entryComposerNonce).toBe(2);
     useUiStore.getState().setCommandPaletteOpen(false);
 
     useUiStore.getState().setVaultManagerOpen(true);
     fireEvent.keyDown(window, { key: "n" });
-    expect(useUiStore.getState().quickEntryFocusNonce).toBe(2);
+    expect(useUiStore.getState().entryComposerNonce).toBe(2);
     useUiStore.getState().setVaultManagerOpen(false);
 
     // Suppressed inside input and contenteditable targets
     const input = screen.getByLabelText("Ledger filter");
     input.focus();
     fireEvent.keyDown(input, { key: "n" });
-    expect(useUiStore.getState().quickEntryFocusNonce).toBe(2);
+    expect(useUiStore.getState().entryComposerNonce).toBe(2);
 
     const editable = screen.getByTestId("rich-note");
     editable.focus();
     fireEvent.keyDown(editable, { key: "n" });
-    expect(useUiStore.getState().quickEntryFocusNonce).toBe(2);
+    expect(useUiStore.getState().entryComposerNonce).toBe(2);
 
     // Suppressed when any modal dialog is open
     const modal = document.createElement("div");
@@ -535,7 +572,7 @@ describe("Utilitarian App Shell", () => {
     try {
       (document.activeElement as HTMLElement | null)?.blur?.();
       fireEvent.keyDown(window, { key: "n" });
-      expect(useUiStore.getState().quickEntryFocusNonce).toBe(2);
+      expect(useUiStore.getState().entryComposerNonce).toBe(2);
     } finally {
       modal.remove();
     }
@@ -580,8 +617,9 @@ describe("Utilitarian App Shell", () => {
     const newEntryButton = screen.getByRole("button", { name: "New Journal Entry" });
     await user.click(newEntryButton);
 
-    expect(useUiStore.getState().activeRoute).toBe("ledger");
-    expect(useUiStore.getState().quickEntryFocusNonce).toBe(1);
+    expect(useUiStore.getState().activeRoute).toBe("overview");
+    expect(useUiStore.getState().entryComposerOpen).toBe(true);
+    expect(useUiStore.getState().entryComposerNonce).toBe(1);
 
     expect(await screen.findByText("ACCOUNTS: 9")).toBeInTheDocument();
     expect(await screen.findByText("BOOKS: DRIFT DETECTED")).toBeInTheDocument();
@@ -612,9 +650,11 @@ describe("Utilitarian App Shell", () => {
     await user.type(searchInput, "New Journal Entry");
     await user.keyboard("{Enter}");
 
-    expect(useUiStore.getState().activeRoute).toBe("ledger");
-    expect(useUiStore.getState().quickEntryFocusNonce).toBe(1);
+    expect(useUiStore.getState().activeRoute).toBe("overview");
+    expect(useUiStore.getState().entryComposerOpen).toBe(true);
+    expect(useUiStore.getState().entryComposerNonce).toBe(1);
     expect(useUiStore.getState().commandPaletteOpen).toBe(false);
+    useUiStore.getState().closeEntryComposer();
 
     useUiStore.getState().setCommandPaletteOpen(true);
     rerender(<CommandPalette />);

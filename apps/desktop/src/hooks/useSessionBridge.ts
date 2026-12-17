@@ -7,6 +7,20 @@ import { useUiStore } from "@/stores/uiStore";
 const ACTIVITY_HEARTBEAT_THROTTLE_MS = 5_000;
 
 /**
+ * Pushes the scheduled-due warning toast. The backend emits the notice during
+ * vault activation, so the bridge may receive it before the unlock response has
+ * updated the session store; callers must only invoke this once unlocked.
+ */
+function pushScheduledDueToast(count: number): void {
+  useUiStore.getState().pushToast({
+    id: "scheduled-due-notice",
+    tone: "warning",
+    title: `${count} scheduled transaction(s) due`,
+    description: "Open Planning to post or skip due recurring entries.",
+  });
+}
+
+/**
  * Immediately wipes cached financial queries, clears active session state, and
  * resets transient UI overlays so zero sensitive data remains behind `LockCurtain`.
  */
@@ -55,12 +69,16 @@ async function safeListen<T>(
 
 /**
  * Bridges Tauri session events (`vaultLocked`, `sessionTimeoutWarning`,
- * `ledgerMutated`) into client stores and sends throttled activity heartbeats
- * while a vault session is unlocked.
+ * `ledgerMutated`, `scheduledDueNotice`) into client stores and sends throttled
+ * activity heartbeats while a vault session is unlocked.
+ *
+ * Must be mounted at the application root, independent of unlock status, so
+ * activation-time events are not missed before the workspace mounts.
  */
 export function useSessionBridge(): void {
   const status = useSessionStore((state) => state.status);
   const lastHeartbeatAtRef = useRef<number | null>(null);
+  const pendingDueNoticeRef = useRef<number | null>(null);
 
   useEffect(() => {
     let disposed = false;
@@ -71,6 +89,7 @@ export function useSessionBridge(): void {
         safeListen(
           events.vaultLocked.listen,
           (payload) => {
+            pendingDueNoticeRef.current = null;
             clearSessionOnLock(payload.reason);
           },
           () => disposed,
@@ -92,6 +111,23 @@ export function useSessionBridge(): void {
           () => disposed,
           unlisteners,
         ),
+        safeListen(
+          events.scheduledDueNotice.listen,
+          (payload) => {
+            if (payload.count <= 0) {
+              return;
+            }
+            if (useSessionStore.getState().status === "unlocked") {
+              pushScheduledDueToast(payload.count);
+            } else {
+              // Activation emits the notice before the unlock IPC response
+              // updates the store; hold it and flush once the session unlocks.
+              pendingDueNoticeRef.current = payload.count;
+            }
+          },
+          () => disposed,
+          unlisteners,
+        ),
       ]);
     };
 
@@ -104,6 +140,17 @@ export function useSessionBridge(): void {
       }
     };
   }, []);
+
+  useEffect(() => {
+    if (status !== "unlocked") {
+      return;
+    }
+    const pending = pendingDueNoticeRef.current;
+    if (pending !== null) {
+      pendingDueNoticeRef.current = null;
+      pushScheduledDueToast(pending);
+    }
+  }, [status]);
 
   useEffect(() => {
     if (status !== "unlocked") {

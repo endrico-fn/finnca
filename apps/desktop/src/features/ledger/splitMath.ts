@@ -22,6 +22,7 @@ export interface SplitCurrencyDeltasResult {
 
 const MAX_EXPONENT = 8;
 const POSITIVE_DECIMAL_PATTERN = /^(?:\d+(?:\.\d*)?|\.\d+)$/;
+const SIGNED_DECIMAL_PATTERN = /^[+-]?(?:\d+(?:\.\d*)?|\.\d+)$/;
 
 function clampExponent(exponent: number): number {
   if (!Number.isFinite(exponent)) {
@@ -38,18 +39,16 @@ function isTightCurrencySymbol(symbol: string): boolean {
   return symbol.length === 1 && !/[A-Za-z0-9]/.test(symbol);
 }
 
-/**
- * Parses a strictly positive plain decimal string into exact `BigInt` minor units
- * by string splitting at `.` (zero floating-point arithmetic).
- */
-export function parsePositiveDecimalToMinorBigInt(raw: string, exponent: number): bigint | null {
-  const trimmed = raw.trim();
-  if (trimmed.length === 0 || !POSITIVE_DECIMAL_PATTERN.test(trimmed)) {
+function parseUnsignedDecimalPartsToMinorBigInt(
+  unsignedRaw: string,
+  exponent: number,
+): bigint | null {
+  if (unsignedRaw.length === 0 || !POSITIVE_DECIMAL_PATTERN.test(unsignedRaw)) {
     return null;
   }
 
   const safeExponent = clampExponent(exponent);
-  const [wholeRaw = "", fracRaw = ""] = trimmed.split(".");
+  const [wholeRaw = "", fracRaw = ""] = unsignedRaw.split(".");
   const significantFrac = fracRaw.replace(/0+$/, "");
 
   if (significantFrac.length > safeExponent) {
@@ -58,10 +57,36 @@ export function parsePositiveDecimalToMinorBigInt(raw: string, exponent: number)
 
   const wholeDigits = wholeRaw.length > 0 ? wholeRaw : "0";
   const fracPadded = safeExponent > 0 ? significantFrac.padEnd(safeExponent, "0") : "";
-  const combined = `${wholeDigits}${fracPadded}`;
-  const minor = BigInt(combined);
+  return BigInt(`${wholeDigits}${fracPadded}`);
+}
 
-  return minor > 0n ? minor : null;
+/**
+ * Parses a strictly positive plain decimal string into exact `BigInt` minor units
+ * by string splitting at `.` (zero floating-point arithmetic).
+ */
+export function parsePositiveDecimalToMinorBigInt(raw: string, exponent: number): bigint | null {
+  const minor = parseUnsignedDecimalPartsToMinorBigInt(raw.trim(), exponent);
+  return minor !== null && minor > 0n ? minor : null;
+}
+
+/**
+ * Parses a signed plain decimal string (including `0` and negative values) into
+ * exact `BigInt` minor units without floating-point arithmetic.
+ */
+export function parseSignedDecimalToMinorBigInt(raw: string, exponent: number): bigint | null {
+  const trimmed = raw.trim();
+  if (trimmed.length === 0 || !SIGNED_DECIMAL_PATTERN.test(trimmed)) {
+    return null;
+  }
+
+  const isNegative = trimmed.startsWith("-");
+  const unsignedRaw =
+    trimmed.startsWith("-") || trimmed.startsWith("+") ? trimmed.slice(1) : trimmed;
+  const magnitude = parseUnsignedDecimalPartsToMinorBigInt(unsignedRaw, exponent);
+  if (magnitude === null) {
+    return null;
+  }
+  return isNegative && magnitude > 0n ? -magnitude : magnitude;
 }
 
 /**

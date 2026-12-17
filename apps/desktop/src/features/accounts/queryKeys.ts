@@ -8,3 +8,15 @@ export const accountListQueryKey = (
 
 export const accountDetailQueryKey = (vaultId: string | null | undefined, accountId: string) =>
   ["accounts", "detail", vaultId ?? null, accountId] as const;
+
+export const RECONCILIATION_QUERY_KEY = ["reconciliation"] as const;
+
+export const reconciliationSessionQueryKey = (
+  vaultId: string | null | undefined,
+  accountId: string,
+) => ["reconciliation", "session", vaultId ?? null, accountId] as const;
+
+export const reconciliationHistoryQueryKey = (
+  vaultId: string | null | undefined,
+  accountId: string,
+) => ["reconciliation", "history", vaultId ?? null, accountId] as const;

@@ -1,18 +1,8 @@
 import { useQuery } from "@tanstack/react-query";
-import { ArrowLeft, FolderOpen, KeyRound, ShieldCheck } from "lucide-react";
+import { ArrowLeft, FolderOpen, ShieldCheck } from "lucide-react";
 import { motion } from "motion/react";
 import { type FormEvent, useMemo, useState } from "react";
-import {
-  Badge,
-  Button,
-  Combobox,
-  FieldError,
-  FieldLabel,
-  Input,
-  Panel,
-  PanelBody,
-  PanelHeader,
-} from "@/components/ui";
+import { Badge, Button, Combobox, FieldError, FieldLabel, Input } from "@/components/ui";
 import { commands, type StarterTemplate, type VaultSummary_Serialize } from "@/lib/bindings";
 import { cn } from "@/lib/cn";
 import {
@@ -21,9 +11,11 @@ import {
   toCurrencyComboboxOptions,
 } from "@/lib/currencies";
 import { formatFinncaError } from "@/lib/format";
+import { DURATION_BASE, EASE_OUT_EXPO } from "@/lib/motion";
 import { queryClient } from "@/lib/queryClient";
 import { useSessionStore } from "@/stores/sessionStore";
 import { useUiStore } from "@/stores/uiStore";
+import { type AuthSpecRow, AuthSplitLayout } from "./AuthSplitLayout";
 import { PasswordInput, PasswordStrengthMeter } from "./PasswordInput";
 import { MIN_VAULT_PASSWORD_LENGTH } from "./passwordStrength";
 
@@ -38,6 +30,13 @@ interface TemplateOption {
   badge: string;
   description: string;
 }
+
+const REGISTER_SPECS: readonly AuthSpecRow[] = [
+  { label: "ENGINE", value: "Double-Entry Zero-Sum" },
+  { label: "CIPHER", value: "SQLCipher AES-256", accent: true },
+  { label: "KDF", value: "Argon2id" },
+  { label: "STORAGE", value: "Local .finnca Vault" },
+];
 
 const TEMPLATE_OPTIONS: readonly TemplateOption[] = [
   {
@@ -162,52 +161,127 @@ export function RegisterVault({ onOpenExistingVault, className }: RegisterVaultP
     }
   };
 
-  return (
-    <motion.div
-      initial={{ opacity: 0, y: 6 }}
-      animate={{ opacity: 1, y: 0 }}
-      transition={{ duration: 0.18, ease: [0.2, 0.8, 0.2, 1] }}
-      className={cn("w-full max-w-lg", className)}
-    >
-      <div className="mb-5 flex flex-col items-center text-center">
-        <div className="mb-3 flex h-10 w-10 items-center justify-center rounded-md border border-hairline-strong bg-surface text-accent">
-          <KeyRound aria-hidden="true" className="h-4 w-4" strokeWidth={1.5} />
-        </div>
-        <h1 className="text-base font-semibold tracking-tight text-ink">Create Encrypted Vault</h1>
-        <p className="mt-1 max-w-md text-xs text-ink-muted">
-          Initialize an isolated SQLCipher AES-256 ledger protected by your master passphrase.
-        </p>
-      </div>
+  const asideFooter = (
+    <div className="flex flex-col gap-2">
+      <Button
+        type="button"
+        variant="secondary"
+        size="sm"
+        leftIcon={<FolderOpen className="h-3.5 w-3.5" />}
+        onClick={handleOpenExisting}
+        className="w-full justify-start"
+      >
+        Open existing .finnca file
+      </Button>
 
-      <Panel>
-        <PanelHeader
-          title="Vault Configuration"
-          description="All ledger tables and multi-currency balances remain encrypted on disk."
-          actions={
-            <Badge tone="accent" mono>
-              AES-256 + ARGON2ID
-            </Badge>
-          }
-        />
-        <PanelBody>
-          <form onSubmit={(event) => void handleSubmit(event)} noValidate className="space-y-4">
-            <div className="space-y-1.5">
-              <FieldLabel htmlFor="register-vault-name" required>
-                Vault Name
-              </FieldLabel>
-              <Input
-                id="register-vault-name"
-                autoFocus
-                value={name}
-                onChange={(event) => setName(event.target.value)}
-                placeholder="e.g. Personal or Studio Books"
-                invalid={Boolean(nameError)}
-                disabled={isSubmitting}
-              />
-              <FieldError>{nameError}</FieldError>
+      {vaults.length > 0 && (
+        <Button
+          type="button"
+          variant="ghost"
+          size="sm"
+          leftIcon={<ArrowLeft className="h-3.5 w-3.5" />}
+          onClick={() => setStatus("locked")}
+          className="w-full justify-start"
+        >
+          Back to Unlock
+        </Button>
+      )}
+    </div>
+  );
+
+  return (
+    <AuthSplitLayout
+      eyebrow="VAULT INITIALIZATION"
+      specs={REGISTER_SPECS}
+      asideFooter={asideFooter}
+      className={className}
+    >
+      <motion.div
+        initial={{ opacity: 0, y: 6 }}
+        animate={{ opacity: 1, y: 0 }}
+        transition={{ duration: DURATION_BASE, ease: EASE_OUT_EXPO }}
+      >
+        <div className="mb-5 border-b border-hairline pb-4">
+          <p className="font-mono text-[10px] font-medium uppercase tracking-[0.14em] text-accent">
+            {"STEP 01 // NEW VAULT"}
+          </p>
+          <h1 className="mt-1 text-lg font-semibold tracking-tight text-ink">
+            Create Encrypted Vault
+          </h1>
+          <p className="mt-1 text-xs leading-relaxed text-ink-muted">
+            Configure your isolated SQLCipher ledger, reporting currency, and starter chart.
+          </p>
+        </div>
+
+        <form onSubmit={(event) => void handleSubmit(event)} noValidate className="space-y-4">
+          <div className="space-y-2">
+            <div className="grid grid-cols-1 gap-3.5 sm:grid-cols-2">
+              <div className="space-y-1.5">
+                <FieldLabel htmlFor="register-vault-name" required>
+                  Vault Name
+                </FieldLabel>
+                <Input
+                  id="register-vault-name"
+                  autoFocus
+                  value={name}
+                  onChange={(event) => setName(event.target.value)}
+                  placeholder="e.g. Personal or Studio"
+                  invalid={Boolean(nameError)}
+                  disabled={isSubmitting}
+                />
+                <FieldError>{nameError}</FieldError>
+              </div>
+
+              <div className="space-y-1.5">
+                <FieldLabel
+                  htmlFor="register-base-currency"
+                  required
+                  hint={
+                    currenciesQuery.isLoading ? "Loading..." : `${currencyOptions.length} ISO-4217`
+                  }
+                >
+                  Primary Currency
+                </FieldLabel>
+                <Combobox
+                  id="register-base-currency"
+                  ariaLabel="Primary Currency"
+                  options={currencyOptions}
+                  value={baseCurrency}
+                  onValueChange={setBaseCurrency}
+                  placeholder={
+                    currenciesQuery.isLoading
+                      ? "Loading currencies..."
+                      : "Select reporting currency..."
+                  }
+                  searchPlaceholder="Search ISO-4217 code or currency..."
+                  emptyMessage="No currencies match your filter"
+                  disabled={isSubmitting || currenciesQuery.isLoading || currenciesQuery.isError}
+                  invalid={Boolean(currencyError)}
+                />
+                <FieldError>{currencyError}</FieldError>
+              </div>
             </div>
 
-            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+            {currenciesQuery.isError && (
+              <div className="flex items-center justify-between gap-2 rounded-xs border border-negative-border bg-negative-subtle px-2.5 py-1.5 text-[11px] text-negative">
+                <span>
+                  {currenciesQuery.error instanceof Error
+                    ? currenciesQuery.error.message
+                    : "Failed to load currency catalog."}
+                </span>
+                <Button
+                  size="xs"
+                  variant="secondary"
+                  onClick={() => void currenciesQuery.refetch()}
+                >
+                  Retry
+                </Button>
+              </div>
+            )}
+          </div>
+
+          <div className="space-y-2.5">
+            <div className="grid grid-cols-1 gap-3.5 sm:grid-cols-2">
               <div className="space-y-1.5">
                 <FieldLabel
                   htmlFor="register-master-password"
@@ -244,143 +318,79 @@ export function RegisterVault({ onOpenExistingVault, className }: RegisterVaultP
             </div>
 
             <PasswordStrengthMeter password={password} />
+          </div>
 
-            <div className="space-y-1.5">
-              <FieldLabel
-                htmlFor="register-base-currency"
-                required
-                hint={
-                  currenciesQuery.isLoading
-                    ? "Loading ISO-4217..."
-                    : `${currencyOptions.length} available`
-                }
-              >
-                Primary Currency
-              </FieldLabel>
-              <Combobox
-                id="register-base-currency"
-                ariaLabel="Primary Currency"
-                options={currencyOptions}
-                value={baseCurrency}
-                onValueChange={setBaseCurrency}
-                placeholder={
-                  currenciesQuery.isLoading
-                    ? "Loading currencies..."
-                    : "Select primary reporting currency..."
-                }
-                searchPlaceholder="Search ISO-4217 code or currency..."
-                emptyMessage="No currencies match your filter"
-                disabled={isSubmitting || currenciesQuery.isLoading || currenciesQuery.isError}
-                invalid={Boolean(currencyError)}
-              />
-              {currenciesQuery.isError && (
-                <div className="flex items-center justify-between gap-2 rounded-sm border border-negative-border bg-negative-subtle px-2.5 py-1.5 text-[11px] text-negative">
-                  <span>
-                    {currenciesQuery.error instanceof Error
-                      ? currenciesQuery.error.message
-                      : "Failed to load currency catalog."}
-                  </span>
-                  <Button
-                    size="xs"
-                    variant="secondary"
-                    onClick={() => void currenciesQuery.refetch()}
-                  >
-                    Retry
-                  </Button>
-                </div>
-              )}
-              <FieldError>{currencyError}</FieldError>
-            </div>
-
-            <div className="space-y-2">
-              <FieldLabel required>Account Template</FieldLabel>
-              <div
-                role="radiogroup"
-                aria-label="Account Template"
-                className="grid grid-cols-1 gap-2 sm:grid-cols-2"
-              >
-                {TEMPLATE_OPTIONS.map((option) => {
-                  const selected = template === option.value;
-                  return (
-                    <label
-                      key={option.value}
-                      className={cn(
-                        "flex cursor-pointer flex-col gap-1.5 rounded-sm border p-3 transition-colors duration-100",
-                        selected
-                          ? "border-accent bg-accent-subtle"
-                          : "border-hairline-strong bg-canvas hover:border-ink-subtle hover:bg-hover",
-                        isSubmitting && "pointer-events-none opacity-55",
-                      )}
-                    >
-                      <input
-                        type="radio"
-                        name="accountTemplate"
-                        value={option.value}
-                        checked={selected}
-                        onChange={() => setTemplate(option.value)}
-                        disabled={isSubmitting}
-                        className="sr-only"
-                      />
-                      <div className="flex items-center justify-between gap-2">
-                        <span className="text-xs font-medium text-ink">{option.title}</span>
-                        <Badge tone={selected ? "accent" : "neutral"} mono size="xs">
-                          {option.badge}
-                        </Badge>
-                      </div>
-                      <span className="text-[11px] leading-relaxed text-ink-muted">
-                        {option.description}
-                      </span>
-                    </label>
-                  );
-                })}
-              </div>
-            </div>
-
-            {formError && (
-              <div
-                role="alert"
-                className="rounded-sm border border-negative-border bg-negative-subtle px-3 py-2 text-xs text-negative"
-              >
-                {formError}
-              </div>
-            )}
-
-            <Button
-              type="submit"
-              variant="primary"
-              loading={isSubmitting}
-              leftIcon={<ShieldCheck className="h-3.5 w-3.5" />}
-              className="w-full"
+          <div className="space-y-1.5">
+            <FieldLabel required>Account Template</FieldLabel>
+            <div
+              role="radiogroup"
+              aria-label="Account Template"
+              className="grid grid-cols-1 gap-3 sm:grid-cols-2"
             >
-              Create Encrypted Vault
-            </Button>
-          </form>
-        </PanelBody>
-      </Panel>
+              {TEMPLATE_OPTIONS.map((option) => {
+                const selected = template === option.value;
+                return (
+                  <label
+                    key={option.value}
+                    className={cn(
+                      "relative flex cursor-pointer flex-col gap-1.5 rounded-xs border p-3 transition-colors duration-100",
+                      selected
+                        ? "border-accent bg-accent-subtle"
+                        : "border-hairline-strong bg-surface hover:border-ink-subtle hover:bg-hover",
+                      isSubmitting && "pointer-events-none opacity-55",
+                    )}
+                  >
+                    <input
+                      type="radio"
+                      name="accountTemplate"
+                      value={option.value}
+                      checked={selected}
+                      onChange={() => setTemplate(option.value)}
+                      disabled={isSubmitting}
+                      className="sr-only"
+                    />
+                    <span
+                      aria-hidden="true"
+                      className={cn(
+                        "absolute inset-y-0 left-0 w-0.5 transition-colors duration-100",
+                        selected ? "bg-accent" : "bg-transparent",
+                      )}
+                    />
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-xs font-medium text-ink">{option.title}</span>
+                      <Badge tone={selected ? "accent" : "neutral"} mono size="xs">
+                        {option.badge}
+                      </Badge>
+                    </div>
+                    <span className="font-mono text-[10.5px] leading-relaxed text-ink-muted">
+                      {option.description}
+                    </span>
+                  </label>
+                );
+              })}
+            </div>
+          </div>
 
-      <div className="mt-3 flex flex-wrap items-center justify-between gap-2 px-1">
-        <Button
-          type="button"
-          variant="ghost"
-          size="sm"
-          leftIcon={<FolderOpen className="h-3.5 w-3.5" />}
-          onClick={handleOpenExisting}
-        >
-          Open existing .finnca file
-        </Button>
+          {formError && (
+            <div
+              role="alert"
+              className="rounded-xs border border-negative-border bg-negative-subtle px-3 py-2 text-xs text-negative"
+            >
+              {formError}
+            </div>
+          )}
 
-        {vaults.length > 0 && (
           <Button
-            type="button"
-            variant="ghost"
-            size="sm"
-            leftIcon={<ArrowLeft className="h-3.5 w-3.5" />}
-            onClick={() => setStatus("locked")}
+            type="submit"
+            variant="primary"
+            loading={isSubmitting}
+            leftIcon={<ShieldCheck className="h-3.5 w-3.5" />}
+            className="h-9 w-full"
           >
-            Back to Unlock
+            Create Encrypted Vault
           </Button>
-        )}
-      </div>
-    </motion.div>
+        </form>
+      </motion.div>
+    </AuthSplitLayout>
   );
 }

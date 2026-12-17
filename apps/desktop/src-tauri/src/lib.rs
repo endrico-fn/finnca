@@ -4,14 +4,17 @@ pub mod commands;
 pub mod events;
 pub mod linux;
 pub mod state;
+pub mod window_state;
 
 use std::path::Path;
 
+use finnca_vault::VaultPaths;
 use specta_typescript::Typescript;
 use tauri::{Manager, WindowEvent};
 use tauri_specta::{Builder, ErrorHandlingMode, collect_commands, collect_events};
 
 use crate::state::AppState;
+use crate::window_state::WindowStateTracker;
 
 /// Builds the typed `tauri-specta` command and event registry for the desktop runtime.
 #[must_use]
@@ -43,6 +46,9 @@ pub fn specta_builder() -> Builder<tauri::Wry> {
             commands::accounts::create_account,
             commands::accounts::update_account,
             commands::accounts::archive_account,
+            commands::accounts::delete_account,
+            commands::dialog::pick_open_file,
+            commands::dialog::pick_save_file,
             commands::ledger::query_entries,
             commands::ledger::get_entry,
             commands::ledger::create_quick_entry,
@@ -62,11 +68,31 @@ pub fn specta_builder() -> Builder<tauri::Wry> {
             commands::reports::get_cash_flow_statement,
             commands::reports::get_trial_balance,
             commands::reports::get_visual_analytics,
+            commands::planning::list_budgets,
+            commands::planning::upsert_budget,
+            commands::planning::delete_budget,
+            commands::planning::list_scheduled,
+            commands::planning::upsert_scheduled,
+            commands::planning::delete_scheduled,
+            commands::planning::post_scheduled_now,
+            commands::planning::skip_scheduled,
+            commands::planning::count_due_scheduled,
+            commands::reconciliation::get_reconciliation_session,
+            commands::reconciliation::complete_reconciliation,
+            commands::reconciliation::list_reconciliations,
+            commands::rules::list_rules,
+            commands::rules::upsert_rule,
+            commands::rules::delete_rule,
+            commands::portability::preview_import,
+            commands::portability::execute_import,
+            commands::portability::export_ledger,
+            commands::portability::export_encrypted_backup,
         ])
         .events(collect_events![
             events::VaultLocked,
             events::SessionTimeoutWarning,
             events::LedgerMutated,
+            events::ScheduledDueNotice,
         ])
         .error_handling(ErrorHandlingMode::Result)
         // `FinncaError::UnbalancedJournal.delta_minor` is `i64`, serialized as a JSON number.
@@ -91,26 +117,68 @@ pub fn run() {
     }
 
     tauri::Builder::default()
-        .plugin(tauri_plugin_dialog::init())
         .invoke_handler(builder.invoke_handler())
         .setup(move |app| {
-            let app_data_dir = app
-                .path()
-                .app_data_dir()
-                .map_err(|err| format!("failed to resolve application data directory: {err}"))?;
-            let state = AppState::new(app_data_dir)
+            let paths = VaultPaths::resolve_os()
+                .map_err(|err| format!("failed to resolve OS storage directories: {err}"))?;
+
+            if let Ok(legacy_dir) = app.path().app_data_dir()
+                && legacy_dir != paths.config_dir
+            {
+                paths
+                    .migrate_legacy_registry_if_needed(&legacy_dir)
+                    .map_err(|err| format!("failed to migrate legacy vault registry: {err}"))?;
+            }
+
+            let state = AppState::with_paths(paths.clone())
                 .map_err(|err| format!("failed to initialize vault manager: {err}"))?;
+            let window_tracker = WindowStateTracker::new(paths.window_state_file());
             app.manage(state);
+            app.manage(window_tracker);
             builder.mount_events(app)?;
+
+            if let Some(main_window) = app.get_webview_window("main") {
+                window_state::apply_startup_window_geometry(
+                    &main_window,
+                    &paths.window_state_file(),
+                );
+                let _ = main_window.show();
+            }
+
             Ok(())
         })
-        .on_window_event(|window, event| {
-            if let WindowEvent::Resized(_) = event
-                && matches!(window.is_minimized(), Ok(true))
-                && let Some(state) = window.try_state::<AppState>()
-            {
-                state.lock_if_minimize_enabled(window.app_handle());
+        .on_window_event(|window, event| match event {
+            WindowEvent::Resized(_) => {
+                if matches!(window.is_minimized(), Ok(true)) {
+                    if let Some(state) = window.try_state::<AppState>() {
+                        state.lock_if_minimize_enabled(window.app_handle());
+                    }
+                    return;
+                }
+                if let Some(tracker) = window.try_state::<WindowStateTracker>()
+                    && let Some(webview) = window.app_handle().get_webview_window(window.label())
+                {
+                    tracker.schedule_save(webview);
+                }
             }
+            WindowEvent::Moved(_) => {
+                if matches!(window.is_minimized(), Ok(true)) {
+                    return;
+                }
+                if let Some(tracker) = window.try_state::<WindowStateTracker>()
+                    && let Some(webview) = window.app_handle().get_webview_window(window.label())
+                {
+                    tracker.schedule_save(webview);
+                }
+            }
+            WindowEvent::CloseRequested { .. } => {
+                if let Some(tracker) = window.try_state::<WindowStateTracker>()
+                    && let Some(webview) = window.app_handle().get_webview_window(window.label())
+                {
+                    tracker.flush_now(&webview);
+                }
+            }
+            _ => {}
         })
         .run(tauri::generate_context!())
         .expect("error while running Finnca desktop application");
@@ -125,6 +193,107 @@ mod tests {
 
     use super::specta_builder;
 
+    const EXPECTED_BINDINGS: &[&str] = &[
+        "listVaults",
+        "createVault",
+        "registerExistingVault",
+        "unlockVault",
+        "lockVault",
+        "switchVault",
+        "deleteVault",
+        "rekeyVault",
+        "heartbeatActivity",
+        "auditVaultIntegrity",
+        "listCurrencies",
+        "listAllCurrencies",
+        "setCurrencyActive",
+        "addCustomCurrency",
+        "recordFxRate",
+        "listFxRates",
+        "deleteFxRate",
+        "getFxExposure",
+        "getSettings",
+        "updateSettings",
+        "listAccounts",
+        "getAccountDetail",
+        "createAccount",
+        "updateAccount",
+        "archiveAccount",
+        "deleteAccount",
+        "pickOpenFile",
+        "pickSaveFile",
+        "queryEntries",
+        "getEntry",
+        "createQuickEntry",
+        "createSplitEntry",
+        "updateEntry",
+        "reverseEntry",
+        "postDraftEntry",
+        "updatePostingReconcileState",
+        "deleteEntry",
+        "listTags",
+        "evaluateAmountExpression",
+        "getOverviewMetrics",
+        "getNetWorthSeries",
+        "getCashflowSeries",
+        "getIncomeStatement",
+        "getBalanceSheet",
+        "getCashFlowStatement",
+        "getTrialBalance",
+        "getVisualAnalytics",
+        "listBudgets",
+        "upsertBudget",
+        "deleteBudget",
+        "listScheduled",
+        "upsertScheduled",
+        "deleteScheduled",
+        "postScheduledNow",
+        "skipScheduled",
+        "countDueScheduled",
+        "getReconciliationSession",
+        "completeReconciliation",
+        "listReconciliations",
+        "listRules",
+        "upsertRule",
+        "deleteRule",
+        "previewImport",
+        "executeImport",
+        "exportLedger",
+        "exportEncryptedBackup",
+        "VaultCurrencyItem",
+        "FxRateRecord",
+        "FxExposureReport",
+        "OverviewMetrics",
+        "NetWorthSeries",
+        "CashflowSeries",
+        "IncomeStatementReport",
+        "BalanceSheetReport",
+        "CashFlowStatementReport",
+        "TrialBalanceReport",
+        "VisualAnalyticsReport",
+        "EvaluatedExpression",
+        "BudgetProgressItem",
+        "ScheduledEntryItem",
+        "ReconciliationSession",
+        "ReconciliationRecord",
+        "AutomationRuleItem",
+        "ImportPreviewResult",
+        "ImportProgress",
+        "ImportSummary",
+        "ExportProgress",
+        "ExportSummary",
+        "BackupSummary",
+        "FileFilterSpec",
+        "FileDialogOptions",
+        "AccountInUse",
+        "trialBalanceOk",
+        "driftCurrencies",
+        "vaultLocked",
+        "sessionTimeoutWarning",
+        "ledgerMutated",
+        "scheduledDueNotice",
+    ];
+
     #[test]
     fn export_typescript_bindings() -> Result<(), Box<dyn std::error::Error>> {
         let out_path = Path::new("../src/lib/bindings.ts");
@@ -133,69 +302,7 @@ mod tests {
         assert!(out_path.is_file(), "bindings.ts should exist after export");
         let generated = fs::read_to_string(out_path)?;
 
-        for expected in [
-            "listVaults",
-            "createVault",
-            "registerExistingVault",
-            "unlockVault",
-            "lockVault",
-            "switchVault",
-            "deleteVault",
-            "rekeyVault",
-            "heartbeatActivity",
-            "auditVaultIntegrity",
-            "listCurrencies",
-            "listAllCurrencies",
-            "setCurrencyActive",
-            "addCustomCurrency",
-            "recordFxRate",
-            "listFxRates",
-            "deleteFxRate",
-            "getFxExposure",
-            "getSettings",
-            "updateSettings",
-            "listAccounts",
-            "getAccountDetail",
-            "createAccount",
-            "updateAccount",
-            "archiveAccount",
-            "queryEntries",
-            "getEntry",
-            "createQuickEntry",
-            "createSplitEntry",
-            "updateEntry",
-            "reverseEntry",
-            "postDraftEntry",
-            "updatePostingReconcileState",
-            "deleteEntry",
-            "listTags",
-            "evaluateAmountExpression",
-            "getOverviewMetrics",
-            "getNetWorthSeries",
-            "getCashflowSeries",
-            "getIncomeStatement",
-            "getBalanceSheet",
-            "getCashFlowStatement",
-            "getTrialBalance",
-            "getVisualAnalytics",
-            "VaultCurrencyItem",
-            "FxRateRecord",
-            "FxExposureReport",
-            "OverviewMetrics",
-            "NetWorthSeries",
-            "CashflowSeries",
-            "IncomeStatementReport",
-            "BalanceSheetReport",
-            "CashFlowStatementReport",
-            "TrialBalanceReport",
-            "VisualAnalyticsReport",
-            "EvaluatedExpression",
-            "trialBalanceOk",
-            "driftCurrencies",
-            "vaultLocked",
-            "sessionTimeoutWarning",
-            "ledgerMutated",
-        ] {
+        for expected in EXPECTED_BINDINGS {
             assert!(
                 generated.contains(expected),
                 "expected '{expected}' in generated bindings.ts"

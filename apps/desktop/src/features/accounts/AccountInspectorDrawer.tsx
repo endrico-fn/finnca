@@ -1,5 +1,5 @@
 import { useQuery } from "@tanstack/react-query";
-import { Archive, ArchiveRestore, ArrowUpRight, Lock, Save } from "lucide-react";
+import { Archive, ArchiveRestore, ArrowUpRight, Lock, Save, Scale, Trash2 } from "lucide-react";
 import { type FormEvent, useEffect, useMemo, useRef, useState } from "react";
 import {
   AccountPathDisplay,
@@ -11,6 +11,10 @@ import {
   Input,
   InspectorDrawer,
   Status,
+  Tooltip,
+  TooltipContent,
+  TooltipProvider,
+  TooltipTrigger,
 } from "@/components/ui";
 import {
   type AccountListItem,
@@ -26,6 +30,7 @@ import { useSessionStore } from "@/stores/sessionStore";
 import { useUiStore } from "@/stores/uiStore";
 import { formatBaseEquivalent, getAccountTypeMeta, validateAccountPathInput } from "./accountMeta";
 import { ACCOUNTS_QUERY_KEY, accountDetailQueryKey } from "./queryKeys";
+import { ReconcileStatementModal } from "./ReconcileStatementModal";
 
 export interface AccountInspectorDrawerProps {
   accountId: string | null;
@@ -112,7 +117,7 @@ function PostingRowItem({
       <button
         type="button"
         onClick={() => onOpenEntry(posting.entryId)}
-        className="group flex w-full items-start justify-between gap-3 rounded-sm border border-hairline bg-canvas/70 px-3 py-2 text-left transition-colors hover:border-hairline-strong hover:bg-hover/60 cursor-pointer"
+        className="group flex w-full items-start justify-between gap-3 rounded-xs border border-hairline bg-canvas/70 px-3 py-2 text-left transition-colors hover:border-hairline-strong hover:bg-hover/60 cursor-pointer"
       >
         {content}
       </button>
@@ -120,7 +125,7 @@ function PostingRowItem({
   }
 
   return (
-    <div className="flex items-start justify-between gap-3 rounded-sm border border-hairline bg-canvas/70 px-3 py-2">
+    <div className="flex items-start justify-between gap-3 rounded-xs border border-hairline bg-canvas/70 px-3 py-2">
       {content}
     </div>
   );
@@ -167,6 +172,16 @@ export function AccountInspectorDrawer({
   const [editError, setEditError] = useState<string | null>(null);
   const [isSaving, setIsSaving] = useState(false);
   const [isArchiving, setIsArchiving] = useState(false);
+  const [confirmDeleteOpen, setConfirmDeleteOpen] = useState(false);
+  const [isDeleting, setIsDeleting] = useState(false);
+  const [reconcileOpen, setReconcileOpen] = useState(false);
+
+  useEffect(() => {
+    setConfirmDeleteOpen(false);
+    if (!accountId) {
+      setReconcileOpen(false);
+    }
+  }, [accountId]);
 
   const lastSyncedRef = useRef<{ id: string; path: string; description: string } | null>(null);
   const hasLocalDraftRef = useRef(false);
@@ -216,6 +231,12 @@ export function AccountInspectorDrawer({
   }, [syncedAccountId, syncedAccountPath, syncedAccountDescription]);
 
   const typeMeta = account ? getAccountTypeMeta(account.accountType) : null;
+  const canReconcile = Boolean(
+    account &&
+      !account.isSystem &&
+      account.currencyCode &&
+      (account.accountType === "Asset" || account.accountType === "Liability"),
+  );
   const isDirty = useMemo(() => {
     if (!account) {
       return false;
@@ -313,6 +334,42 @@ export function AccountInspectorDrawer({
     }
   };
 
+  const canDeleteAccount = Boolean(account && !account.isSystem && account.postingCount === 0);
+  const deleteDisabledReason = account?.isSystem
+    ? "System FX accounts cannot be deleted."
+    : "Accounts with recorded postings cannot be deleted — archive instead to preserve audit history.";
+
+  const handleConfirmDelete = async () => {
+    if (!account || !canDeleteAccount) {
+      return;
+    }
+
+    setEditError(null);
+    setIsDeleting(true);
+    try {
+      const result = await commands.deleteAccount(account.id);
+      if (result.status === "error") {
+        setEditError(formatFinncaError(result.error));
+        setConfirmDeleteOpen(false);
+        return;
+      }
+
+      await queryClient.invalidateQueries({ queryKey: ACCOUNTS_QUERY_KEY });
+      pushToast({
+        tone: "positive",
+        title: "Account deleted",
+        description: account.path,
+      });
+      setConfirmDeleteOpen(false);
+      onClose();
+    } catch (error) {
+      setEditError(error instanceof Error ? error.message : "Failed to delete account.");
+      setConfirmDeleteOpen(false);
+    } finally {
+      setIsDeleting(false);
+    }
+  };
+
   return (
     <InspectorDrawer
       open={Boolean(accountId)}
@@ -334,7 +391,7 @@ export function AccountInspectorDrawer({
       {detailQuery.isError && (
         <div
           role="alert"
-          className="mb-4 flex items-center justify-between gap-2 rounded-sm border border-negative-border bg-negative-subtle px-3 py-2 text-xs text-negative"
+          className="mb-4 flex items-center justify-between gap-2 rounded-xs border border-negative-border bg-negative-subtle px-3 py-2 text-xs text-negative"
         >
           <span>
             {detailQuery.error instanceof Error
@@ -369,15 +426,28 @@ export function AccountInspectorDrawer({
                 )}
               </div>
 
-              <Button
-                type="button"
-                variant="secondary"
-                size="xs"
-                rightIcon={<ArrowUpRight className="h-3 w-3 text-accent" />}
-                onClick={() => openLedgerForAccount(account.path)}
-              >
-                View in Ledger
-              </Button>
+              <div className="flex flex-wrap items-center gap-1.5">
+                {canReconcile && (
+                  <Button
+                    type="button"
+                    variant="secondary"
+                    size="xs"
+                    leftIcon={<Scale className="h-3 w-3 text-accent" />}
+                    onClick={() => setReconcileOpen(true)}
+                  >
+                    Reconcile Statement
+                  </Button>
+                )}
+                <Button
+                  type="button"
+                  variant="secondary"
+                  size="xs"
+                  rightIcon={<ArrowUpRight className="h-3 w-3 text-accent" />}
+                  onClick={() => openLedgerForAccount(account.path)}
+                >
+                  View in Ledger
+                </Button>
+              </div>
             </div>
           </section>
 
@@ -401,7 +471,7 @@ export function AccountInspectorDrawer({
                   return (
                     <div
                       key={balance.currencyCode}
-                      className="flex items-baseline justify-between gap-2 rounded-sm border border-hairline bg-canvas px-3 py-2"
+                      className="flex items-baseline justify-between gap-2 rounded-xs border border-hairline bg-canvas px-3 py-2"
                     >
                       <Badge tone="neutral" mono size="xs">
                         {balance.currencyCode}
@@ -444,7 +514,7 @@ export function AccountInspectorDrawer({
             </div>
 
             {account.isSystem && (
-              <p className="rounded-sm border border-hairline bg-canvas px-2.5 py-2 text-[11px] text-ink-muted">
+              <p className="rounded-xs border border-hairline bg-canvas px-2.5 py-2 text-[11px] text-ink-muted">
                 System-managed FX clearing accounts cannot be renamed or archived.
               </p>
             )}
@@ -491,35 +561,103 @@ export function AccountInspectorDrawer({
               <FieldError>{editError}</FieldError>
 
               <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
-                <Button
-                  type="button"
-                  variant={account.isArchived ? "secondary" : "danger"}
-                  size="xs"
-                  leftIcon={
-                    account.isArchived ? (
-                      <ArchiveRestore className="h-3.5 w-3.5" />
-                    ) : (
-                      <Archive className="h-3.5 w-3.5" />
-                    )
-                  }
-                  disabled={account.isSystem || isSaving || isArchiving}
-                  loading={isArchiving}
-                  onClick={() => void handleToggleArchive()}
-                >
-                  {account.isArchived ? "Restore Account" : "Archive Account"}
-                </Button>
+                <div className="flex flex-wrap items-center gap-1.5">
+                  <Button
+                    type="button"
+                    variant={account.isArchived ? "secondary" : "danger"}
+                    size="xs"
+                    leftIcon={
+                      account.isArchived ? (
+                        <ArchiveRestore className="h-3.5 w-3.5" />
+                      ) : (
+                        <Archive className="h-3.5 w-3.5" />
+                      )
+                    }
+                    disabled={account.isSystem || isSaving || isArchiving || isDeleting}
+                    loading={isArchiving}
+                    onClick={() => void handleToggleArchive()}
+                  >
+                    {account.isArchived ? "Restore Account" : "Archive Account"}
+                  </Button>
+
+                  {canDeleteAccount ? (
+                    <Button
+                      type="button"
+                      variant="danger"
+                      size="xs"
+                      leftIcon={<Trash2 className="h-3.5 w-3.5" />}
+                      disabled={isSaving || isArchiving || isDeleting}
+                      onClick={() => {
+                        setEditError(null);
+                        setConfirmDeleteOpen((prev) => !prev);
+                      }}
+                    >
+                      Delete Account
+                    </Button>
+                  ) : (
+                    <TooltipProvider>
+                      <Tooltip>
+                        <TooltipTrigger asChild>
+                          <span className="inline-flex">
+                            <Button
+                              type="button"
+                              variant="danger"
+                              size="xs"
+                              leftIcon={<Trash2 className="h-3.5 w-3.5" />}
+                              disabled
+                              title={deleteDisabledReason}
+                            >
+                              Delete Account
+                            </Button>
+                          </span>
+                        </TooltipTrigger>
+                        <TooltipContent>{deleteDisabledReason}</TooltipContent>
+                      </Tooltip>
+                    </TooltipProvider>
+                  )}
+                </div>
 
                 <Button
                   type="submit"
                   variant="primary"
                   size="xs"
                   leftIcon={<Save className="h-3.5 w-3.5" />}
-                  disabled={account.isSystem || !isDirty || isSaving || isArchiving}
+                  disabled={account.isSystem || !isDirty || isSaving || isArchiving || isDeleting}
                   loading={isSaving}
                 >
                   Save Changes
                 </Button>
               </div>
+
+              {confirmDeleteOpen && canDeleteAccount && (
+                <div
+                  role="alertdialog"
+                  aria-label="Confirm delete account"
+                  className="flex flex-wrap items-center justify-between gap-2 rounded-xs border border-negative-border bg-negative-subtle px-3 py-2 text-xs text-negative"
+                >
+                  <span>Permanently delete this unused account?</span>
+                  <div className="flex items-center gap-1.5">
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      size="xs"
+                      disabled={isDeleting}
+                      onClick={() => setConfirmDeleteOpen(false)}
+                    >
+                      Cancel
+                    </Button>
+                    <Button
+                      type="button"
+                      variant="danger"
+                      size="xs"
+                      loading={isDeleting}
+                      onClick={() => void handleConfirmDelete()}
+                    >
+                      Confirm Delete
+                    </Button>
+                  </div>
+                </div>
+              )}
             </form>
           </section>
 
@@ -536,7 +674,7 @@ export function AccountInspectorDrawer({
             {detailQuery.isLoading ? (
               <p className="py-3 text-xs text-ink-muted">Loading recent postings...</p>
             ) : recentPostings.length === 0 ? (
-              <p className="rounded-sm border border-hairline bg-canvas px-3 py-4 text-center text-xs text-ink-muted">
+              <p className="rounded-xs border border-hairline bg-canvas px-3 py-4 text-center text-xs text-ink-muted">
                 No postings recorded for this account yet.
               </p>
             ) : (
@@ -554,6 +692,11 @@ export function AccountInspectorDrawer({
           </section>
         </div>
       )}
+      <ReconcileStatementModal
+        open={reconcileOpen}
+        onOpenChange={setReconcileOpen}
+        accountId={account?.id ?? null}
+      />
     </InspectorDrawer>
   );
 }

@@ -20,8 +20,6 @@ export interface TrialBalanceTabProps {
   isError: boolean;
   errorMessage?: string;
   onRetry: () => void;
-  asOfDate: string;
-  onAsOfDateChange: (value: string) => void;
   privacyMode: boolean;
   onDrilldownPath: (accountPath: string) => void;
 }
@@ -35,8 +33,6 @@ export function TrialBalanceTab({
   isError,
   errorMessage,
   onRetry,
-  asOfDate,
-  onAsOfDateChange,
   privacyMode,
   onDrilldownPath,
 }: TrialBalanceTabProps) {
@@ -58,34 +54,15 @@ export function TrialBalanceTab({
 
   return (
     <div className="space-y-4">
-      <div className="flex flex-wrap items-end justify-between gap-3 rounded-md border border-hairline bg-surface px-4 py-3">
-        <div className="flex flex-wrap items-end gap-3">
-          <div className="space-y-1">
-            <label
-              htmlFor="trial-as-of-date"
-              className="block font-mono text-[10px] uppercase tracking-wider text-ink-muted"
-            >
-              As of Date
-            </label>
-            <Input
-              id="trial-as-of-date"
-              type="date"
-              inputSize="sm"
-              mono
-              value={asOfDate}
-              onChange={(event) => onAsOfDateChange(event.target.value)}
-            />
-          </div>
-
-          <div className="w-64">
-            <Input
-              inputSize="sm"
-              value={search}
-              onChange={(event) => setSearch(event.target.value)}
-              placeholder="Filter account path or currency..."
-              leadingSlot={<Search className="h-3.5 w-3.5" />}
-            />
-          </div>
+      <div className="flex flex-wrap items-center justify-between gap-3 rounded-xs border border-hairline bg-surface px-4 py-2.5">
+        <div className="w-64">
+          <Input
+            inputSize="sm"
+            value={search}
+            onChange={(event) => setSearch(event.target.value)}
+            placeholder="Filter account path or currency..."
+            leadingSlot={<Search className="h-3.5 w-3.5" />}
+          />
         </div>
 
         {report && (
@@ -108,7 +85,7 @@ export function TrialBalanceTab({
       {isError && (
         <div
           role="alert"
-          className="flex items-center justify-between gap-3 rounded-sm border border-negative-border bg-negative-subtle px-3.5 py-2.5 text-xs text-negative"
+          className="flex items-center justify-between gap-3 rounded-xs border border-negative-border bg-negative-subtle px-3.5 py-2.5 text-xs text-negative"
         >
           <span>{errorMessage ?? "Failed to compute Trial Balance."}</span>
           <Button size="xs" variant="secondary" onClick={onRetry}>

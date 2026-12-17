@@ -68,37 +68,76 @@ pub fn sync_entry_tags(
     )
     .map_err(|err| map_sqlite_error("failed to clear existing entry tags", &err))?;
 
-    let normalized = deduplicate_tags(raw_tags);
-    if normalized.is_empty() {
+    let resolved = ensure_tags_get_ids(tx, raw_tags)?;
+    if resolved.is_empty() {
         return Ok(());
     }
 
-    let mut existing_by_lower = load_existing_tag_ids(tx)?;
-    let mut insert_tag_stmt = tx
-        .prepare("INSERT INTO tags (id, name, color_token) VALUES (?1, ?2, 'neutral')")
-        .map_err(|err| map_sqlite_error("failed to prepare tag insert", &err))?;
     let mut link_stmt = tx
         .prepare("INSERT OR IGNORE INTO entry_tags (entry_id, tag_id) VALUES (?1, ?2)")
         .map_err(|err| map_sqlite_error("failed to prepare entry_tags insert", &err))?;
 
-    for (lower_key, display_name) in normalized {
-        let tag_id = if let Some(existing_id) = existing_by_lower.get(&lower_key) {
-            existing_id.clone()
-        } else {
-            let new_id = Uuid::now_v7().to_string();
-            insert_tag_stmt
-                .execute(params![new_id, display_name])
-                .map_err(|err| map_sqlite_error("failed to insert tag", &err))?;
-            existing_by_lower.insert(lower_key, new_id.clone());
-            new_id
-        };
-
+    for (tag_id, _) in resolved {
         link_stmt
             .execute(params![entry_id, tag_id])
             .map_err(|err| map_sqlite_error("failed to link entry tag", &err))?;
     }
 
     Ok(())
+}
+
+pub(crate) fn ensure_tags_get_ids(
+    tx: &Transaction<'_>,
+    raw_tags: &[String],
+) -> Result<Vec<(String, String)>, FinncaError> {
+    let normalized = deduplicate_tags(raw_tags);
+    if normalized.is_empty() {
+        return Ok(Vec::new());
+    }
+
+    let mut existing_by_lower = load_existing_tag_ids(tx)?;
+    let mut insert_tag_stmt = tx
+        .prepare("INSERT INTO tags (id, name, color_token) VALUES (?1, ?2, 'neutral')")
+        .map_err(|err| map_sqlite_error("failed to prepare tag insert", &err))?;
+
+    let mut result = Vec::with_capacity(normalized.len());
+    for (lower_key, display_name) in normalized {
+        let (tag_id, canonical_name) =
+            if let Some((existing_id, existing_name)) = existing_by_lower.get(&lower_key) {
+                (existing_id.clone(), existing_name.clone())
+            } else {
+                let new_id = Uuid::now_v7().to_string();
+                insert_tag_stmt
+                    .execute(params![new_id, display_name])
+                    .map_err(|err| map_sqlite_error("failed to insert tag", &err))?;
+                existing_by_lower.insert(lower_key, (new_id.clone(), display_name.clone()));
+                (new_id, display_name)
+            };
+        result.push((tag_id, canonical_name));
+    }
+
+    Ok(result)
+}
+
+pub(crate) fn load_tag_names_by_id(
+    conn: &Connection,
+) -> Result<HashMap<String, String>, FinncaError> {
+    let mut stmt = conn
+        .prepare("SELECT id, name FROM tags")
+        .map_err(|err| map_sqlite_error("failed to prepare tag lookup query", &err))?;
+    let rows = stmt
+        .query_map([], |row| {
+            Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?))
+        })
+        .map_err(|err| map_sqlite_error("failed to execute tag lookup query", &err))?;
+
+    let mut map = HashMap::new();
+    for row_res in rows {
+        let (id, name) =
+            row_res.map_err(|err| map_sqlite_error("failed to read tag lookup row", &err))?;
+        map.insert(id, name);
+    }
+    Ok(map)
 }
 
 pub(crate) fn load_tags_for_entry(
@@ -195,7 +234,9 @@ fn deduplicate_tags(raw_tags: &[String]) -> Vec<(String, String)> {
     result
 }
 
-fn load_existing_tag_ids(tx: &Transaction<'_>) -> Result<HashMap<String, String>, FinncaError> {
+fn load_existing_tag_ids(
+    tx: &Transaction<'_>,
+) -> Result<HashMap<String, (String, String)>, FinncaError> {
     let mut stmt = tx
         .prepare("SELECT id, name FROM tags ORDER BY name ASC")
         .map_err(|err| map_sqlite_error("failed to prepare existing tags lookup", &err))?;
@@ -209,7 +250,7 @@ fn load_existing_tag_ids(tx: &Transaction<'_>) -> Result<HashMap<String, String>
     for row_res in rows {
         let (id, name) =
             row_res.map_err(|err| map_sqlite_error("failed to read existing tag row", &err))?;
-        by_lower.entry(name.to_lowercase()).or_insert(id);
+        by_lower.entry(name.to_lowercase()).or_insert((id, name));
     }
     Ok(by_lower)
 }

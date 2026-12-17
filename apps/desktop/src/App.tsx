@@ -5,12 +5,17 @@ import { UnlockVault } from "@/features/auth/UnlockVault";
 import { VaultGate } from "@/features/auth/VaultGate";
 import { VaultManagerModal } from "@/features/auth/VaultManagerModal";
 import { WorkspaceRouter } from "@/features/workspace/WorkspaceRouter";
+import { useSessionBridge } from "@/hooks/useSessionBridge";
 import { commands } from "@/lib/bindings";
 import { queryClient } from "@/lib/queryClient";
 import { useSessionStore } from "@/stores/sessionStore";
 
 function FinncaApplication() {
   const status = useSessionStore((state) => state.status);
+
+  // Mounted at the root (not inside the unlocked workspace) so session events
+  // emitted during vault activation are received before the workspace mounts.
+  useSessionBridge();
 
   useEffect(() => {
     let active = true;

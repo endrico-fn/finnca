@@ -42,3 +42,11 @@ pub struct LedgerMutated {
     /// Short descriptor of the ledger mutation kind.
     pub mutation_kind: String,
 }
+
+/// Notification event emitted after vault unlock when active scheduled entries are due.
+#[derive(Debug, Clone, Serialize, Deserialize, specta::Type, tauri_specta::Event)]
+#[serde(rename_all = "camelCase")]
+pub struct ScheduledDueNotice {
+    /// Number of active scheduled entries due on or before today.
+    pub count: u32,
+}

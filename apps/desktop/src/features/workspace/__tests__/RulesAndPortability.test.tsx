@@ -1,0 +1,662 @@
+import { QueryClientProvider } from "@tanstack/react-query";
+import type { Channel } from "@tauri-apps/api/core";
+import type { EventCallback } from "@tauri-apps/api/event";
+import { act, render, screen, waitFor, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { AutomationRulesPanel } from "@/features/workspace/AutomationRulesPanel";
+import { PortabilityPanel } from "@/features/workspace/PortabilityPanel";
+import { rulesListQueryKey } from "@/features/workspace/queryKeys";
+import { SettingsView } from "@/features/workspace/SettingsView";
+import { useSessionBridge } from "@/hooks/useSessionBridge";
+import {
+  type AccountListItem_Serialize,
+  type AutomationRuleItem,
+  type CurrencyDef,
+  commands,
+  events,
+  type ImportProgress,
+  type ScheduledDueNotice,
+  type VaultSettings_Serialize,
+} from "@/lib/bindings";
+import { queryClient } from "@/lib/queryClient";
+import { useSessionStore } from "@/stores/sessionStore";
+import { useUiStore } from "@/stores/uiStore";
+
+const mockRuntime = vi.hoisted(() => {
+  const createdChannels: Array<{ onmessage?: (msg: unknown) => void }> = [];
+
+  class MockChannel<T = unknown> {
+    id = 1;
+    onmessage: (response: T) => void;
+    constructor(onmessage?: (response: T) => void) {
+      this.onmessage = onmessage ?? (() => {});
+      createdChannels.push(this as unknown as { onmessage?: (msg: unknown) => void });
+    }
+    toJSON() {
+      return "__CHANNEL__:1";
+    }
+  }
+
+  return {
+    createdChannels,
+    MockChannel,
+  };
+});
+
+vi.mock("@tauri-apps/api/core", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("@tauri-apps/api/core")>();
+  return {
+    ...actual,
+    Channel: mockRuntime.MockChannel,
+  };
+});
+
+const TEST_CURRENCIES: CurrencyDef[] = [
+  { code: "USD", name: "US Dollar", symbol: "$", exponent: 2, isCustom: false },
+];
+
+const TEST_ACCOUNTS: AccountListItem_Serialize[] = [
+  {
+    id: "acc-bank",
+    path: "Assets:Bank:Mercury",
+    accountType: "Asset",
+    currencyCode: "USD",
+    description: "Checking",
+    isSystem: false,
+    isArchived: false,
+    createdAt: "2026-01-01T00:00:00Z",
+    balances: [],
+    postingCount: 2,
+    lastActivityDate: "2026-03-10",
+  },
+  {
+    id: "acc-exp",
+    path: "Expenses:Living:Misc",
+    accountType: "Expense",
+    currencyCode: null,
+    description: "Fallback expense",
+    isSystem: false,
+    isArchived: false,
+    createdAt: "2026-01-01T00:00:00Z",
+    balances: [],
+    postingCount: 1,
+    lastActivityDate: "2026-03-10",
+  },
+  {
+    id: "acc-cloud",
+    path: "Expenses:Operations:Cloud",
+    accountType: "Expense",
+    currencyCode: null,
+    description: "Cloud hosting",
+    isSystem: false,
+    isArchived: false,
+    createdAt: "2026-01-01T00:00:00Z",
+    balances: [],
+    postingCount: 1,
+    lastActivityDate: "2026-03-10",
+  },
+  {
+    id: "acc-inc",
+    path: "Income:Revenue:Consulting",
+    accountType: "Income",
+    currencyCode: null,
+    description: "Fallback income",
+    isSystem: false,
+    isArchived: false,
+    createdAt: "2026-01-01T00:00:00Z",
+    balances: [],
+    postingCount: 1,
+    lastActivityDate: "2026-03-10",
+  },
+];
+
+const SAMPLE_RULES: AutomationRuleItem[] = [
+  {
+    id: "rule-1",
+    name: "Cloud Vendors",
+    priority: 20,
+    matchField: "Payee",
+    matchPattern: "aws|hetzner",
+    targetAccountId: "acc-cloud",
+    targetAccountPath: "Expenses:Operations:Cloud",
+    tagNames: ["infra"],
+    isActive: true,
+  },
+];
+
+const SAMPLE_SETTINGS: VaultSettings_Serialize = {
+  baseCurrency: "USD",
+  fiscalYearStartMonth: 1,
+  accountingPolicy: "FlexiblePersonal",
+  dateFormat: "YYYY-MM-DD",
+  defaultEntryMode: "Quick",
+  timeoutSeconds: 900,
+  lockOnMinimize: false,
+  lockOnSuspend: true,
+  density: "Compact",
+  animationLevel: "Full",
+  privacyModeDefault: false,
+  lockBeforeDate: null,
+};
+
+function BridgeHarness() {
+  useSessionBridge();
+  return null;
+}
+
+describe("AutomationRulesPanel, PortabilityPanel, SettingsView & ScheduledDueNotice", () => {
+  const originalHasPointerCapture = Element.prototype.hasPointerCapture;
+  const originalReleasePointerCapture = Element.prototype.releasePointerCapture;
+  const originalScrollIntoView = HTMLElement.prototype.scrollIntoView;
+  const originalWindowScrollTo = window.scrollTo;
+
+  beforeEach(() => {
+    queryClient.clear();
+    mockRuntime.createdChannels.length = 0;
+
+    Element.prototype.hasPointerCapture = () => false;
+    Element.prototype.releasePointerCapture = () => {};
+    HTMLElement.prototype.scrollIntoView = () => {};
+    window.scrollTo = () => {};
+
+    useSessionStore.setState({
+      status: "unlocked",
+      session: {
+        vaultId: "vault-1",
+        vaultName: "Main Books",
+        filePath: "/tmp/main.finnca",
+        baseCurrency: "USD",
+        timeoutSeconds: 900,
+        accountCount: 4,
+      },
+      vaults: [],
+      activeVaultId: "vault-1",
+      warningSeconds: null,
+      lockReason: null,
+    });
+
+    useUiStore.setState({
+      activeRoute: "settings",
+      sidebarCollapsed: false,
+      privacyMode: false,
+      commandPaletteOpen: false,
+      vaultManagerOpen: false,
+      entryComposerOpen: false,
+      entryComposerMode: null,
+      entryComposerEditing: null,
+      entryComposerDuplicateSource: null,
+      entryComposerNonce: 0,
+      createAccountRequestNonce: 0,
+      pendingCreateAccount: false,
+      ledgerAccountPrefixFilter: null,
+      toasts: [],
+    });
+
+    vi.spyOn(commands, "listRules").mockResolvedValue({ status: "ok", data: SAMPLE_RULES });
+    vi.spyOn(commands, "listAccounts").mockResolvedValue({ status: "ok", data: TEST_ACCOUNTS });
+    vi.spyOn(commands, "listCurrencies").mockResolvedValue({ status: "ok", data: TEST_CURRENCIES });
+    vi.spyOn(commands, "listTags").mockResolvedValue({
+      status: "ok",
+      data: [{ id: "tag-1", name: "infra", colorToken: "info" }],
+    });
+    vi.spyOn(commands, "getSettings").mockResolvedValue({ status: "ok", data: SAMPLE_SETTINGS });
+  });
+
+  afterEach(() => {
+    vi.restoreAllMocks();
+    queryClient.clear();
+    Element.prototype.hasPointerCapture = originalHasPointerCapture;
+    Element.prototype.releasePointerCapture = originalReleasePointerCapture;
+    HTMLElement.prototype.scrollIntoView = originalScrollIntoView;
+    window.scrollTo = originalWindowScrollTo;
+  });
+
+  it("uses_vault_scoped_rules_query_key_and_supports_rules_crud", async () => {
+    expect(rulesListQueryKey("vault-1")[0]).toBe("rules");
+    expect(rulesListQueryKey("vault-1")).not.toEqual(rulesListQueryKey("vault-2"));
+
+    const user = userEvent.setup();
+    const upsertSpy = vi.spyOn(commands, "upsertRule").mockResolvedValue({
+      status: "ok",
+      data: {
+        id: "rule-2",
+        name: "Grocery Stores",
+        priority: 15,
+        matchField: "Any",
+        matchPattern: "wholefoods",
+        targetAccountId: "acc-exp",
+        targetAccountPath: "Expenses:Living:Misc",
+        tagNames: ["groceries"],
+        isActive: true,
+      },
+    });
+    const deleteSpy = vi.spyOn(commands, "deleteRule").mockResolvedValue({
+      status: "ok",
+      data: null,
+    });
+
+    render(
+      <QueryClientProvider client={queryClient}>
+        <AutomationRulesPanel />
+      </QueryClientProvider>,
+    );
+
+    expect(await screen.findByText("Cloud Vendors")).toBeInTheDocument();
+    expect(screen.getByText("P20")).toBeInTheDocument();
+    expect(screen.getByText("aws|hetzner")).toBeInTheDocument();
+
+    await user.click(screen.getByRole("button", { name: /New Rule/i }));
+    const dialog = await screen.findByRole("dialog");
+
+    await user.type(within(dialog).getByLabelText(/Rule Name/i), "Grocery Stores");
+    const priorityInput = within(dialog).getByLabelText(/Priority/i);
+    await user.clear(priorityInput);
+    await user.type(priorityInput, "15");
+    await user.type(within(dialog).getByLabelText(/Match Pattern/i), "wholefoods");
+    await user.click(within(dialog).getByRole("combobox", { name: /Target Account/i }));
+    await user.click(await screen.findByRole("option", { name: /Expenses.*Living.*Misc/i }));
+    const tagsInput = within(dialog).getByLabelText(/Rule tags/i);
+    await user.type(tagsInput, "groceries{enter}");
+    await user.click(within(dialog).getByRole("button", { name: /Create Rule/i }));
+
+    await waitFor(() => {
+      expect(upsertSpy).toHaveBeenCalledWith({
+        id: null,
+        name: "Grocery Stores",
+        priority: 15,
+        matchField: "Any",
+        matchPattern: "wholefoods",
+        targetAccountId: "acc-exp",
+        tagNames: ["groceries"],
+        isActive: true,
+      });
+    });
+
+    await user.click(await screen.findByRole("button", { name: /Delete rule Cloud Vendors/i }));
+    await waitFor(() => {
+      expect(deleteSpy).toHaveBeenCalledWith("rule-1");
+    });
+  });
+
+  it("rejects_automation_rule_priority_outside_i32_bounds", async () => {
+    const user = userEvent.setup();
+    const upsertSpy = vi.spyOn(commands, "upsertRule");
+
+    render(
+      <QueryClientProvider client={queryClient}>
+        <AutomationRulesPanel />
+      </QueryClientProvider>,
+    );
+
+    await screen.findByText("Cloud Vendors");
+    await user.click(screen.getByRole("button", { name: /New Rule/i }));
+    const dialog = await screen.findByRole("dialog");
+
+    await user.type(within(dialog).getByLabelText(/Rule Name/i), "Overflow Priority Rule");
+    const priorityInput = within(dialog).getByLabelText(/Priority/i);
+    await user.clear(priorityInput);
+    await user.type(priorityInput, "2147483648");
+    await user.type(within(dialog).getByLabelText(/Match Pattern/i), "overflow");
+    await user.click(within(dialog).getByRole("combobox", { name: /Target Account/i }));
+    await user.click(await screen.findByRole("option", { name: /Expenses.*Living.*Misc/i }));
+    await user.click(within(dialog).getByRole("button", { name: /Create Rule/i }));
+
+    expect(
+      await within(dialog).findByText(
+        /Priority must be a whole integer between -2147483648 and 2147483647\./i,
+      ),
+    ).toBeInTheDocument();
+    expect(upsertSpy).not.toHaveBeenCalled();
+  });
+
+  it("previews_and_streams_import_export_and_encrypted_backup_channels", async () => {
+    const user = userEvent.setup();
+    const pickOpenSpy = vi
+      .spyOn(commands, "pickOpenFile")
+      .mockResolvedValue({ status: "ok", data: "/tmp/bank-march.csv" });
+    const pickSaveSpy = vi
+      .spyOn(commands, "pickSaveFile")
+      .mockResolvedValueOnce({ status: "ok", data: "/tmp/exported-ledger.csv" })
+      .mockResolvedValueOnce({ status: "ok", data: "/tmp/main-backup.finnca" });
+
+    const previewSpy = vi.spyOn(commands, "previewImport").mockResolvedValue({
+      status: "ok",
+      data: {
+        format: "Csv",
+        headers: ["Date", "Description", "Amount"],
+        totalRows: 2,
+        duplicateCount: 1,
+        warnings: [],
+        rows: [
+          {
+            rowIndex: 0,
+            entryDate: "2026-03-01",
+            payee: "Hetzner Online",
+            description: "Cloud compute",
+            amountMinor: -45_00,
+            currencyCode: "USD",
+            suggestedAccountId: "acc-cloud",
+            suggestedAccountPath: "Expenses:Operations:Cloud",
+            suggestedTags: ["infra"],
+            isDuplicate: false,
+            matchedRuleName: "Cloud Vendors",
+          },
+          {
+            rowIndex: 1,
+            entryDate: "2026-03-02",
+            payee: "Acme Corp",
+            description: "Invoice 101",
+            amountMinor: 1_200_00,
+            currencyCode: "USD",
+            suggestedAccountId: null,
+            suggestedAccountPath: null,
+            suggestedTags: [],
+            isDuplicate: true,
+            matchedRuleName: null,
+          },
+        ],
+      },
+    });
+
+    const executeSpy = vi
+      .spyOn(commands, "executeImport")
+      .mockImplementation(async (_input, channel) => {
+        act(() => {
+          channel.onmessage({ processed: 1, total: 2, imported: 1, skippedDuplicates: 0 });
+          channel.onmessage({ processed: 2, total: 2, imported: 1, skippedDuplicates: 1 });
+        });
+        return {
+          status: "ok",
+          data: {
+            imported: 1,
+            skippedDuplicates: 1,
+            warnings: ["Row 3: skipped zero-amount row"],
+          },
+        };
+      });
+
+    const exportSpy = vi
+      .spyOn(commands, "exportLedger")
+      .mockImplementation(async (_format, path, channel) => {
+        act(() => {
+          channel.onmessage({ stage: "Writing CSV rows", percent: 100, outputPath: path });
+        });
+        return {
+          status: "ok",
+          data: { format: "Csv", outputPath: path, entryCount: 14 },
+        };
+      });
+
+    const backupSpy = vi
+      .spyOn(commands, "exportEncryptedBackup")
+      .mockImplementation(async (destPath, channel) => {
+        act(() => {
+          channel.onmessage({
+            stage: "Encrypted backup complete",
+            percent: 100,
+            outputPath: destPath,
+          });
+        });
+        return {
+          status: "ok",
+          data: { outputPath: destPath, sizeBytes: 16384, integrityVerified: true },
+        };
+      });
+
+    render(
+      <QueryClientProvider client={queryClient}>
+        <PortabilityPanel />
+      </QueryClientProvider>,
+    );
+
+    // Wait for accounts to load and fallback expense/income defaults to populate
+    await waitFor(() => {
+      expect(commands.listAccounts).toHaveBeenCalled();
+    });
+
+    await user.click(screen.getByRole("button", { name: /Browse\.\.\./i }));
+    expect(pickOpenSpy).toHaveBeenCalledWith({
+      title: "Select CSV Statement",
+      defaultName: null,
+      filters: [{ name: "CSV Statement", extensions: ["csv", "tsv", "txt"] }],
+    });
+    expect(screen.getByLabelText(/Source File Path/i)).toHaveValue("/tmp/bank-march.csv");
+
+    await user.click(screen.getByRole("combobox", { name: /^Source Account$/i }));
+    await user.click(await screen.findByRole("option", { name: /Assets.*Bank.*Mercury/i }));
+
+    await user.click(screen.getByRole("button", { name: /Preview Import/i }));
+    await waitFor(() => {
+      expect(previewSpy).toHaveBeenCalledWith({
+        format: "Csv",
+        filePath: "/tmp/bank-march.csv",
+        sourceAccountId: "acc-bank",
+        csvMapping: null,
+      });
+    });
+
+    expect(await screen.findByText("Cloud Vendors")).toBeInTheDocument();
+    expect(screen.getByText("-$45.00")).toBeInTheDocument();
+    expect(screen.getByText("1 duplicate(s)")).toBeInTheDocument();
+    expect(screen.getAllByText("Duplicate").length).toBeGreaterThanOrEqual(2);
+
+    await user.click(screen.getByRole("button", { name: /Run Import/i }));
+    await waitFor(() => {
+      expect(executeSpy).toHaveBeenCalledTimes(1);
+    });
+    const passedImportChannel = executeSpy.mock.calls[0]?.[1] as unknown as Channel<ImportProgress>;
+    expect(passedImportChannel).toBeInstanceOf(mockRuntime.MockChannel);
+    expect(
+      await screen.findByText(/Import finished: 1 entry\(ies\) saved, 1 duplicate\(s\) skipped\./i),
+    ).toBeInTheDocument();
+    expect(screen.getByText("1 warning(s)")).toBeInTheDocument();
+    expect(screen.getByText("Row 3: skipped zero-amount row")).toBeInTheDocument();
+
+    const saveAsButtons = screen.getAllByRole("button", { name: /Save As\.\.\./i });
+    await user.click(saveAsButtons[0] as HTMLElement);
+    expect(pickSaveSpy).toHaveBeenNthCalledWith(1, {
+      title: "Export Ledger (CSV)",
+      defaultName: "finnca-ledger.csv",
+      filters: [{ name: "CSV Ledger", extensions: ["csv"] }],
+    });
+    await user.click(screen.getByRole("button", { name: /^Export$/i }));
+    await waitFor(() => {
+      expect(exportSpy).toHaveBeenCalledWith(
+        "Csv",
+        "/tmp/exported-ledger.csv",
+        expect.any(mockRuntime.MockChannel),
+      );
+    });
+    expect(
+      await screen.findByText(/Exported 14 journal entry\(ies\) \(Csv\)/i),
+    ).toBeInTheDocument();
+
+    await user.click(saveAsButtons[1] as HTMLElement);
+    expect(pickSaveSpy).toHaveBeenNthCalledWith(2, {
+      title: "Save Encrypted Vault Backup",
+      defaultName: "main-books-backup.finnca",
+      filters: [{ name: "Finnca Encrypted Vault", extensions: ["finnca"] }],
+    });
+    await user.click(screen.getByRole("button", { name: /Export Encrypted Backup/i }));
+    await waitFor(() => {
+      expect(backupSpy).toHaveBeenCalledWith(
+        "/tmp/main-backup.finnca",
+        expect.any(mockRuntime.MockChannel),
+      );
+    });
+    expect(await screen.findByText("INTEGRITY VERIFIED")).toBeInTheDocument();
+    expect(screen.getByText(/16384 bytes/i)).toBeInTheDocument();
+  });
+
+  it("navigates_settings_tabs_and_displays_keyboard_shortcuts_cheatsheet", async () => {
+    const user = userEvent.setup();
+    render(
+      <QueryClientProvider client={queryClient}>
+        <SettingsView />
+      </QueryClientProvider>,
+    );
+
+    expect(await screen.findByText("Accounting & Multi-Currency Reporting")).toBeInTheDocument();
+
+    await user.click(screen.getByRole("tab", { name: /Automation Rules/i }));
+    expect(await screen.findByText("Payee & Description Automation Rules")).toBeInTheDocument();
+
+    await user.click(screen.getByRole("tab", { name: /Data & Portability/i }));
+    expect(await screen.findByText("Import Wizard")).toBeInTheDocument();
+
+    await user.click(screen.getByRole("tab", { name: /Interface & Shortcuts/i }));
+    expect(await screen.findByText("Keyboard Shortcuts")).toBeInTheDocument();
+    expect(screen.getByText("Toggle Privacy Mode masking")).toBeInTheDocument();
+    expect(screen.getByText("Go to Planning (Budgets & Scheduled)")).toBeInTheDocument();
+  });
+
+  it("pushes_toast_on_scheduled_due_notice_when_unlocked", async () => {
+    let listener: EventCallback<ScheduledDueNotice> | null = null;
+    vi.spyOn(events.vaultLocked, "listen").mockResolvedValue(() => {});
+    vi.spyOn(events.sessionTimeoutWarning, "listen").mockResolvedValue(() => {});
+    vi.spyOn(events.ledgerMutated, "listen").mockResolvedValue(() => {});
+    vi.spyOn(events.scheduledDueNotice, "listen").mockImplementation(async (cb) => {
+      listener = cb;
+      return () => {};
+    });
+
+    render(<BridgeHarness />);
+
+    await waitFor(() => {
+      expect(listener).not.toBeNull();
+    });
+
+    act(() => {
+      listener?.({ event: "scheduled-due-notice", id: 1, payload: { count: 3 } });
+    });
+
+    expect(useUiStore.getState().toasts).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          tone: "warning",
+          title: "3 scheduled transaction(s) due",
+        }),
+      ]),
+    );
+  });
+
+  it("defers_scheduled_due_notice_until_unlock_completes", async () => {
+    let listener: EventCallback<ScheduledDueNotice> | null = null;
+    vi.spyOn(events.vaultLocked, "listen").mockResolvedValue(() => {});
+    vi.spyOn(events.sessionTimeoutWarning, "listen").mockResolvedValue(() => {});
+    vi.spyOn(events.ledgerMutated, "listen").mockResolvedValue(() => {});
+    vi.spyOn(events.scheduledDueNotice, "listen").mockImplementation(async (cb) => {
+      listener = cb;
+      return () => {};
+    });
+
+    // Simulate an activation in flight: backend emits the notice before the
+    // unlock IPC response flips the client store to "unlocked".
+    useSessionStore.setState({ status: "locked", session: null });
+
+    render(<BridgeHarness />);
+
+    await waitFor(() => {
+      expect(listener).not.toBeNull();
+    });
+
+    act(() => {
+      listener?.({ event: "scheduled-due-notice", id: 1, payload: { count: 3 } });
+    });
+
+    expect(useUiStore.getState().toasts).toEqual([]);
+
+    act(() => {
+      useSessionStore.getState().setUnlocked({
+        vaultId: "vault-1",
+        vaultName: "Main Books",
+        filePath: "/tmp/main.finnca",
+        baseCurrency: "USD",
+        timeoutSeconds: 900,
+        accountCount: 4,
+      });
+    });
+
+    await waitFor(() => {
+      expect(useUiStore.getState().toasts).toEqual([
+        expect.objectContaining({ title: "3 scheduled transaction(s) due" }),
+      ]);
+    });
+  });
+
+  it("settings_danger_zone_requires_name_and_passphrase_then_deletes_vault_and_resets_session", async () => {
+    const user = userEvent.setup();
+    const deleteVaultSpy = vi
+      .spyOn(commands, "deleteVault")
+      .mockResolvedValueOnce({
+        status: "error",
+        error: { code: "InvalidPassphrase" },
+      })
+      .mockResolvedValueOnce({
+        status: "ok",
+        data: null,
+      });
+    vi.spyOn(commands, "listVaults").mockResolvedValue({ status: "ok", data: [] });
+
+    queryClient.setQueryData(["sensitive-cache"], [{ amount: 12345 }]);
+
+    render(
+      <QueryClientProvider client={queryClient}>
+        <SettingsView />
+      </QueryClientProvider>,
+    );
+
+    await screen.findByText("Accounting & Multi-Currency Reporting");
+    await user.click(screen.getByRole("tab", { name: /Security & Vault/i }));
+
+    expect(await screen.findByText("Danger Zone — Delete Active Vault")).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Delete Vault" }));
+
+    const dialog = await screen.findByRole("dialog");
+    const confirmButton = within(dialog).getByRole("button", { name: "Delete Vault Permanently" });
+    expect(confirmButton).toBeDisabled();
+
+    const nameInput = within(dialog).getByLabelText(/Type "Main Books" to confirm/i);
+    const passwordInput = within(dialog).getByLabelText(/Master Passphrase/i);
+
+    await user.type(nameInput, "Wrong Name");
+    await user.type(passwordInput, "wrong-secret");
+    expect(confirmButton).toBeDisabled();
+
+    await user.clear(nameInput);
+    await user.type(nameInput, "Main Books");
+    expect(confirmButton).toBeEnabled();
+
+    // First attempt returns InvalidPassphrase -> inline error shown, dialog stays open
+    await user.click(confirmButton);
+    expect(
+      await within(dialog).findByText(
+        "Incorrect master passphrase. Please check your entry and try again.",
+      ),
+    ).toBeInTheDocument();
+    expect(screen.getByRole("dialog")).toBeInTheDocument();
+
+    // Second attempt succeeds -> clears query cache, resets session to register, pushes toast
+    await user.clear(passwordInput);
+    await user.type(passwordInput, "correct-secret");
+    await user.click(confirmButton);
+
+    await waitFor(() => {
+      expect(deleteVaultSpy).toHaveBeenLastCalledWith("vault-1", "correct-secret", "Main Books");
+    });
+
+    await waitFor(() => {
+      expect(useSessionStore.getState().status).toBe("register");
+    });
+    expect(useSessionStore.getState().session).toBeNull();
+    expect(queryClient.getQueryData(["sensitive-cache"])).toBeUndefined();
+    expect(useUiStore.getState().toasts).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          title: "Vault deleted",
+        }),
+      ]),
+    );
+  });
+});

@@ -4,6 +4,7 @@ import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { App } from "@/App";
 import { evaluatePasswordStrength } from "@/features/auth/passwordStrength";
+import { VaultGate } from "@/features/auth/VaultGate";
 import { VaultManagerModal } from "@/features/auth/VaultManagerModal";
 import {
   type CurrencyDef,
@@ -208,7 +209,7 @@ describe("VaultGate, Auth Flows, VaultManagerModal & Settings", () => {
 
     render(<App />);
 
-    const passwordInput = await screen.findByLabelText(/Master Password/i);
+    const passwordInput = await screen.findByLabelText(/Master Passphrase/i);
     await waitFor(() => {
       expect(passwordInput).toHaveFocus();
     });
@@ -307,7 +308,7 @@ describe("VaultGate, Auth Flows, VaultManagerModal & Settings", () => {
 
     render(<App />);
 
-    const passwordInput = await screen.findByLabelText(/Master Password/i);
+    const passwordInput = await screen.findByLabelText(/Master Passphrase/i);
     await user.type(passwordInput, "valid-master-passphrase");
     await user.click(screen.getByRole("button", { name: "Unlock Vault" }));
 
@@ -324,6 +325,7 @@ describe("VaultGate, Auth Flows, VaultManagerModal & Settings", () => {
     });
 
     await user.click(screen.getByRole("radio", { name: /Strict Audit/i }));
+    await user.click(screen.getByRole("tab", { name: /Security & Vault/i }));
     await user.click(screen.getByRole("combobox", { name: "Session Timeout" }));
     await user.click(screen.getByRole("option", { name: "5 minutes" }));
 
@@ -372,6 +374,10 @@ describe("VaultGate, Auth Flows, VaultManagerModal & Settings", () => {
         accountCount: 6,
       },
     });
+    const pickOpenSpy = vi.spyOn(commands, "pickOpenFile").mockResolvedValue({
+      status: "ok",
+      data: "/tmp/archive.finnca",
+    });
 
     useSessionStore.setState({
       status: "locked",
@@ -394,10 +400,22 @@ describe("VaultGate, Auth Flows, VaultManagerModal & Settings", () => {
       expect(switchSpy).toHaveBeenCalledWith(SECONDARY_VAULT.id);
     });
 
-    useUiStore.setState({ vaultManagerOpen: true });
-    await user.click(screen.getByRole("button", { name: "Open Existing .finnca" }));
+    act(() => {
+      useUiStore.setState({ vaultManagerOpen: true });
+    });
+    await user.click(await screen.findByRole("button", { name: "Open Existing .finnca" }));
 
-    await user.type(screen.getByLabelText(/Vault File Path/i), "/tmp/archive.finnca");
+    await user.click(screen.getByRole("button", { name: /Browse/i }));
+    await waitFor(() => {
+      expect(pickOpenSpy).toHaveBeenCalledWith({
+        title: "Open Finnca Vault",
+        defaultName: null,
+        filters: [{ name: "Finnca Vault", extensions: ["finnca"] }],
+      });
+    });
+    expect(screen.getByLabelText(/Vault File Path/i)).toHaveValue("/tmp/archive.finnca");
+    expect(screen.getByLabelText(/Display Name/i)).toHaveValue("archive");
+    await user.clear(screen.getByLabelText(/Display Name/i));
     await user.type(screen.getByLabelText(/Display Name/i), "Archive");
     await user.type(screen.getByLabelText(/Master Password/i), "archive-passphrase-1");
     await user.click(screen.getByRole("button", { name: "Open & Unlock Vault" }));
@@ -453,7 +471,7 @@ describe("VaultGate, Auth Flows, VaultManagerModal & Settings", () => {
 
     render(<App />);
 
-    await user.type(await screen.findByLabelText(/Master Password/i), "old-passphrase");
+    await user.type(await screen.findByLabelText(/Master Passphrase/i), "old-passphrase");
     await user.click(screen.getByRole("button", { name: "Unlock Vault" }));
     await waitFor(() => {
       expect(screen.getByText("AES-256 UNLOCKED")).toBeInTheDocument();
@@ -464,6 +482,7 @@ describe("VaultGate, Auth Flows, VaultManagerModal & Settings", () => {
       expect(screen.getByRole("heading", { name: "Settings" })).toBeInTheDocument();
     });
 
+    await user.click(screen.getByRole("tab", { name: /Security & Vault/i }));
     await user.click(screen.getByRole("button", { name: "Run Integrity Audit" }));
     await waitFor(() => {
       expect(auditSpy).toHaveBeenCalledTimes(1);
@@ -502,7 +521,7 @@ describe("VaultGate, Auth Flows, VaultManagerModal & Settings", () => {
 
     render(<App />);
 
-    const passwordInput = await screen.findByLabelText(/Master Password/i);
+    const passwordInput = await screen.findByLabelText(/Master Passphrase/i);
     await user.type(passwordInput, "wrong-by-click");
     await user.click(screen.getByRole("button", { name: "Unlock Vault" }));
 
@@ -560,7 +579,7 @@ describe("VaultGate, Auth Flows, VaultManagerModal & Settings", () => {
 
     render(<App />);
 
-    await user.type(await screen.findByLabelText(/Master Password/i), "valid-master-passphrase");
+    await user.type(await screen.findByLabelText(/Master Passphrase/i), "valid-master-passphrase");
     await user.click(screen.getByRole("button", { name: "Unlock Vault" }));
 
     await waitFor(() => {
@@ -613,7 +632,7 @@ describe("VaultGate, Auth Flows, VaultManagerModal & Settings", () => {
 
     render(<App />);
 
-    await user.type(await screen.findByLabelText(/Master Password/i), "valid-master-passphrase");
+    await user.type(await screen.findByLabelText(/Master Passphrase/i), "valid-master-passphrase");
     await user.click(screen.getByRole("button", { name: "Unlock Vault" }));
 
     await waitFor(() => {
@@ -736,7 +755,7 @@ describe("VaultGate, Auth Flows, VaultManagerModal & Settings", () => {
 
     render(<App />);
 
-    await user.type(await screen.findByLabelText(/Master Password/i), "valid-master-passphrase");
+    await user.type(await screen.findByLabelText(/Master Passphrase/i), "valid-master-passphrase");
     await user.click(screen.getByRole("button", { name: "Unlock Vault" }));
 
     await waitFor(() => {
@@ -777,5 +796,56 @@ describe("VaultGate, Auth Flows, VaultManagerModal & Settings", () => {
     expect(screen.queryByRole("button", { name: "Reset" })).not.toBeInTheDocument();
     expect(useUiStore.getState().privacyMode).toBe(false);
     expect(screen.queryByText("PRIVACY ON")).not.toBeInTheDocument();
+  });
+
+  it("unlock_split_layout_renders_specs_lock_reason_and_missing_file_recovery", async () => {
+    const user = userEvent.setup();
+    const missingVault: VaultSummary_Serialize = {
+      ...ACTIVE_VAULT,
+      id: "vault-missing",
+      name: "Archived Ledger",
+      filePath: "/home/user/.local/share/finnca/vaults/archived.finnca",
+      fileExists: false,
+    };
+
+    vi.spyOn(commands, "listCurrencies").mockResolvedValue({
+      status: "ok",
+      data: TEST_CURRENCIES,
+    });
+
+    useSessionStore.setState({
+      status: "locked",
+      vaults: [missingVault],
+      activeVaultId: missingVault.id,
+      session: null,
+      warningSeconds: null,
+      lockReason: "Timeout",
+    });
+
+    render(
+      <QueryClientProvider client={queryClient}>
+        <VaultGate />
+      </QueryClientProvider>,
+    );
+
+    expect(await screen.findByText("LOCKED WORKSPACE")).toBeInTheDocument();
+    expect(screen.getByText("Locked automatically after inactivity")).toBeInTheDocument();
+    expect(screen.getByText("SQLCipher AES-256")).toBeInTheDocument();
+    expect(screen.getByText("FILE MISSING")).toBeInTheDocument();
+    expect(screen.getByText("…/vaults/archived.finnca")).toBeInTheDocument();
+    expect(screen.getByLabelText(/Master Passphrase/i)).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Unlock Vault" })).toBeDisabled();
+
+    await user.click(screen.getByRole("button", { name: "Open Vault Manager" }));
+    expect(useUiStore.getState().vaultManagerOpen).toBe(true);
+
+    act(() => {
+      useUiStore.getState().setVaultManagerOpen(false);
+    });
+
+    await user.click(screen.getByRole("button", { name: "New Vault" }));
+    expect(screen.getByText("VAULT INITIALIZATION")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Open existing .finnca file" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Back to Unlock" })).toBeInTheDocument();
   });
 });

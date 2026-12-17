@@ -4,6 +4,7 @@ import { Button } from "@/components/ui";
 import { performManualLock } from "@/hooks/useSessionBridge";
 import { commands } from "@/lib/bindings";
 import { formatCountdown } from "@/lib/format";
+import { DURATION_FAST, EASE_IN_EXPO, EASE_OUT_EXPO } from "@/lib/motion";
 import { useSessionStore } from "@/stores/sessionStore";
 
 export interface SessionTimeoutBannerProps {
@@ -46,8 +47,12 @@ export function SessionTimeoutBanner({ onLock }: SessionTimeoutBannerProps) {
           role="alert"
           initial={{ opacity: 0, height: 0 }}
           animate={{ opacity: 1, height: "auto" }}
-          exit={{ opacity: 0, height: 0 }}
-          transition={{ duration: 0.16, ease: [0.2, 0.8, 0.2, 1] }}
+          exit={{
+            opacity: 0,
+            height: 0,
+            transition: { duration: DURATION_FAST, ease: EASE_IN_EXPO },
+          }}
+          transition={{ duration: DURATION_FAST, ease: EASE_OUT_EXPO }}
           className="overflow-hidden border-b border-warning-border bg-warning-subtle"
         >
           <div className="flex flex-wrap items-center justify-between gap-3 px-4 py-1.5 text-xs text-warning">

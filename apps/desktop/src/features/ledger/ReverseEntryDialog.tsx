@@ -126,7 +126,7 @@ export function ReverseEntryDialog({
 
         <form onSubmit={(event) => void handleSubmit(event)} noValidate>
           <DialogBody className="space-y-4">
-            <div className="rounded-sm border border-hairline bg-canvas px-3 py-2.5 text-xs">
+            <div className="rounded-xs border border-hairline bg-canvas px-3 py-2.5 text-xs">
               <div className="flex items-center justify-between gap-2">
                 <span className="font-mono text-[10px] uppercase tracking-wider text-ink-muted">
                   Original Entry

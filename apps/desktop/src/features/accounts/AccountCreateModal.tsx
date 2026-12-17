@@ -258,7 +258,7 @@ export function AccountCreateModal({
               <div
                 role="radiogroup"
                 aria-label="Account Type"
-                className="grid grid-cols-5 gap-1 rounded-sm border border-hairline bg-canvas p-0.5"
+                className="grid grid-cols-5 gap-1 rounded-xs border border-hairline bg-canvas p-0.5"
               >
                 {USER_ACCOUNT_TYPES.map((item) => {
                   const selected = item.type === accountType;
@@ -366,7 +366,7 @@ export function AccountCreateModal({
                     }}
                     disabled={isSubmitting}
                     className={cn(
-                      "rounded-sm border px-2.5 py-1.5 text-left text-xs font-medium transition-colors duration-100 cursor-pointer",
+                      "rounded-xs border px-2.5 py-1.5 text-left text-xs font-medium transition-colors duration-100 cursor-pointer",
                       currencyMode === "multi"
                         ? "border-accent-border bg-accent-subtle text-ink"
                         : "border-hairline-strong bg-canvas text-ink-muted hover:text-ink",
@@ -386,7 +386,7 @@ export function AccountCreateModal({
                     }}
                     disabled={isSubmitting}
                     className={cn(
-                      "rounded-sm border px-2.5 py-1.5 text-left text-xs font-medium transition-colors duration-100 cursor-pointer",
+                      "rounded-xs border px-2.5 py-1.5 text-left text-xs font-medium transition-colors duration-100 cursor-pointer",
                       currencyMode === "pinned"
                         ? "border-accent-border bg-accent-subtle text-ink"
                         : "border-hairline-strong bg-canvas text-ink-muted hover:text-ink",
@@ -434,7 +434,7 @@ export function AccountCreateModal({
               />
             </div>
 
-            <div className="rounded-sm border border-hairline bg-canvas/60">
+            <div className="rounded-xs border border-hairline bg-canvas/60">
               <button
                 type="button"
                 aria-expanded={showOpeningBalance}
@@ -525,7 +525,7 @@ export function AccountCreateModal({
             {formError && (
               <div
                 role="alert"
-                className="rounded-sm border border-negative-border bg-negative-subtle px-3 py-2 text-xs text-negative"
+                className="rounded-xs border border-negative-border bg-negative-subtle px-3 py-2 text-xs text-negative"
               >
                 {formError}
               </div>

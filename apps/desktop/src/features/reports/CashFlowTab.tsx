@@ -1,4 +1,4 @@
-import { AccountPathDisplay, Button, Input, Panel, PanelBody, PanelHeader } from "@/components/ui";
+import { AccountPathDisplay, Button, Panel, PanelBody, PanelHeader } from "@/components/ui";
 import type { CashFlowStatementReport_Serialize, PathBreakdownItem } from "@/lib/bindings";
 import { cn } from "@/lib/cn";
 import { formatPercentageValue } from "@/lib/dates";
@@ -10,11 +10,6 @@ export interface CashFlowTabProps {
   isError: boolean;
   errorMessage?: string;
   onRetry: () => void;
-  dateFrom: string;
-  dateTo: string;
-  onDateFromChange: (value: string) => void;
-  onDateToChange: (value: string) => void;
-  onApplyPreset: (preset: "MTD" | "QTD" | "YTD") => void;
   privacyMode: boolean;
   onDrilldownPath: (accountPath: string) => void;
 }
@@ -56,7 +51,7 @@ function BreakdownPanel({
                   key={item.pathPrefix}
                   type="button"
                   onClick={() => onDrilldownPath(item.pathPrefix)}
-                  className="block w-full rounded-sm border border-transparent px-2 py-1.5 text-left transition-colors hover:border-hairline hover:bg-hover/60 cursor-pointer"
+                  className="block w-full rounded-xs border border-transparent px-2 py-1.5 text-left transition-colors hover:border-hairline hover:bg-hover/60 cursor-pointer"
                 >
                   <div className="flex items-center justify-between gap-2">
                     <AccountPathDisplay path={item.pathPrefix} className="min-w-0 flex-1" />
@@ -71,9 +66,9 @@ function BreakdownPanel({
                       </span>
                     </div>
                   </div>
-                  <div className="mt-1.5 h-1 w-full overflow-hidden rounded-full bg-canvas">
+                  <div className="mt-1.5 h-1 w-full overflow-hidden rounded-xs bg-canvas">
                     <div
-                      className={cn("h-full rounded-full transition-all", barToneClass)}
+                      className={cn("h-full rounded-none transition-all", barToneClass)}
                       style={{ width: `${privacyMode ? 35 : widthPct}%` }}
                     />
                   </div>
@@ -98,70 +93,15 @@ export function CashFlowTab({
   isError,
   errorMessage,
   onRetry,
-  dateFrom,
-  dateTo,
-  onDateFromChange,
-  onDateToChange,
-  onApplyPreset,
   privacyMode,
   onDrilldownPath,
 }: CashFlowTabProps) {
   return (
     <div className="space-y-4">
-      <div className="flex flex-wrap items-end justify-between gap-3 rounded-md border border-hairline bg-surface px-4 py-3">
-        <div className="flex flex-wrap items-end gap-3">
-          <div className="space-y-1">
-            <label
-              htmlFor="cashflow-date-from"
-              className="block font-mono text-[10px] uppercase tracking-wider text-ink-muted"
-            >
-              From Date
-            </label>
-            <Input
-              id="cashflow-date-from"
-              type="date"
-              inputSize="sm"
-              mono
-              value={dateFrom}
-              onChange={(event) => onDateFromChange(event.target.value)}
-            />
-          </div>
-          <div className="space-y-1">
-            <label
-              htmlFor="cashflow-date-to"
-              className="block font-mono text-[10px] uppercase tracking-wider text-ink-muted"
-            >
-              To Date
-            </label>
-            <Input
-              id="cashflow-date-to"
-              type="date"
-              inputSize="sm"
-              mono
-              value={dateTo}
-              onChange={(event) => onDateToChange(event.target.value)}
-            />
-          </div>
-          <div className="flex items-center gap-1">
-            {(["MTD", "QTD", "YTD"] as const).map((preset) => (
-              <Button
-                key={preset}
-                type="button"
-                size="xs"
-                variant="secondary"
-                onClick={() => onApplyPreset(preset)}
-              >
-                <span className="font-mono">{preset}</span>
-              </Button>
-            ))}
-          </div>
-        </div>
-      </div>
-
       {isError && (
         <div
           role="alert"
-          className="flex items-center justify-between gap-3 rounded-sm border border-negative-border bg-negative-subtle px-3.5 py-2.5 text-xs text-negative"
+          className="flex items-center justify-between gap-3 rounded-xs border border-negative-border bg-negative-subtle px-3.5 py-2.5 text-xs text-negative"
         >
           <span>{errorMessage ?? "Failed to compute Cash Flow Statement."}</span>
           <Button size="xs" variant="secondary" onClick={onRetry}>

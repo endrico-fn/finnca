@@ -62,7 +62,7 @@ export function Button({
   const spinnerSize = size === "xs" ? "h-3 w-3" : "h-3.5 w-3.5";
 
   const sharedClassName = cn(
-    "inline-flex items-center justify-center gap-1.5 rounded-sm border font-medium whitespace-nowrap select-none transition-colors duration-100 cursor-pointer",
+    "inline-flex items-center justify-center gap-1.5 rounded-xs border font-medium whitespace-nowrap select-none transition-colors duration-100 cursor-pointer",
     "focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-accent focus-visible:ring-offset-1 focus-visible:ring-offset-canvas",
     "disabled:cursor-not-allowed disabled:opacity-45",
     VARIANT_CLASSES[variant],

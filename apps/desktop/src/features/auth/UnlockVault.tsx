@@ -1,38 +1,66 @@
-import { AlertTriangle, Database, FolderCog, KeyRound, Plus } from "lucide-react";
+import { AlertTriangle, Database, FolderCog, KeyRound, Lock, Plus } from "lucide-react";
 import { motion } from "motion/react";
 import { type FormEvent, useEffect, useRef, useState } from "react";
-import {
-  Badge,
-  Button,
-  FieldError,
-  FieldLabel,
-  Panel,
-  PanelBody,
-  PanelHeader,
-} from "@/components/ui";
-import { commands, type VaultSummary_Serialize } from "@/lib/bindings";
-import { cn } from "@/lib/cn";
+import { formatLockReason } from "@/components/shell/navigation";
+import { Button, FieldError, FieldLabel, Status } from "@/components/ui";
+import { commands, type LockReason, type VaultSummary_Serialize } from "@/lib/bindings";
 import { formatFinncaError } from "@/lib/format";
+import { DURATION_BASE, EASE_OUT_EXPO } from "@/lib/motion";
 import { queryClient } from "@/lib/queryClient";
 import { useSessionStore } from "@/stores/sessionStore";
 import { useUiStore } from "@/stores/uiStore";
+import { type AuthSpecRow, AuthSplitLayout } from "./AuthSplitLayout";
 import { PasswordInput } from "./PasswordInput";
 
 export interface UnlockVaultProps {
+  lockReason?: LockReason | null;
   className?: string;
 }
 
+const UNLOCK_SPECS: readonly AuthSpecRow[] = [
+  { label: "ENCRYPTION", value: "SQLCipher AES-256", accent: true },
+  { label: "MEMORY", value: "Session cache purged" },
+  { label: "VAULT FILE", value: "Local encrypted container" },
+];
+
+function shortenVaultPath(filePath: string): string {
+  const normalized = filePath.replaceAll("\\", "/");
+  const segments = normalized.split("/").filter((segment) => segment.length > 0);
+  if (segments.length <= 3) {
+    return filePath;
+  }
+  return `…/${segments.slice(-2).join("/")}`;
+}
+
+function formatLastOpened(isoTimestamp: string | null): string {
+  if (!isoTimestamp) {
+    return "Never opened";
+  }
+  const parsed = new Date(isoTimestamp);
+  if (Number.isNaN(parsed.getTime())) {
+    return isoTimestamp;
+  }
+  const year = parsed.getUTCFullYear();
+  const month = String(parsed.getUTCMonth() + 1).padStart(2, "0");
+  const day = String(parsed.getUTCDate()).padStart(2, "0");
+  const hours = String(parsed.getUTCHours()).padStart(2, "0");
+  const minutes = String(parsed.getUTCMinutes()).padStart(2, "0");
+  return `${year}-${month}-${day} ${hours}:${minutes} UTC`;
+}
+
 /**
- * Returning-user vault unlock card rendered inside `LockCurtain`. Verifies the
- * master passphrase over Tauri IPC and shakes horizontally on invalid entry.
+ * Returning-user vault unlock screen rendered inside `LockCurtain`. Verifies
+ * the master passphrase over Tauri IPC and shakes horizontally on invalid entry.
  */
-export function UnlockVault({ className }: UnlockVaultProps) {
+export function UnlockVault({ lockReason, className }: UnlockVaultProps) {
   const vaults = useSessionStore((state) => state.vaults);
   const activeVaultId = useSessionStore((state) => state.activeVaultId);
+  const storeLockReason = useSessionStore((state) => state.lockReason);
   const setUnlocked = useSessionStore((state) => state.setUnlocked);
   const setStatus = useSessionStore((state) => state.setStatus);
   const setVaultManagerOpen = useUiStore((state) => state.setVaultManagerOpen);
 
+  const resolvedReason = lockReason !== undefined ? lockReason : storeLockReason;
   const activeVault = vaults.find((vault) => vault.id === activeVaultId) ?? vaults[0] ?? null;
 
   const [password, setPassword] = useState("");
@@ -117,114 +145,174 @@ export function UnlockVault({ className }: UnlockVaultProps) {
 
   const fileMissing = activeVault !== null && !activeVault.fileExists;
 
-  return (
-    <div className={cn("w-full", className)}>
-      <Panel>
-        <PanelHeader
-          title={
-            <span className="inline-flex items-center gap-2">
-              <Database aria-hidden="true" className="h-3.5 w-3.5 text-accent" strokeWidth={1.5} />
-              <span>{activeVault ? activeVault.name : "No Active Vault"}</span>
-            </span>
-          }
-          description={
-            activeVault ? (
-              <span title={activeVault.filePath} className="block truncate font-mono text-[11px]">
-                {activeVault.filePath}
-              </span>
-            ) : (
-              "Create or open a .finnca vault file to continue."
-            )
-          }
-          actions={
-            activeVault ? (
-              <Badge tone={fileMissing ? "negative" : "accent"} mono size="xs">
-                {fileMissing ? "MISSING" : "AES-256"}
-              </Badge>
-            ) : null
-          }
-        />
+  const statusBlock = (
+    <div className="flex items-center gap-2 rounded-xs border border-hairline bg-canvas px-3 py-2">
+      <Lock aria-hidden="true" className="h-3.5 w-3.5 shrink-0 text-accent" strokeWidth={1.5} />
+      <span className="font-mono text-[11px] leading-snug text-ink-secondary">
+        {formatLockReason(resolvedReason)}
+      </span>
+    </div>
+  );
 
-        <PanelBody>
-          {fileMissing && (
-            <div
-              role="alert"
-              className="mb-4 flex items-start gap-2 rounded-sm border border-negative-border bg-negative-subtle px-3 py-2 text-xs text-negative"
-            >
-              <AlertTriangle aria-hidden="true" className="mt-0.5 h-3.5 w-3.5 shrink-0" />
+  const asideFooter = (
+    <div className="grid grid-cols-2 gap-2">
+      <Button
+        type="button"
+        variant="secondary"
+        size="sm"
+        leftIcon={<FolderCog className="h-3.5 w-3.5" />}
+        onClick={() => setVaultManagerOpen(true)}
+        className="w-full"
+      >
+        Manage Vaults
+      </Button>
+
+      <Button
+        type="button"
+        variant="ghost"
+        size="sm"
+        leftIcon={<Plus className="h-3.5 w-3.5" />}
+        onClick={() => setStatus("register")}
+        className="w-full"
+      >
+        New Vault
+      </Button>
+    </div>
+  );
+
+  return (
+    <AuthSplitLayout
+      eyebrow="LOCKED WORKSPACE"
+      statusBlock={statusBlock}
+      specs={UNLOCK_SPECS}
+      asideFooter={asideFooter}
+      className={className}
+    >
+      <motion.div
+        initial={{ opacity: 0, y: 6 }}
+        animate={{ opacity: 1, y: 0 }}
+        transition={{ duration: DURATION_BASE, ease: EASE_OUT_EXPO }}
+        className="space-y-5"
+      >
+        <div className="space-y-3">
+          <p className="font-mono text-[10px] font-medium uppercase tracking-[0.14em] text-accent">
+            SESSION AUTHENTICATION
+          </p>
+
+          <div className="rounded-xs border border-hairline bg-surface p-4">
+            <div className="flex items-center justify-between gap-3">
+              <div className="flex min-w-0 items-center gap-2.5">
+                <div className="flex h-7 w-7 shrink-0 items-center justify-center rounded-xs border border-hairline-strong bg-canvas text-accent">
+                  <Database aria-hidden="true" className="h-3.5 w-3.5" strokeWidth={1.5} />
+                </div>
+                <h1 className="truncate text-base font-semibold tracking-tight text-ink">
+                  {activeVault ? activeVault.name : "No Active Vault"}
+                </h1>
+              </div>
+
+              <Status
+                tone={fileMissing ? "negative" : "neutral"}
+                label={fileMissing ? "FILE MISSING" : "LOCKED"}
+              />
+            </div>
+
+            {activeVault ? (
+              <dl className="mt-3 space-y-1.5 border-t border-hairline pt-2.5 font-mono text-[11px]">
+                <div className="flex items-baseline justify-between gap-4">
+                  <dt className="shrink-0 uppercase tracking-[0.06em] text-ink-muted">Path</dt>
+                  <dd
+                    title={activeVault.filePath}
+                    className="truncate text-right text-ink-secondary"
+                  >
+                    {shortenVaultPath(activeVault.filePath)}
+                  </dd>
+                </div>
+                <div className="flex items-baseline justify-between gap-4">
+                  <dt className="shrink-0 uppercase tracking-[0.06em] text-ink-muted">
+                    Last opened
+                  </dt>
+                  <dd className="truncate text-right text-ink-secondary tabular-nums">
+                    {formatLastOpened(activeVault.lastOpenedAt)}
+                  </dd>
+                </div>
+              </dl>
+            ) : (
+              <p className="mt-2.5 border-t border-hairline pt-2.5 text-xs text-ink-muted">
+                Create or open a `.finnca` vault file to continue.
+              </p>
+            )}
+          </div>
+        </div>
+
+        {fileMissing && (
+          <div
+            role="alert"
+            className="flex items-start justify-between gap-3 rounded-xs border border-negative-border bg-negative-subtle p-3.5 text-xs text-negative"
+          >
+            <div className="flex items-start gap-2.5">
+              <AlertTriangle aria-hidden="true" className="mt-0.5 h-4 w-4 shrink-0" />
               <div>
                 <p className="font-medium">Vault file missing on disk</p>
-                <p className="mt-0.5 text-[11px] text-ink-secondary">
-                  The file at the registered path could not be found. Use Manage Vaults to switch
-                  vaults or locate the `.finnca` file.
+                <p className="mt-0.5 text-[11px] leading-relaxed text-ink-secondary">
+                  The registered `.finnca` file could not be located. Switch vaults or re-import the
+                  vault file from Vault Manager.
                 </p>
               </div>
             </div>
-          )}
-
-          <form onSubmit={(event) => void handleSubmit(event)} noValidate className="space-y-4">
-            <motion.div
-              animate={shaking ? { x: [0, -6, 6, -4, 4, 0] } : { x: 0 }}
-              transition={{ duration: 0.28, ease: [0.2, 0.8, 0.2, 1] }}
-              onAnimationComplete={() => setShaking(false)}
-              className="space-y-1.5"
-            >
-              <FieldLabel htmlFor="unlock-master-password" required>
-                Master Password
-              </FieldLabel>
-              <PasswordInput
-                ref={passwordInputRef}
-                id="unlock-master-password"
-                autoFocus
-                value={password}
-                onChange={(event) => {
-                  setPassword(event.target.value);
-                  if (errorMessage) {
-                    setErrorMessage(null);
-                  }
-                }}
-                placeholder="Enter master passphrase"
-                invalid={Boolean(errorMessage)}
-                disabled={!activeVault || fileMissing || isUnlocking}
-              />
-              <FieldError>{errorMessage}</FieldError>
-            </motion.div>
-
             <Button
-              type="submit"
-              variant="primary"
-              loading={isUnlocking}
-              disabled={!activeVault || fileMissing}
-              leftIcon={<KeyRound className="h-3.5 w-3.5" />}
-              className="w-full"
+              type="button"
+              variant="secondary"
+              size="xs"
+              onClick={() => setVaultManagerOpen(true)}
+              className="shrink-0"
             >
-              Unlock Vault
+              Open Vault Manager
             </Button>
-          </form>
-        </PanelBody>
-      </Panel>
+          </div>
+        )}
 
-      <div className="mt-3 flex items-center justify-between gap-2 px-1">
-        <Button
-          type="button"
-          variant="ghost"
-          size="sm"
-          leftIcon={<FolderCog className="h-3.5 w-3.5" />}
-          onClick={() => setVaultManagerOpen(true)}
+        <motion.form
+          onSubmit={(event) => void handleSubmit(event)}
+          noValidate
+          animate={shaking ? { x: [0, -6, 6, -4, 4, 0] } : { x: 0 }}
+          transition={{ duration: 0.28, ease: EASE_OUT_EXPO }}
+          onAnimationComplete={() => setShaking(false)}
+          className="space-y-4"
         >
-          Manage Vaults
-        </Button>
+          <div className="space-y-1.5">
+            <FieldLabel htmlFor="unlock-master-password" required>
+              Master Passphrase
+            </FieldLabel>
+            <PasswordInput
+              ref={passwordInputRef}
+              id="unlock-master-password"
+              autoFocus
+              value={password}
+              onChange={(event) => {
+                setPassword(event.target.value);
+                if (errorMessage) {
+                  setErrorMessage(null);
+                }
+              }}
+              placeholder="Enter master passphrase"
+              invalid={Boolean(errorMessage)}
+              disabled={!activeVault || fileMissing || isUnlocking}
+            />
+            <FieldError>{errorMessage}</FieldError>
+          </div>
 
-        <Button
-          type="button"
-          variant="ghost"
-          size="sm"
-          leftIcon={<Plus className="h-3.5 w-3.5" />}
-          onClick={() => setStatus("register")}
-        >
-          Create New Vault
-        </Button>
-      </div>
-    </div>
+          <Button
+            type="submit"
+            variant="primary"
+            loading={isUnlocking}
+            disabled={!activeVault || fileMissing}
+            leftIcon={<KeyRound className="h-3.5 w-3.5" />}
+            className="h-9 w-full"
+          >
+            Unlock Vault
+          </Button>
+        </motion.form>
+      </motion.div>
+    </AuthSplitLayout>
   );
 }

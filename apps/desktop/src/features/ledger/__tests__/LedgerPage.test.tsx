@@ -3,6 +3,7 @@ import { act, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { useState } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { AppShell } from "@/components/shell";
 import {
   ACCOUNTS_QUERY_KEY,
   accountDetailQueryKey,
@@ -15,6 +16,7 @@ import {
   LedgerPage,
   ledgerEntryQueryKey,
   ledgerPageQueryKey,
+  NewEntryModal,
   TAGS_QUERY_KEY,
   tagsQueryKey,
   toLedgerQueryFilter,
@@ -260,6 +262,7 @@ function renderLedgerPage() {
   return render(
     <QueryClientProvider client={queryClient}>
       <LedgerPage baseCurrency="IDR" />
+      <NewEntryModal />
     </QueryClientProvider>,
   );
 }
@@ -320,8 +323,11 @@ describe("LedgerPage Virtualized Workbench", () => {
       privacyMode: false,
       commandPaletteOpen: false,
       vaultManagerOpen: false,
-      quickEntryFocusNonce: 0,
-      pendingQuickEntryFocus: false,
+      entryComposerOpen: false,
+      entryComposerMode: null,
+      entryComposerEditing: null,
+      entryComposerDuplicateSource: null,
+      entryComposerNonce: 0,
       createAccountRequestNonce: 0,
       pendingCreateAccount: false,
       ledgerAccountPrefixFilter: null,
@@ -380,30 +386,35 @@ describe("LedgerPage Virtualized Workbench", () => {
 
     renderLedgerPage();
 
+    await user.click(screen.getByRole("button", { name: /New Entry/i }));
+
+    const dialog = await screen.findByRole("dialog");
     await waitFor(() => {
-      expect(screen.getByRole("combobox", { name: "From account" })).toBeInTheDocument();
+      expect(within(dialog).getByRole("combobox", { name: "From account" })).toBeInTheDocument();
     });
 
-    await user.click(screen.getByRole("combobox", { name: "From account" }));
+    await user.click(within(dialog).getByRole("combobox", { name: "From account" }));
     await user.click(screen.getByRole("option", { name: /Assets.*Bank.*BCA/i }));
 
-    await user.click(screen.getByRole("combobox", { name: "To account" }));
+    await user.click(within(dialog).getByRole("combobox", { name: "To account" }));
     await user.click(screen.getByRole("option", { name: /Expenses.*Business.*Cloud/i }));
 
-    const dateInput = screen.getByLabelText(/^Date/i) as HTMLInputElement;
+    const dateInput = within(dialog).getByLabelText(/^Date/i) as HTMLInputElement;
     const expectedDate = dateInput.value;
     expect(expectedDate).toMatch(/^\d{4}-\d{2}-\d{2}$/);
 
-    await user.type(screen.getByLabelText(/^Payee/i), "DigitalOcean");
-    await user.type(screen.getByLabelText(/^Description/i), "Droplet cluster");
-    await user.type(screen.getByLabelText(/^Amount/i), "45000 + 12500");
+    await user.type(within(dialog).getByLabelText(/^Payee/i), "DigitalOcean");
+    await user.type(within(dialog).getByLabelText(/^Description/i), "Droplet cluster");
+    await user.type(within(dialog).getByLabelText(/^Amount/i), "45000 + 12500");
 
     await waitFor(() => {
       expect(evalSpy).toHaveBeenCalledWith("45000 + 12500", 0);
     });
-    expect(await screen.findByText(/=\s*Rp 57,500/)).toBeInTheDocument();
+    expect(await within(dialog).findByText(/=\s*Rp 57,500/)).toBeInTheDocument();
 
-    await user.click(screen.getByRole("button", { name: /Post/i }));
+    // Keep modal open after posting so we can immediately test Transfer FX strip
+    await user.click(within(dialog).getByRole("checkbox", { name: /Keep open after posting/i }));
+    await user.click(within(dialog).getByRole("button", { name: /Post/i }));
 
     await waitFor(() => {
       expect(createQuickSpy).toHaveBeenCalledTimes(1);
@@ -426,18 +437,22 @@ describe("LedgerPage Virtualized Workbench", () => {
       idempotencyKey: null,
     });
 
-    // Switch to Transfer from USD account to IDR account -> FX strip renders automatically
-    await user.click(screen.getByRole("tab", { name: "Transfer" }));
+    // Modal stays open with cleared fields
+    expect(screen.getByRole("dialog")).toBeInTheDocument();
+    expect((within(dialog).getByLabelText(/^Payee/i) as HTMLInputElement).value).toBe("");
 
-    await user.click(screen.getByRole("combobox", { name: "From account" }));
+    // Switch to Transfer from USD account to IDR account -> FX strip renders automatically
+    await user.click(within(dialog).getByRole("tab", { name: "Transfer" }));
+
+    await user.click(within(dialog).getByRole("combobox", { name: "From account" }));
     await user.click(screen.getByRole("option", { name: /Assets.*Bank.*Wise.*USD/i }));
 
-    await user.click(screen.getByRole("combobox", { name: "To account" }));
+    await user.click(within(dialog).getByRole("combobox", { name: "To account" }));
     await user.click(screen.getByRole("option", { name: /Assets.*Bank.*BCA/i }));
 
-    expect(await screen.findByText("FX Clearing: USD → IDR")).toBeInTheDocument();
-    expect(screen.getByLabelText(/Target Amount \(IDR\)/i)).toBeInTheDocument();
-    expect(screen.getByLabelText(/FX Rate \(1 USD = \? IDR\)/i)).toBeInTheDocument();
+    expect(await within(dialog).findByText("FX Clearing: USD → IDR")).toBeInTheDocument();
+    expect(within(dialog).getByLabelText(/Target Amount \(IDR\)/i)).toBeInTheDocument();
+    expect(within(dialog).getByLabelText(/FX Rate \(1 USD = \? IDR\)/i)).toBeInTheDocument();
   });
 
   it("split_journal_mode_blocks_unbalanced_and_posts_when_zero_sum", async () => {
@@ -461,52 +476,55 @@ describe("LedgerPage Virtualized Workbench", () => {
 
     renderLedgerPage();
 
-    await waitFor(() => {
-      expect(screen.getByRole("button", { name: /Split Mode/i })).toBeInTheDocument();
-    });
+    await user.click(screen.getByRole("button", { name: /New Entry/i }));
+    const dialog = await screen.findByRole("dialog");
 
-    // Activate via Shift+J shortcut
+    // Activate Split mode via Shift+J shortcut inside modal
     await user.keyboard("{Shift>}J{/Shift}");
 
-    const postButton = await screen.findByRole("button", { name: "Post Entry" });
+    const postButton = await within(dialog).findByRole("button", { name: "Post Entry" });
     expect(postButton).toBeDisabled();
 
-    const dateInput = screen.getByLabelText(/^Date/i) as HTMLInputElement;
+    const dateInput = within(dialog).getByLabelText(/^Date/i) as HTMLInputElement;
     const expectedDate = dateInput.value;
 
-    await user.type(screen.getByLabelText(/^Payee/i), "Cloud Provider");
-    await user.type(screen.getByLabelText(/^Description/i), "Multi-line cloud split");
+    await user.type(within(dialog).getByLabelText(/^Payee/i), "Cloud Provider");
+    await user.type(within(dialog).getByLabelText(/^Description/i), "Multi-line cloud split");
 
     // Line 1: Expense debit 100.00 USD
-    await user.click(screen.getByRole("combobox", { name: "Line 1 account" }));
+    await user.click(within(dialog).getByRole("combobox", { name: "Line 1 account" }));
     await user.click(screen.getByRole("option", { name: /Expenses.*Business.*Cloud/i }));
 
-    await user.click(screen.getByRole("combobox", { name: "Line 1 currency" }));
+    await user.click(within(dialog).getByRole("combobox", { name: "Line 1 currency" }));
     await user.click(screen.getByRole("option", { name: /USD.*US Dollar/i }));
 
-    await user.type(screen.getByLabelText("Line 1 debit"), "100.00");
+    await user.type(within(dialog).getByLabelText("Line 1 debit"), "100.00");
 
     // Line 2: Wise USD credit 40.00 (unbalanced)
-    await user.click(screen.getByRole("combobox", { name: "Line 2 account" }));
+    await user.click(within(dialog).getByRole("combobox", { name: "Line 2 account" }));
     await user.click(screen.getByRole("option", { name: /Assets.*Bank.*Wise.*USD/i }));
 
-    const line2Credit = screen.getByLabelText("Line 2 credit");
+    const line2Credit = within(dialog).getByLabelText("Line 2 credit");
     await user.type(line2Credit, "40.00");
 
-    expect(screen.getByText(/USD Δ \+/)).toBeInTheDocument();
+    expect(within(dialog).getByText(/USD Δ \+/)).toBeInTheDocument();
     expect(postButton).toBeDisabled();
 
     // Balance Line 2 credit to 100.00
     await user.clear(line2Credit);
     await user.type(line2Credit, "100.00");
 
-    expect(await screen.findByText(/USD Δ 0\.00 ✓/)).toBeInTheDocument();
+    expect(await within(dialog).findByText(/USD Δ 0\.00 ✓/)).toBeInTheDocument();
     expect(postButton).toBeEnabled();
 
     await user.click(postButton);
 
     await waitFor(() => {
       expect(createSplitSpy).toHaveBeenCalledTimes(1);
+    });
+    // Modal closes automatically when "Keep open after posting" is unchecked
+    await waitFor(() => {
+      expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
     });
 
     expect(createSplitSpy).toHaveBeenCalledWith({
@@ -838,12 +856,14 @@ describe("LedgerPage Virtualized Workbench", () => {
       expect(postDraftSpy).toHaveBeenCalledWith("entry-draft-1");
     });
 
-    // Edit populates SplitJournalComposer and calls updateEntry
+    // Edit opens NewEntryModal in Split Edit mode and calls updateEntry
     await user.click(within(drawer).getByRole("button", { name: "Edit" }));
-    const descField = await screen.findByLabelText(/^Description$/i);
+    const editDialog = await screen.findByRole("dialog");
+    expect(within(editDialog).getByText("Edit Journal Entry")).toBeInTheDocument();
+    const descField = await within(editDialog).findByLabelText(/^Description$/i);
     await user.clear(descField);
     await user.type(descField, "Pending Cloud Invoice Updated");
-    await user.click(screen.getByRole("button", { name: "Save Changes" }));
+    await user.click(within(editDialog).getByRole("button", { name: "Save Changes" }));
 
     await waitFor(() => {
       expect(updateEntrySpy).toHaveBeenCalledWith(
@@ -855,17 +875,30 @@ describe("LedgerPage Virtualized Workbench", () => {
         }),
       );
     });
+    await waitFor(() => {
+      expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+    });
 
-    // Duplicate loads into QuickInputBar
+    // Duplicate opens NewEntryModal seeded into Quick mode
+    const table = screen.getByRole("table");
+    await user.click(within(table).getByText("Pending Cloud Invoice"));
     const reopenedDrawer = await screen.findByRole("complementary");
     await user.click(within(reopenedDrawer).getByRole("button", { name: "Duplicate" }));
+    const duplicateDialog = await screen.findByRole("dialog");
     await waitFor(() => {
-      expect((screen.getByLabelText(/^Payee/i) as HTMLInputElement).value).toBe("Hetzner");
-      expect((screen.getByLabelText(/^Amount/i) as HTMLInputElement).value).toBe("50.00");
+      expect((within(duplicateDialog).getByLabelText(/^Payee/i) as HTMLInputElement).value).toBe(
+        "Hetzner",
+      );
+      expect((within(duplicateDialog).getByLabelText(/^Amount/i) as HTMLInputElement).value).toBe(
+        "50.00",
+      );
+    });
+    await user.click(within(duplicateDialog).getByRole("button", { name: "Close dialog" }));
+    await waitFor(() => {
+      expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
     });
 
     // Delete with inline confirmation
-    const table = screen.getByRole("table");
     await user.click(within(table).getByText("Pending Cloud Invoice"));
     const drawerForDelete = await screen.findByRole("complementary");
     await user.click(within(drawerForDelete).getByRole("button", { name: "Delete" }));
@@ -885,30 +918,33 @@ describe("LedgerPage Virtualized Workbench", () => {
 
     renderLedgerPage();
 
+    await user.click(screen.getByRole("button", { name: /New Entry/i }));
+    const dialog = await screen.findByRole("dialog");
+
     await waitFor(() => {
-      expect(screen.getByRole("tab", { name: "Income" })).toBeInTheDocument();
+      expect(within(dialog).getByRole("tab", { name: "Income" })).toBeInTheDocument();
     });
 
-    await user.click(screen.getByRole("tab", { name: "Income" }));
+    await user.click(within(dialog).getByRole("tab", { name: "Income" }));
 
-    await user.click(screen.getByRole("combobox", { name: "From account" }));
+    await user.click(within(dialog).getByRole("combobox", { name: "From account" }));
     await user.click(screen.getByRole("option", { name: /Income.*Consulting/i }));
 
-    await user.click(screen.getByRole("combobox", { name: "To account" }));
+    await user.click(within(dialog).getByRole("combobox", { name: "To account" }));
     await user.click(screen.getByRole("option", { name: /Assets.*Bank.*BCA/i }));
 
     // Income:Consulting is multi-currency -> Currency combobox is enabled and can pick EUR
-    const currencyCombo = screen.getByRole("combobox", { name: "Source currency" });
+    const currencyCombo = within(dialog).getByRole("combobox", { name: "Source currency" });
     expect(currencyCombo).toBeEnabled();
     await user.click(currencyCombo);
     await user.click(screen.getByRole("option", { name: /EUR.*Euro/i }));
 
-    expect(await screen.findByText("FX Clearing: EUR → IDR")).toBeInTheDocument();
+    expect(await within(dialog).findByText("FX Clearing: EUR → IDR")).toBeInTheDocument();
 
-    await user.type(screen.getByLabelText(/^Amount/i), "100.00");
-    await user.type(screen.getByLabelText(/FX Rate \(1 EUR = \? IDR\)/i), "17500");
+    await user.type(within(dialog).getByLabelText(/^Amount/i), "100.00");
+    await user.type(within(dialog).getByLabelText(/FX Rate \(1 EUR = \? IDR\)/i), "17500");
 
-    await user.click(screen.getByRole("button", { name: "Save Draft" }));
+    await user.click(within(dialog).getByRole("button", { name: "Save Draft" }));
 
     await waitFor(() => {
       expect(createQuickSpy).toHaveBeenCalledWith(
@@ -946,60 +982,67 @@ describe("LedgerPage Virtualized Workbench", () => {
       expect(screen.getByText("USD Treasury Funding")).toBeInTheDocument();
     });
 
-    // Switch to Split mode first so SplitJournalComposer remains mounted after Edit exits
-    await user.keyboard("{Shift>}J{/Shift}");
-    expect(await screen.findByText("Split Journal Composer")).toBeInTheDocument();
-
     // Open the 4-line FX entry (with Trading:FX:* legs, Reference #, and tags) and click Edit
     await user.click(screen.getByText("USD Treasury Funding"));
     const drawer = await screen.findByRole("complementary");
     await user.click(within(drawer).getByRole("button", { name: "Edit" }));
 
-    expect(await screen.findByText("Edit Journal Entry // Split Composer")).toBeInTheDocument();
-    expect((screen.getByLabelText(/^Payee/i) as HTMLInputElement).value).toBe("Wise Transfer");
-    expect((screen.getByLabelText(/^Reference #/i) as HTMLInputElement).value).toBe("FX-2026-009");
-    expect(screen.getByLabelText("Line 4 account")).toBeInTheDocument();
+    const editDialog = await screen.findByRole("dialog");
+    expect(within(editDialog).getByText("Edit Journal Entry")).toBeInTheDocument();
+    expect(within(editDialog).getByText("SPLIT MODE LOCKED")).toBeInTheDocument();
+    expect((within(editDialog).getByLabelText(/^Payee/i) as HTMLInputElement).value).toBe(
+      "Wise Transfer",
+    );
+    expect((within(editDialog).getByLabelText(/^Reference #/i) as HTMLInputElement).value).toBe(
+      "FX-2026-009",
+    );
+    expect(within(editDialog).getByLabelText("Line 4 account")).toBeInTheDocument();
 
-    // Cancel Edit -> SplitJournalComposer must reset all fields and lines back to clean 2-line defaults
-    await user.click(screen.getByRole("button", { name: "Cancel Edit" }));
+    // Cancel Edit closes modal; reopening a fresh Split modal starts with clean 2-line defaults
+    await user.click(within(editDialog).getByRole("button", { name: "Cancel" }));
+    await waitFor(() => {
+      expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+    });
 
-    expect(await screen.findByText("Split Journal Composer")).toBeInTheDocument();
-    expect((screen.getByLabelText(/^Payee/i) as HTMLInputElement).value).toBe("");
-    expect((screen.getByLabelText(/^Description/i) as HTMLInputElement).value).toBe("");
-    expect((screen.getByLabelText(/^Reference #/i) as HTMLInputElement).value).toBe("");
-    expect(screen.queryByRole("button", { name: "Remove tag fx" })).not.toBeInTheDocument();
-    expect(screen.queryByLabelText("Line 3 account")).not.toBeInTheDocument();
-    expect(screen.queryByLabelText("Line 4 account")).not.toBeInTheDocument();
-    expect(screen.getByRole("combobox", { name: "Line 1 account" })).toHaveTextContent(
+    await user.click(screen.getByRole("button", { name: /New Entry/i }));
+    const freshDialog = await screen.findByRole("dialog");
+    await user.click(within(freshDialog).getByRole("tab", { name: /Split Journal/i }));
+
+    expect((within(freshDialog).getByLabelText(/^Payee/i) as HTMLInputElement).value).toBe("");
+    expect((within(freshDialog).getByLabelText(/^Description/i) as HTMLInputElement).value).toBe(
+      "",
+    );
+    expect((within(freshDialog).getByLabelText(/^Reference #/i) as HTMLInputElement).value).toBe(
+      "",
+    );
+    expect(within(freshDialog).queryByLabelText("Line 3 account")).not.toBeInTheDocument();
+    expect(within(freshDialog).queryByLabelText("Line 4 account")).not.toBeInTheDocument();
+    expect(within(freshDialog).getByRole("combobox", { name: "Line 1 account" })).toHaveTextContent(
       "Select account...",
     );
-    expect(screen.getByRole("combobox", { name: "Line 2 account" })).toHaveTextContent(
-      "Select account...",
-    );
-    expect((screen.getByLabelText("Line 1 debit") as HTMLInputElement).value).toBe("");
-    expect((screen.getByLabelText("Line 2 credit") as HTMLInputElement).value).toBe("");
 
-    // Re-enter Edit (drawer re-opened on Cancel Edit) and Save Changes -> also resets SplitJournalComposer
+    await user.click(within(freshDialog).getByRole("button", { name: "Close dialog" }));
+    await waitFor(() => {
+      expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+    });
+
+    // Re-enter Edit and Save Changes -> updates entry and closes modal cleanly
+    await user.click(screen.getByText("USD Treasury Funding"));
     const reopenedDrawer = await screen.findByRole("complementary");
     await user.click(within(reopenedDrawer).getByRole("button", { name: "Edit" }));
 
-    const descInput = await screen.findByLabelText(/^Description/i);
+    const secondEditDialog = await screen.findByRole("dialog");
+    const descInput = await within(secondEditDialog).findByLabelText(/^Description/i);
     await user.clear(descInput);
     await user.type(descInput, "USD Treasury Funding Revised");
-    await user.click(screen.getByRole("button", { name: "Save Changes" }));
+    await user.click(within(secondEditDialog).getByRole("button", { name: "Save Changes" }));
 
     await waitFor(() => {
       expect(updateEntrySpy).toHaveBeenCalledTimes(1);
     });
-
-    expect(await screen.findByText("Split Journal Composer")).toBeInTheDocument();
-    expect((screen.getByLabelText(/^Payee/i) as HTMLInputElement).value).toBe("");
-    expect((screen.getByLabelText(/^Description/i) as HTMLInputElement).value).toBe("");
-    expect((screen.getByLabelText(/^Reference #/i) as HTMLInputElement).value).toBe("");
-    expect(screen.queryByLabelText("Line 3 account")).not.toBeInTheDocument();
-    expect(screen.getByRole("combobox", { name: "Line 1 account" })).toHaveTextContent(
-      "Select account...",
-    );
+    await waitFor(() => {
+      expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+    });
   });
 
   it("ledger_page_consumes_initial_entry_id_and_invokes_callback_once", async () => {
@@ -1100,7 +1143,7 @@ describe("LedgerPage Virtualized Workbench", () => {
     expect(getEntrySpy).not.toHaveBeenCalled();
   });
 
-  it("consumes_account_prefix_filter_and_quick_entry_focus_from_split_mode", async () => {
+  it("consumes_account_prefix_filter_and_opens_new_entry_modal_in_place_from_non_ledger_route", async () => {
     const user = userEvent.setup();
     const querySpy = vi.spyOn(commands, "queryEntries").mockResolvedValue({
       status: "ok",
@@ -1109,6 +1152,10 @@ describe("LedgerPage Virtualized Workbench", () => {
         totalCount: 1,
         booksBalanced: true,
       },
+    });
+    const createQuickSpy = vi.spyOn(commands, "createQuickEntry").mockResolvedValue({
+      status: "ok",
+      data: FX_ENTRY_DETAIL,
     });
 
     useUiStore.setState({ ledgerAccountPrefixFilter: "Assets:Bank:BCA" });
@@ -1127,27 +1174,54 @@ describe("LedgerPage Virtualized Workbench", () => {
     expect(prefixInput.value).toBe("Assets:Bank:BCA");
     expect(useUiStore.getState().ledgerAccountPrefixFilter).toBeNull();
 
-    // Switch to Split Create mode, then trigger requestQuickEntry() -> switches back to Quick mode and focuses Payee
-    await user.keyboard("{Shift>}J{/Shift}");
-    expect(await screen.findByText("Split Journal Composer")).toBeInTheDocument();
-
-    act(() => {
-      useUiStore.getState().requestQuickEntry();
-    });
-
-    await waitFor(() => {
-      expect(screen.getByText("QUICK ENTRY")).toBeInTheDocument();
-    });
-    await waitFor(() => {
-      expect(screen.getByLabelText(/^Payee/i)).toHaveFocus();
-    });
-
-    // Full WorkspaceRouter navigation check: Create Account from non-accounts route opens modal once, not on repeat visits
+    // Unmount LedgerPage and mount AppShell on a non-Ledger route ("overview")
     unmount();
     act(() => {
       useUiStore.getState().setActiveRoute("overview");
     });
 
+    render(
+      <QueryClientProvider client={queryClient}>
+        <AppShell>
+          <div data-testid="overview-stub">Overview Workbench</div>
+        </AppShell>
+      </QueryClientProvider>,
+    );
+
+    expect(screen.getByTestId("overview-stub")).toBeInTheDocument();
+
+    // Press N from Overview -> opens NewEntryModal in place WITHOUT switching activeRoute
+    await user.keyboard("n");
+
+    const modal = await screen.findByRole("dialog");
+    expect(useUiStore.getState().activeRoute).toBe("overview");
+    expect(within(modal).getByText("New Journal Entry")).toBeInTheDocument();
+
+    // Switch Quick <-> Split via segmented tabs
+    await user.click(within(modal).getByRole("tab", { name: /Split Journal/i }));
+    expect(within(modal).getByRole("button", { name: "Post Entry" })).toBeInTheDocument();
+
+    await user.click(within(modal).getByRole("tab", { name: "Quick Entry" }));
+    expect(within(modal).getByRole("combobox", { name: "From account" })).toBeInTheDocument();
+
+    // Post entry with "Keep open after posting" unchecked -> closes modal automatically
+    await user.click(within(modal).getByRole("combobox", { name: "From account" }));
+    await user.click(screen.getByRole("option", { name: /Assets.*Bank.*BCA/i }));
+    await user.click(within(modal).getByRole("combobox", { name: "To account" }));
+    await user.click(screen.getByRole("option", { name: /Expenses.*Business.*Cloud/i }));
+    await user.type(within(modal).getByLabelText(/^Amount/i), "15000");
+
+    await user.click(within(modal).getByRole("button", { name: /Post/i }));
+
+    await waitFor(() => {
+      expect(createQuickSpy).toHaveBeenCalledTimes(1);
+    });
+    await waitFor(() => {
+      expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+    });
+    expect(useUiStore.getState().activeRoute).toBe("overview");
+
+    // Full WorkspaceRouter navigation check: Create Account from non-accounts route opens modal once, not on repeat visits
     render(
       <QueryClientProvider client={queryClient}>
         <WorkspaceRouter />
@@ -1271,7 +1345,7 @@ describe("LedgerPage Virtualized Workbench", () => {
       activeRoute: "overview",
       vaultManagerOpen: true,
       ledgerAccountPrefixFilter: "Assets:Bank:BCA",
-      pendingQuickEntryFocus: true,
+      entryComposerOpen: true,
       pendingCreateAccount: true,
     });
     useUiStore.getState().pushToast({
@@ -1299,7 +1373,7 @@ describe("LedgerPage Virtualized Workbench", () => {
 
     expect(useUiStore.getState().toasts).toHaveLength(0);
     expect(useUiStore.getState().ledgerAccountPrefixFilter).toBeNull();
-    expect(useUiStore.getState().pendingQuickEntryFocus).toBe(false);
+    expect(useUiStore.getState().entryComposerOpen).toBe(false);
     expect(useUiStore.getState().pendingCreateAccount).toBe(false);
     expect(useUiStore.getState().vaultManagerOpen).toBe(false);
     expect(queryClient.getQueryData(vaultOneLedgerKey)).toBeUndefined();

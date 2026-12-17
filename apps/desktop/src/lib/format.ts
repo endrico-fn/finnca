@@ -144,6 +144,8 @@ export function formatFinncaError(error: FinncaError): string {
       return `Invalid exchange rate: ${error.details.reason}`;
     case "AccountArchived":
       return `Account "${error.details.path}" is archived and cannot accept new postings.`;
+    case "AccountInUse":
+      return error.details.message;
     default: {
       const exhaustive: never = error;
       return `Unexpected vault error: ${String(exhaustive)}`;

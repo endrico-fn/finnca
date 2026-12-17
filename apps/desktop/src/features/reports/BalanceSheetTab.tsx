@@ -1,13 +1,5 @@
 import { CheckCircle2, XCircle } from "lucide-react";
-import {
-  AccountPathDisplay,
-  Badge,
-  Button,
-  Input,
-  Panel,
-  PanelBody,
-  PanelHeader,
-} from "@/components/ui";
+import { AccountPathDisplay, Badge, Button, Panel, PanelBody, PanelHeader } from "@/components/ui";
 import type { BalanceSheetReport_Serialize, StatementLine_Serialize } from "@/lib/bindings";
 import { cn } from "@/lib/cn";
 import { formatMinorMoney } from "@/lib/format";
@@ -18,8 +10,6 @@ export interface BalanceSheetTabProps {
   isError: boolean;
   errorMessage?: string;
   onRetry: () => void;
-  asOfDate: string;
-  onAsOfDateChange: (value: string) => void;
   privacyMode: boolean;
   onDrilldownPath: (accountPath: string) => void;
 }
@@ -145,40 +135,17 @@ export function BalanceSheetTab({
   isError,
   errorMessage,
   onRetry,
-  asOfDate,
-  onAsOfDateChange,
   privacyMode,
   onDrilldownPath,
 }: BalanceSheetTabProps) {
   return (
     <div className="space-y-4">
-      <div className="flex flex-wrap items-center justify-between gap-3 rounded-md border border-hairline bg-surface px-4 py-3">
-        <div className="flex flex-wrap items-end gap-3">
-          <div className="space-y-1">
-            <label
-              htmlFor="balance-as-of-date"
-              className="block font-mono text-[10px] uppercase tracking-wider text-ink-muted"
-            >
-              As of Date
-            </label>
-            <Input
-              id="balance-as-of-date"
-              type="date"
-              inputSize="sm"
-              mono
-              value={asOfDate}
-              onChange={(event) => onAsOfDateChange(event.target.value)}
-            />
+      {report && (
+        <div className="flex flex-wrap items-center justify-between gap-3 rounded-xs border border-hairline bg-surface px-4 py-2.5">
+          <div className="font-mono text-[11px] text-ink-muted tabular-nums">
+            Fiscal Year Start: <span className="text-ink-secondary">{report.fiscalYearStart}</span>
           </div>
-          {report && (
-            <div className="pb-1 font-mono text-[11px] text-ink-muted tabular-nums">
-              Fiscal Year Start:{" "}
-              <span className="text-ink-secondary">{report.fiscalYearStart}</span>
-            </div>
-          )}
-        </div>
 
-        {report && (
           <Badge tone={report.equationBalanced ? "positive" : "negative"} mono size="sm">
             {report.equationBalanced ? (
               <span className="inline-flex items-center gap-1">
@@ -192,13 +159,13 @@ export function BalanceSheetTab({
               </span>
             )}
           </Badge>
-        )}
-      </div>
+        </div>
+      )}
 
       {isError && (
         <div
           role="alert"
-          className="flex items-center justify-between gap-3 rounded-sm border border-negative-border bg-negative-subtle px-3.5 py-2.5 text-xs text-negative"
+          className="flex items-center justify-between gap-3 rounded-xs border border-negative-border bg-negative-subtle px-3.5 py-2.5 text-xs text-negative"
         >
           <span>{errorMessage ?? "Failed to compute Balance Sheet."}</span>
           <Button size="xs" variant="secondary" onClick={onRetry}>

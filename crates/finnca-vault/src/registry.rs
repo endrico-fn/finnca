@@ -70,7 +70,7 @@ struct RegistryFileRef<'a> {
     vaults: &'a [RegistryEntry],
 }
 
-/// Manages `<app_data_dir>/registry.json` using atomic write-sync-rename persistence.
+/// Manages `<config_dir>/registry.json` using atomic write-sync-rename persistence.
 #[derive(Debug, Clone)]
 pub struct VaultRegistry {
     path: PathBuf,
@@ -78,13 +78,13 @@ pub struct VaultRegistry {
 }
 
 impl VaultRegistry {
-    /// Loads `<app_data_dir>/registry.json`, returning an empty registry if the file does not exist yet.
+    /// Loads `<config_dir>/registry.json`, returning an empty registry if the file does not exist yet.
     ///
     /// # Errors
     ///
     /// Returns [`FinncaError::StorageError`] if reading or parsing an existing `registry.json` fails.
-    pub fn load(app_data_dir: &Path) -> Result<Self, FinncaError> {
-        let path = app_data_dir.join(REGISTRY_FILE_NAME);
+    pub fn load(config_dir: &Path) -> Result<Self, FinncaError> {
+        let path = config_dir.join(REGISTRY_FILE_NAME);
         let bytes = match fs::read(&path) {
             Ok(data) => data,
             Err(err) if err.kind() == std::io::ErrorKind::NotFound => {

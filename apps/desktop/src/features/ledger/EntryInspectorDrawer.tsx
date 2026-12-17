@@ -24,7 +24,7 @@ import {
   commands,
   type FxSnapshotInfo,
   type JournalStatus,
-  type LedgerEntryDetail,
+  type LedgerEntryDetail_Serialize,
   type ReconcileState,
 } from "@/lib/bindings";
 import { cn } from "@/lib/cn";
@@ -40,8 +40,8 @@ export interface EntryInspectorDrawerProps {
   accountingPolicy: AccountingPolicy;
   onClose: () => void;
   onSelectEntry: (entryId: string) => void;
-  onEditEntry: (entry: LedgerEntryDetail) => void;
-  onDuplicateEntry: (entry: LedgerEntryDetail) => void;
+  onEditEntry: (entry: LedgerEntryDetail_Serialize) => void;
+  onDuplicateEntry: (entry: LedgerEntryDetail_Serialize) => void;
 }
 
 const STATUS_BADGE_MAP: Record<JournalStatus, { label: string; tone: BadgeTone; muted?: boolean }> =
@@ -62,7 +62,7 @@ const RECONCILE_BADGE_MAP: Record<ReconcileState, { label: string; tone: BadgeTo
  * vault's active accounting policy and posting reconciliation state.
  */
 export function canMutateLedgerEntry(
-  entry: LedgerEntryDetail,
+  entry: LedgerEntryDetail_Serialize,
   accountingPolicy: AccountingPolicy,
 ): boolean {
   if (entry.reversalOfId !== null && entry.reversalOfId !== undefined) {
@@ -289,7 +289,7 @@ function EntryInspectorDrawerBody({
         {detailQuery.isError ? (
           <div
             role="alert"
-            className="mb-4 flex items-center justify-between gap-2 rounded-sm border border-negative-border bg-negative-subtle px-3 py-2 text-xs text-negative"
+            className="mb-4 flex items-center justify-between gap-2 rounded-xs border border-negative-border bg-negative-subtle px-3 py-2 text-xs text-negative"
           >
             <span>
               {detailQuery.error instanceof Error
@@ -453,7 +453,7 @@ function EntryInspectorDrawerBody({
                     <div
                       key={posting.id}
                       className={cn(
-                        "rounded-sm border px-2.5 py-2",
+                        "rounded-xs border px-2.5 py-2",
                         posting.isSystemAccount
                           ? "border-info-border bg-canvas/50"
                           : "border-hairline bg-canvas",
@@ -633,7 +633,7 @@ function EntryInspectorDrawerBody({
               </div>
 
               {confirmDelete && isEditable && (
-                <div className="rounded-sm border border-negative-border bg-negative-subtle p-2.5 text-xs">
+                <div className="rounded-xs border border-negative-border bg-negative-subtle p-2.5 text-xs">
                   <p className="font-medium text-negative">
                     Permanently delete this entry and all postings?
                   </p>
