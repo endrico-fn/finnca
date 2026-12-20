@@ -22,26 +22,11 @@ pub enum RuleMatchField {
     Any,
 }
 
-impl RuleMatchField {
-    const fn as_str(self) -> &'static str {
-        match self {
-            Self::Payee => "Payee",
-            Self::Description => "Description",
-            Self::Any => "Any",
-        }
-    }
-
-    fn from_str_db(raw: &str) -> Result<Self, FinncaError> {
-        match raw {
-            "Payee" => Ok(Self::Payee),
-            "Description" => Ok(Self::Description),
-            "Any" => Ok(Self::Any),
-            _ => Err(FinncaError::StorageError {
-                message: format!("invalid automation rule match_field '{raw}'"),
-            }),
-        }
-    }
-}
+finnca_core::db_string_enum!(RuleMatchField, "automation rule match_field" {
+    Payee => "Payee",
+    Description => "Description",
+    Any => "Any",
+});
 
 /// Input payload for creating or updating an automation rule.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, specta::Type)]

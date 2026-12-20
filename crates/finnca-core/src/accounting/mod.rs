@@ -22,33 +22,11 @@ pub enum JournalStatus {
     Reversed,
 }
 
-impl JournalStatus {
-    /// Returns the canonical database string representation.
-    #[must_use]
-    pub const fn as_str(self) -> &'static str {
-        match self {
-            Self::Draft => "Draft",
-            Self::Posted => "Posted",
-            Self::Reversed => "Reversed",
-        }
-    }
-
-    /// Parses a [`JournalStatus`] from a stored database string.
-    ///
-    /// # Errors
-    ///
-    /// Returns [`FinncaError::StorageError`] if `raw` is not a recognized status.
-    pub fn from_str_db(raw: &str) -> Result<Self, FinncaError> {
-        match raw {
-            "Draft" => Ok(Self::Draft),
-            "Posted" => Ok(Self::Posted),
-            "Reversed" => Ok(Self::Reversed),
-            _ => Err(FinncaError::StorageError {
-                message: format!("invalid journal status '{raw}'"),
-            }),
-        }
-    }
-}
+crate::db_string_enum!(JournalStatus, "journal status" {
+    Draft => "Draft",
+    Posted => "Posted",
+    Reversed => "Reversed",
+});
 
 /// Reconciliation state of a journal posting against an external statement.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, specta::Type)]
@@ -61,33 +39,11 @@ pub enum ReconcileState {
     Reconciled,
 }
 
-impl ReconcileState {
-    /// Returns the canonical database string representation.
-    #[must_use]
-    pub const fn as_str(self) -> &'static str {
-        match self {
-            Self::Uncleared => "Uncleared",
-            Self::Cleared => "Cleared",
-            Self::Reconciled => "Reconciled",
-        }
-    }
-
-    /// Parses a [`ReconcileState`] from a stored database string.
-    ///
-    /// # Errors
-    ///
-    /// Returns [`FinncaError::StorageError`] if `raw` is not a recognized state.
-    pub fn from_str_db(raw: &str) -> Result<Self, FinncaError> {
-        match raw {
-            "Uncleared" => Ok(Self::Uncleared),
-            "Cleared" => Ok(Self::Cleared),
-            "Reconciled" => Ok(Self::Reconciled),
-            _ => Err(FinncaError::StorageError {
-                message: format!("invalid reconcile state '{raw}'"),
-            }),
-        }
-    }
-}
+crate::db_string_enum!(ReconcileState, "reconcile state" {
+    Uncleared => "Uncleared",
+    Cleared => "Cleared",
+    Reconciled => "Reconciled",
+});
 
 /// Classification for two-account quick journal entries.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, specta::Type)]
@@ -113,35 +69,12 @@ pub enum FxRateType {
     Average,
 }
 
-impl FxRateType {
-    /// Returns the canonical database string representation.
-    #[must_use]
-    pub const fn as_str(self) -> &'static str {
-        match self {
-            Self::Executed => "Executed",
-            Self::Spot => "Spot",
-            Self::Closing => "Closing",
-            Self::Average => "Average",
-        }
-    }
-
-    /// Parses an [`FxRateType`] from a stored database string.
-    ///
-    /// # Errors
-    ///
-    /// Returns [`FinncaError::StorageError`] if `raw` is not a recognized FX rate type.
-    pub fn from_str_db(raw: &str) -> Result<Self, FinncaError> {
-        match raw {
-            "Executed" => Ok(Self::Executed),
-            "Spot" => Ok(Self::Spot),
-            "Closing" => Ok(Self::Closing),
-            "Average" => Ok(Self::Average),
-            _ => Err(FinncaError::StorageError {
-                message: format!("invalid FX rate type '{raw}'"),
-            }),
-        }
-    }
-}
+crate::db_string_enum!(FxRateType, "FX rate type" {
+    Executed => "Executed",
+    Spot => "Spot",
+    Closing => "Closing",
+    Average => "Average",
+});
 
 /// Candidate split-mode posting validated for double-entry invariants.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, specta::Type)]

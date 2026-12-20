@@ -37,32 +37,14 @@ pub enum RecurrenceFrequency {
     Yearly,
 }
 
-impl RecurrenceFrequency {
-    const fn as_str(self) -> &'static str {
-        match self {
-            Self::Daily => "Daily",
-            Self::Weekly => "Weekly",
-            Self::BiWeekly => "BiWeekly",
-            Self::Monthly => "Monthly",
-            Self::Quarterly => "Quarterly",
-            Self::Yearly => "Yearly",
-        }
-    }
-
-    fn from_str_db(raw: &str) -> Result<Self, FinncaError> {
-        match raw {
-            "Daily" => Ok(Self::Daily),
-            "Weekly" => Ok(Self::Weekly),
-            "BiWeekly" => Ok(Self::BiWeekly),
-            "Monthly" => Ok(Self::Monthly),
-            "Quarterly" => Ok(Self::Quarterly),
-            "Yearly" => Ok(Self::Yearly),
-            _ => Err(FinncaError::StorageError {
-                message: format!("invalid scheduled recurrence_rule '{raw}'"),
-            }),
-        }
-    }
-}
+finnca_core::db_string_enum!(RecurrenceFrequency, "scheduled recurrence_rule" {
+    Daily => "Daily",
+    Weekly => "Weekly",
+    BiWeekly => "BiWeekly",
+    Monthly => "Monthly",
+    Quarterly => "Quarterly",
+    Yearly => "Yearly",
+});
 
 /// Quick-entry template stored inside `scheduled_entries.template_json`.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, specta::Type)]

@@ -5,6 +5,7 @@ pub mod accounts;
 pub mod currency;
 pub mod error;
 pub mod expression;
+mod macros;
 pub mod reports;
 
 pub use accounting::{

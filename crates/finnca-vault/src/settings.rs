@@ -27,24 +27,10 @@ pub enum AccountingPolicy {
     StrictAudit,
 }
 
-impl AccountingPolicy {
-    const fn as_str(self) -> &'static str {
-        match self {
-            Self::FlexiblePersonal => "FlexiblePersonal",
-            Self::StrictAudit => "StrictAudit",
-        }
-    }
-
-    fn parse(raw: &str) -> Result<Self, FinncaError> {
-        match raw {
-            "FlexiblePersonal" => Ok(Self::FlexiblePersonal),
-            "StrictAudit" => Ok(Self::StrictAudit),
-            _ => Err(FinncaError::StorageError {
-                message: format!("invalid accounting_policy value '{raw}'"),
-            }),
-        }
-    }
-}
+finnca_core::db_string_enum!(AccountingPolicy, "accounting_policy value" {
+    FlexiblePersonal => "FlexiblePersonal",
+    StrictAudit => "StrictAudit",
+});
 
 /// Preferred default ledger transaction entry mode.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize, specta::Type)]
@@ -56,24 +42,10 @@ pub enum EntryMode {
     Split,
 }
 
-impl EntryMode {
-    pub(crate) const fn as_str(self) -> &'static str {
-        match self {
-            Self::Quick => "Quick",
-            Self::Split => "Split",
-        }
-    }
-
-    pub(crate) fn from_str_db(raw: &str) -> Result<Self, FinncaError> {
-        match raw {
-            "Quick" => Ok(Self::Quick),
-            "Split" => Ok(Self::Split),
-            _ => Err(FinncaError::StorageError {
-                message: format!("invalid default_entry_mode value '{raw}'"),
-            }),
-        }
-    }
-}
+finnca_core::db_string_enum!(EntryMode, "default_entry_mode value" {
+    Quick => "Quick",
+    Split => "Split",
+});
 
 /// UI layout spacing density preference.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize, specta::Type)]
@@ -85,24 +57,10 @@ pub enum UiDensity {
     Comfortable,
 }
 
-impl UiDensity {
-    const fn as_str(self) -> &'static str {
-        match self {
-            Self::Compact => "Compact",
-            Self::Comfortable => "Comfortable",
-        }
-    }
-
-    fn parse(raw: &str) -> Result<Self, FinncaError> {
-        match raw {
-            "Compact" => Ok(Self::Compact),
-            "Comfortable" => Ok(Self::Comfortable),
-            _ => Err(FinncaError::StorageError {
-                message: format!("invalid density value '{raw}'"),
-            }),
-        }
-    }
-}
+finnca_core::db_string_enum!(UiDensity, "density value" {
+    Compact => "Compact",
+    Comfortable => "Comfortable",
+});
 
 /// UI motion and transition level preference.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize, specta::Type)]
@@ -114,24 +72,10 @@ pub enum AnimationLevel {
     Reduced,
 }
 
-impl AnimationLevel {
-    const fn as_str(self) -> &'static str {
-        match self {
-            Self::Full => "Full",
-            Self::Reduced => "Reduced",
-        }
-    }
-
-    fn parse(raw: &str) -> Result<Self, FinncaError> {
-        match raw {
-            "Full" => Ok(Self::Full),
-            "Reduced" => Ok(Self::Reduced),
-            _ => Err(FinncaError::StorageError {
-                message: format!("invalid animation_level value '{raw}'"),
-            }),
-        }
-    }
-}
+finnca_core::db_string_enum!(AnimationLevel, "animation_level value" {
+    Full => "Full",
+    Reduced => "Reduced",
+});
 
 /// Strongly typed per-vault settings stored inside the encrypted `vault_meta` table.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, specta::Type)]
@@ -353,7 +297,7 @@ fn apply_meta_entry(
             settings.fiscal_year_start_month = month;
         }
         KEY_ACCOUNTING_POLICY => {
-            settings.accounting_policy = AccountingPolicy::parse(value)?;
+            settings.accounting_policy = AccountingPolicy::from_str_db(value)?;
         }
         KEY_DATE_FORMAT => {
             let trimmed = value.trim();
@@ -379,10 +323,10 @@ fn apply_meta_entry(
             settings.lock_on_suspend = parse_bool(key, value)?;
         }
         KEY_DENSITY => {
-            settings.density = UiDensity::parse(value)?;
+            settings.density = UiDensity::from_str_db(value)?;
         }
         KEY_ANIMATION_LEVEL => {
-            settings.animation_level = AnimationLevel::parse(value)?;
+            settings.animation_level = AnimationLevel::from_str_db(value)?;
         }
         KEY_PRIVACY_MODE_DEFAULT => {
             settings.privacy_mode_default = parse_bool(key, value)?;
