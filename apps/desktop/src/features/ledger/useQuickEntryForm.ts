@@ -8,6 +8,7 @@ import {
   useState,
 } from "react";
 import { ACCOUNTS_QUERY_KEY } from "@/features/accounts/queryKeys";
+import { useAmountExpression } from "@/hooks/useAmountExpression";
 import {
   type AccountListItem,
   type AccountType,
@@ -22,7 +23,6 @@ import { queryClient } from "@/lib/queryClient";
 import { useUiStore } from "@/stores/uiStore";
 import type { QuickDraftSeed } from "./QuickInputBar";
 import { LEDGER_QUERY_KEY, TAGS_QUERY_KEY } from "./queryKeys";
-import { useAmountExpression } from "./useAmountExpression";
 
 export const QUICK_ENTRY_KIND_ACCOUNT_TYPES: Record<
   QuickEntryKind,

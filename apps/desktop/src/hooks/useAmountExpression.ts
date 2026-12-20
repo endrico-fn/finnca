@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { commands } from "@/lib/bindings";
 import { formatFinncaError, formatMinorMoney } from "@/lib/format";
-import { formatMinorBigIntMoney, parsePositiveDecimalToMinorBigInt } from "./splitMath";
+import { formatMinorBigIntMoney, parsePositiveDecimalToMinorBigInt } from "@/lib/money";
 
 const EXPRESSION_OPERATOR_RE = /[+\-*/()]/;
 const EVAL_DEBOUNCE_MS = 120;
@@ -11,17 +11,25 @@ export interface ExpressionPreviewState {
   error: string | null;
 }
 
+export interface AmountExpressionOptions {
+  enabled?: boolean;
+  evaluatePlainDecimals?: boolean;
+}
+
 export function useAmountExpression(
   expression: string,
   exponent: number,
   symbol: string,
+  options?: AmountExpressionOptions,
 ): [ExpressionPreviewState | null, () => void] {
+  const enabled = options?.enabled ?? true;
+  const evaluatePlainDecimals = options?.evaluatePlainDecimals ?? true;
   const [evalPreview, setEvalPreview] = useState<ExpressionPreviewState | null>(null);
   const evalSeqRef = useRef(0);
 
   useEffect(() => {
     const trimmed = expression.trim();
-    if (trimmed.length === 0) {
+    if (!enabled || trimmed.length === 0) {
       evalSeqRef.current += 1;
       setEvalPreview(null);
       return;
@@ -29,6 +37,10 @@ export function useAmountExpression(
 
     if (!EXPRESSION_OPERATOR_RE.test(trimmed)) {
       evalSeqRef.current += 1;
+      if (!evaluatePlainDecimals) {
+        setEvalPreview(null);
+        return;
+      }
       const minor = parsePositiveDecimalToMinorBigInt(trimmed, exponent);
       if (minor !== null && minor > 0n) {
         setEvalPreview({
@@ -75,7 +87,7 @@ export function useAmountExpression(
     return () => {
       window.clearTimeout(timer);
     };
-  }, [expression, exponent, symbol]);
+  }, [enabled, evaluatePlainDecimals, expression, exponent, symbol]);
 
   const clearPreview = () => {
     evalSeqRef.current += 1;

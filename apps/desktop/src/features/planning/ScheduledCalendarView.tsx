@@ -17,10 +17,10 @@ import {
   PanelBody,
   PanelHeader,
 } from "@/components/ui";
-import { formatMinorBigIntMoney } from "@/features/ledger/splitMath";
 import type { CurrencyDef, ScheduledEntryItem } from "@/lib/bindings";
 import { cn } from "@/lib/cn";
 import { formatDisplayDate, getTodayIsoDate } from "@/lib/dates";
+import { formatMinorBigIntMoney } from "@/lib/money";
 import { useUiStore } from "@/stores/uiStore";
 import {
   buildMonthCalendarModel,

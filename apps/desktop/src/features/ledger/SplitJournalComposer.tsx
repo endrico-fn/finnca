@@ -13,13 +13,14 @@ import {
 import { toCurrencyComboboxOptions } from "@/lib/currencies";
 import { getTodayIsoDate, isValidIsoDate } from "@/lib/dates";
 import { formatFinncaError } from "@/lib/format";
+import { formatMinorBigIntDecimal } from "@/lib/money";
 import { queryClient } from "@/lib/queryClient";
 import { useSessionStore } from "@/stores/sessionStore";
 import { useUiStore } from "@/stores/uiStore";
 import { PayeeAutocompleteInput } from "./PayeeAutocompleteInput";
 import { LEDGER_QUERY_KEY, ledgerEntryQueryKey, TAGS_QUERY_KEY } from "./queryKeys";
 import { type SplitDraftLine, SplitLinesGrid } from "./SplitLinesGrid";
-import { computeSplitCurrencyDeltas, formatMinorBigIntDecimal } from "./splitMath";
+import { computeSplitCurrencyDeltas } from "./splitMath";
 
 export type { SplitDraftLine };
 

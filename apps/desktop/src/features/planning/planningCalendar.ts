@@ -1,5 +1,5 @@
-import { parsePositiveDecimalToMinorBigInt } from "@/features/ledger/splitMath";
 import type { BudgetPeriod, RecurrenceFrequency, ScheduledEntryItem } from "@/lib/bindings";
+import { parsePositiveDecimalToMinorBigInt } from "@/lib/money";
 
 export interface CalendarOccurrence {
   schedule: ScheduledEntryItem;

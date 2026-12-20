@@ -1,4 +1,4 @@
-import { type FormEvent, useEffect, useMemo, useRef, useState } from "react";
+import { type FormEvent, useEffect, useMemo, useState } from "react";
 import {
   AccountPathPicker,
   Button,
@@ -27,6 +27,7 @@ import {
 } from "@/components/ui";
 import { QUICK_ENTRY_KIND_ACCOUNT_TYPES } from "@/features/ledger/QuickInputBar";
 import { TAGS_QUERY_KEY } from "@/features/ledger/queryKeys";
+import { useAmountExpression } from "@/hooks/useAmountExpression";
 import {
   type AccountListItem,
   type CurrencyDef,
@@ -39,7 +40,7 @@ import {
 import { cn } from "@/lib/cn";
 import { toCurrencyComboboxOptions } from "@/lib/currencies";
 import { getTodayIsoDate, isValidIsoDate } from "@/lib/dates";
-import { formatFinncaError, formatMinorMoney } from "@/lib/format";
+import { formatFinncaError } from "@/lib/format";
 import { queryClient } from "@/lib/queryClient";
 import { useUiStore } from "@/stores/uiStore";
 import { PLANNING_QUERY_KEY } from "./queryKeys";
@@ -65,9 +66,6 @@ const FREQUENCY_OPTIONS: ReadonlyArray<{ value: RecurrenceFrequency; label: stri
   { value: "Yearly", label: "Yearly" },
 ];
 
-const EXPRESSION_OPERATOR_RE = /[+\-*/()]/;
-const EVAL_DEBOUNCE_MS = 120;
-
 export function ScheduledModal({
   open,
   onOpenChange,
@@ -80,7 +78,6 @@ export function ScheduledModal({
   onSaved,
 }: ScheduledModalProps) {
   const pushToast = useUiStore((state) => state.pushToast);
-  const evalSeqRef = useRef(0);
 
   const [title, setTitle] = useState("");
   const [frequency, setFrequency] = useState<RecurrenceFrequency>("Monthly");
@@ -99,10 +96,6 @@ export function ScheduledModal({
   const [isActive, setIsActive] = useState(true);
   const [formError, setFormError] = useState<string | null>(null);
   const [isSubmitting, setIsSubmitting] = useState(false);
-  const [evalPreview, setEvalPreview] = useState<{
-    formatted: string;
-    error: string | null;
-  } | null>(null);
 
   const accountsById = useMemo(() => {
     const map = new Map<string, AccountListItem>();
@@ -162,7 +155,6 @@ export function ScheduledModal({
       setIsActive(true);
     }
     setFormError(null);
-    setEvalPreview(null);
   }, [open, editingScheduled, initialNextDueDate]);
 
   const fromAccount = fromAccountId ? accountsById.get(fromAccountId) : undefined;
@@ -183,49 +175,10 @@ export function ScheduledModal({
   const resolvedExponent = resolvedCurrency?.exponent ?? 2;
   const resolvedSymbol = resolvedCurrency?.symbol ?? resolvedCurrencyCode;
 
-  useEffect(() => {
-    const trimmed = amountExpression.trim();
-    if (!open || trimmed.length === 0 || !EXPRESSION_OPERATOR_RE.test(trimmed)) {
-      evalSeqRef.current += 1;
-      setEvalPreview(null);
-      return;
-    }
-
-    const requestId = ++evalSeqRef.current;
-    const timer = window.setTimeout(() => {
-      void commands
-        .evaluateAmountExpression(trimmed, resolvedExponent)
-        .then((result) => {
-          if (requestId !== evalSeqRef.current) {
-            return;
-          }
-          if (result.status === "ok") {
-            setEvalPreview({
-              formatted: formatMinorMoney(
-                result.data.amountMinor,
-                resolvedExponent,
-                resolvedSymbol,
-              ),
-              error: null,
-            });
-          } else {
-            setEvalPreview({
-              formatted: "",
-              error: formatFinncaError(result.error),
-            });
-          }
-        })
-        .catch(() => {
-          if (requestId === evalSeqRef.current) {
-            setEvalPreview(null);
-          }
-        });
-    }, EVAL_DEBOUNCE_MS);
-
-    return () => {
-      window.clearTimeout(timer);
-    };
-  }, [open, amountExpression, resolvedExponent, resolvedSymbol]);
+  const [evalPreview] = useAmountExpression(amountExpression, resolvedExponent, resolvedSymbol, {
+    enabled: open,
+    evaluatePlainDecimals: false,
+  });
 
   const handleKindChange = (nextKindValue: string) => {
     const nextKind = nextKindValue as QuickEntryKind;

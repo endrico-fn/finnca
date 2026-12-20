@@ -9,11 +9,8 @@ import {
   Input,
 } from "@/components/ui";
 import type { AccountListItem } from "@/lib/bindings";
-import {
-  formatMinorBigIntDecimal,
-  formatMinorBigIntMoney,
-  type SplitCurrencyDeltasResult,
-} from "./splitMath";
+import { formatMinorBigIntDecimal, formatMinorBigIntMoney } from "@/lib/money";
+import type { SplitCurrencyDeltasResult } from "./splitMath";
 
 export interface SplitDraftLine {
   key: string;

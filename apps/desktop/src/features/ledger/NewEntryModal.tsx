@@ -24,13 +24,13 @@ import { currenciesCatalogQueryKey, fetchCurrenciesFromIpc } from "@/lib/currenc
 import { getTodayIsoDate } from "@/lib/dates";
 import { isEditableKeyboardTarget } from "@/lib/dom";
 import { formatFinncaError } from "@/lib/format";
+import { formatMinorBigIntDecimal } from "@/lib/money";
 import { queryClient as sharedQueryClient } from "@/lib/queryClient";
 import { useSessionStore } from "@/stores/sessionStore";
 import { type EntryComposerMode, useUiStore } from "@/stores/uiStore";
 import { type QuickDraftSeed, QuickInputBar } from "./QuickInputBar";
 import { tagsQueryKey, vaultSettingsQueryKey } from "./queryKeys";
 import { type SplitDraftSeed, SplitJournalComposer } from "./SplitJournalComposer";
-import { formatMinorBigIntDecimal } from "./splitMath";
 
 function buildQuickDraftFromEntry(
   entry: LedgerEntryDetail_Serialize,

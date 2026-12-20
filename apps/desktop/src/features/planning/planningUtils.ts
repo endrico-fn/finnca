@@ -1,9 +1,6 @@
 import type { BadgeTone } from "@/components/ui";
-import {
-  formatMinorBigIntMoney,
-  parsePositiveDecimalToMinorBigInt,
-} from "@/features/ledger/splitMath";
 import type { CurrencyDef, ScheduledEntryItem } from "@/lib/bindings";
+import { formatMinorBigIntMoney, parsePositiveDecimalToMinorBigInt } from "@/lib/money";
 
 export function formatScheduledDisplayAmount(
   item: ScheduledEntryItem,

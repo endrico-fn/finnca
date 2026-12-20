@@ -1,3 +1,9 @@
+export {
+  formatMinorBigIntDecimal,
+  formatMinorBigIntMoney,
+  parsePositiveDecimalToMinorBigInt,
+  parseSignedDecimalToMinorBigInt,
+} from "@/lib/money";
 export { EntryInspectorDrawer, type EntryInspectorDrawerProps } from "./EntryInspectorDrawer";
 export {
   countActiveLedgerFilters,
@@ -28,10 +34,6 @@ export {
 } from "./SplitJournalComposer";
 export {
   computeSplitCurrencyDeltas,
-  formatMinorBigIntDecimal,
-  formatMinorBigIntMoney,
-  parsePositiveDecimalToMinorBigInt,
-  parseSignedDecimalToMinorBigInt,
   type SplitCurrencyDelta,
   type SplitCurrencyDeltasResult,
   type SplitDeltaLineInput,

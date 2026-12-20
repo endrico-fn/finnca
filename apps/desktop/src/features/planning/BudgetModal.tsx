@@ -16,7 +16,6 @@ import {
   Input,
   ToggleSwitch,
 } from "@/components/ui";
-import { formatMinorBigIntDecimal } from "@/features/ledger/splitMath";
 import { type BudgetPeriod, type BudgetProgressItem, commands } from "@/lib/bindings";
 import { cn } from "@/lib/cn";
 import {
@@ -26,6 +25,7 @@ import {
 } from "@/lib/currencies";
 import { isValidIsoDate } from "@/lib/dates";
 import { formatFinncaError, formatMinorMoney } from "@/lib/format";
+import { formatMinorBigIntDecimal } from "@/lib/money";
 import { extractPathPrefixes } from "@/lib/pathFilter";
 import { queryClient } from "@/lib/queryClient";
 import { REPORTS_QUERY_KEY } from "@/lib/queryKeys";
