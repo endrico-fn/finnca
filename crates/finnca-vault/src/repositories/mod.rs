@@ -442,6 +442,13 @@ pub(crate) fn checked_sub_i64(lhs: i64, rhs: i64, context: &str) -> Result<i64, 
         })
 }
 
+pub(crate) fn checked_neg_i64(val: i64, context: &str) -> Result<i64, FinncaError> {
+    val.checked_neg().ok_or_else(|| FinncaError::InvalidAmount {
+        input: val.to_string(),
+        reason: format!("{context} negation overflowed signed 64-bit minor units"),
+    })
+}
+
 /// Live single-shot workspace status telemetry for UI headers and statuslines.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, specta::Type)]
 #[serde(rename_all = "camelCase")]

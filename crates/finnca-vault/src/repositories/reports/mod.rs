@@ -10,7 +10,7 @@ pub use statements::*;
 
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 
-use chrono::{Datelike, Months, NaiveDate, TimeDelta, Utc};
+use chrono::{Datelike, Months, NaiveDate, TimeDelta};
 use finnca_core::{
     AccountType, FinncaError, FxGraph, FxRatePreference, compute_delta_pct, path_group_prefix,
     validate_iso_date,
@@ -592,15 +592,10 @@ impl AccountAggregation {
     }
 }
 
-pub(super) fn resolve_as_of_date(as_of_date: Option<&str>) -> Result<String, FinncaError> {
-    match as_of_date.map(str::trim).filter(|s| !s.is_empty()) {
-        Some(raw) => {
-            validate_iso_date(raw)?;
-            Ok(raw.to_string())
-        }
-        None => Ok(Utc::now().format("%Y-%m-%d").to_string()),
-    }
-}
+pub(super) use super::{
+    checked_add_i64, checked_neg_i64, checked_sub_i64, last_day_of_month, parse_naive_date,
+    resolve_as_of_date,
+};
 
 pub(super) fn validate_date_range(
     date_from: &str,
@@ -616,30 +611,6 @@ pub(super) fn validate_date_range(
         });
     }
     Ok((from.to_string(), to.to_string()))
-}
-
-pub(super) fn parse_naive_date(iso: &str) -> Result<NaiveDate, FinncaError> {
-    NaiveDate::parse_from_str(iso, "%Y-%m-%d").map_err(|err| FinncaError::StorageError {
-        message: format!("invalid ISO date '{iso}': {err}"),
-    })
-}
-
-pub(super) fn last_day_of_month(year: i32, month: u32) -> Result<NaiveDate, FinncaError> {
-    let first =
-        NaiveDate::from_ymd_opt(year, month, 1).ok_or_else(|| FinncaError::StorageError {
-            message: format!("invalid year/month {year:04}-{month:02}"),
-        })?;
-    let next_month =
-        first
-            .checked_add_months(Months::new(1))
-            .ok_or_else(|| FinncaError::StorageError {
-                message: format!("month overflow after {year:04}-{month:02}"),
-            })?;
-    next_month
-        .pred_opt()
-        .ok_or_else(|| FinncaError::StorageError {
-            message: format!("date underflow in {year:04}-{month:02}"),
-        })
 }
 
 pub(super) fn compute_prior_period(
@@ -1410,27 +1381,4 @@ pub(super) fn compute_share_pct(part_minor: i64, total_minor: i64) -> String {
     let mut rounded = pct.round_dp_with_strategy(1, RoundingStrategy::MidpointAwayFromZero);
     rounded.rescale(1);
     rounded.to_string()
-}
-
-pub(super) fn checked_add_i64(acc: i64, val: i64, context: &str) -> Result<i64, FinncaError> {
-    acc.checked_add(val)
-        .ok_or_else(|| FinncaError::InvalidAmount {
-            input: val.to_string(),
-            reason: format!("{context} overflowed signed 64-bit minor units"),
-        })
-}
-
-pub(super) fn checked_sub_i64(lhs: i64, rhs: i64, context: &str) -> Result<i64, FinncaError> {
-    lhs.checked_sub(rhs)
-        .ok_or_else(|| FinncaError::InvalidAmount {
-            input: rhs.to_string(),
-            reason: format!("{context} overflowed signed 64-bit minor units"),
-        })
-}
-
-pub(super) fn checked_neg_i64(val: i64, context: &str) -> Result<i64, FinncaError> {
-    val.checked_neg().ok_or_else(|| FinncaError::InvalidAmount {
-        input: val.to_string(),
-        reason: format!("{context} negation overflowed signed 64-bit minor units"),
-    })
 }

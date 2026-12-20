@@ -119,15 +119,19 @@ pub fn specta_builder() -> Builder<tauri::Wry> {
 
 /// Launches the Finnca Tauri desktop application.
 ///
+/// When `FINNCA_EXPORT_BINDINGS` is set in a debug build, regenerates
+/// `apps/desktop/src/lib/bindings.ts` before starting the window.
+///
 /// # Panics
 ///
-/// Panics if TypeScript binding export fails in debug builds, the OS application data directory
-/// cannot be resolved, vault state initialization fails, or the Tauri runtime exits with an error.
+/// Panics if `FINNCA_EXPORT_BINDINGS` is set and TypeScript binding export fails, the OS
+/// application data directory cannot be resolved, vault state initialization fails, or the Tauri
+/// runtime exits with an error.
 pub fn run() {
     let builder = specta_builder();
 
     #[cfg(debug_assertions)]
-    {
+    if std::env::var_os("FINNCA_EXPORT_BINDINGS").is_some() {
         let bindings_path = Path::new(env!("CARGO_MANIFEST_DIR")).join("../src/lib/bindings.ts");
         builder
             .export(Typescript::default(), bindings_path)
@@ -319,19 +323,25 @@ mod tests {
     ];
 
     #[test]
-    fn export_typescript_bindings() -> Result<(), Box<dyn std::error::Error>> {
-        let out_path = Path::new("../src/lib/bindings.ts");
-        specta_builder().export(Typescript::default(), out_path)?;
+    fn exported_typescript_bindings_are_up_to_date() -> Result<(), Box<dyn std::error::Error>> {
+        let committed_path = Path::new("../src/lib/bindings.ts");
+        let out_dir = tempfile::tempdir()?;
+        let generated_path = out_dir.path().join("bindings.ts");
+        specta_builder().export(Typescript::default(), &generated_path)?;
 
-        assert!(out_path.is_file(), "bindings.ts should exist after export");
-        let generated = fs::read_to_string(out_path)?;
-
+        let generated = fs::read_to_string(&generated_path)?;
         for expected in EXPECTED_BINDINGS {
             assert!(
                 generated.contains(expected),
                 "expected '{expected}' in generated bindings.ts"
             );
         }
+
+        let committed = fs::read_to_string(committed_path)?;
+        assert_eq!(
+            generated, committed,
+            "bindings.ts is stale; regenerate it by running the app with FINNCA_EXPORT_BINDINGS=1"
+        );
 
         Ok(())
     }

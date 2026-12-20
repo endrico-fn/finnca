@@ -1,7 +1,6 @@
 //! Per-vault configuration store persisted in the encrypted `vault_meta` table.
 
-use chrono::NaiveDate;
-use finnca_core::FinncaError;
+use finnca_core::{FinncaError, validate_iso_date};
 use rusqlite::{Connection, params};
 use serde::{Deserialize, Serialize};
 
@@ -394,15 +393,6 @@ fn apply_meta_entry(
             settings.lock_before_date = Some(trimmed.to_string());
         }
         _ => {}
-    }
-    Ok(())
-}
-
-fn validate_iso_date(value: &str) -> Result<(), FinncaError> {
-    if value.len() != 10 || NaiveDate::parse_from_str(value, "%Y-%m-%d").is_err() {
-        return Err(FinncaError::StorageError {
-            message: format!("lock_before_date must be a valid YYYY-MM-DD date, got '{value}'"),
-        });
     }
     Ok(())
 }
