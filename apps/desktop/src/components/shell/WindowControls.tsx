@@ -7,37 +7,59 @@ export interface WindowControlsProps {
   className?: string;
 }
 
-/**
- * Native frameless window controls (`Minimize`, `Toggle Maximize`, `Close`)
- * safely wrapped for non-Tauri browser and unit-test environments.
- */
 export function WindowControls({ className }: WindowControlsProps) {
   const [isMaximized, setIsMaximized] = useState(false);
 
   useEffect(() => {
+    if (typeof window === "undefined" || !("__TAURI_INTERNALS__" in window)) {
+      return;
+    }
+
     let active = true;
+    let unlistenResize: (() => void) | undefined;
+
+    let currentWindow: ReturnType<typeof getCurrentWindow> | null = null;
+    try {
+      currentWindow = getCurrentWindow();
+    } catch {
+      return;
+    }
+
     const syncMaximizedState = async () => {
       try {
-        const maximized = await getCurrentWindow().isMaximized();
+        const maximized = await currentWindow.isMaximized();
         if (active) {
           setIsMaximized(maximized);
         }
-      } catch {
-        // Non-Tauri environment: leave default restore/maximize icon state.
-      }
+      } catch {}
     };
+
+    const bindResize = async () => {
+      try {
+        const unlisten = await currentWindow.onResized(() => {
+          void syncMaximizedState();
+        });
+        if (!active) {
+          unlisten();
+          return;
+        }
+        unlistenResize = unlisten;
+      } catch {}
+    };
+
     void syncMaximizedState();
+    void bindResize();
+
     return () => {
       active = false;
+      unlistenResize?.();
     };
   }, []);
 
   const handleMinimize = async () => {
     try {
       await getCurrentWindow().minimize();
-    } catch {
-      // Safe no-op outside Tauri host.
-    }
+    } catch {}
   };
 
   const handleToggleMaximize = async () => {
@@ -45,17 +67,13 @@ export function WindowControls({ className }: WindowControlsProps) {
       const currentWindow = getCurrentWindow();
       await currentWindow.toggleMaximize();
       setIsMaximized(await currentWindow.isMaximized());
-    } catch {
-      // Safe no-op outside Tauri host.
-    }
+    } catch {}
   };
 
   const handleClose = async () => {
     try {
       await getCurrentWindow().close();
-    } catch {
-      // Safe no-op outside Tauri host.
-    }
+    } catch {}
   };
 
   const controlButtonClass =

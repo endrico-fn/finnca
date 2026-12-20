@@ -21,7 +21,7 @@ export const commands = {
 	 * 
 	 * Returns [`FinncaError`] if validation, key derivation, migration, or persistence fails.
 	 */
-	createVault: (input: CreateVaultInput_Deserialize, options?: InvokeOptions) => typedError<VaultSessionInfo, FinncaError>(__TAURI_INVOKE("create_vault", { input }, options)),
+	createVault: (input: CreateVaultInput_Deserialize, options?: InvokeOptions) => typedError<VaultSessionInfo_Serialize, FinncaError>(__TAURI_INVOKE("create_vault", { input }, options)),
 	/**
 	 * Registers an existing portable `.finnca` file into the local registry and unlocks it.
 	 * 
@@ -30,7 +30,7 @@ export const commands = {
 	 * Returns [`FinncaError`] if the file is missing, passphrase fails verification, or
 	 * registration conflicts with an existing vault name or path.
 	 */
-	registerExistingVault: (name: string, filePath: string, password: string, options?: InvokeOptions) => typedError<VaultSessionInfo, FinncaError>(__TAURI_INVOKE("register_existing_vault", { name, filePath, password }, options)),
+	registerExistingVault: (name: string, filePath: string, password: string, options?: InvokeOptions) => typedError<VaultSessionInfo_Serialize, FinncaError>(__TAURI_INVOKE("register_existing_vault", { name, filePath, password }, options)),
 	/**
 	 * Unlocks a registered vault by verifying `password` and starting its idle timeout watchdog.
 	 * 
@@ -39,7 +39,7 @@ export const commands = {
 	 * Returns [`FinncaError::VaultNotFound`], [`FinncaError::InvalidPassphrase`], or
 	 * [`FinncaError::StorageError`] if unlocking fails.
 	 */
-	unlockVault: (vaultId: string, password: string, options?: InvokeOptions) => typedError<VaultSessionInfo, FinncaError>(__TAURI_INVOKE("unlock_vault", { vaultId, password }, options)),
+	unlockVault: (vaultId: string, password: string, options?: InvokeOptions) => typedError<VaultSessionInfo_Serialize, FinncaError>(__TAURI_INVOKE("unlock_vault", { vaultId, password }, options)),
 	/**
 	 * Manually locks the currently active vault session and emits [`VaultLocked`].
 	 * 
@@ -74,11 +74,19 @@ export const commands = {
 	 */
 	rekeyVault: (currentPassword: string, newPassword: string, confirmNewPassword: string, options?: InvokeOptions) => typedError<null, FinncaError>(__TAURI_INVOKE("rekey_vault", { currentPassword, newPassword, confirmNewPassword }, options)),
 	/**
+	 * Renames a registered vault in the local vault registry.
+	 * 
+	 * # Errors
+	 * 
+	 * Returns [`FinncaError::VaultNotFound`] or [`FinncaError::StorageError`] on duplicate/blank names.
+	 */
+	renameVault: (vaultId: string, newName: string, options?: InvokeOptions) => typedError<VaultSummary_Serialize, FinncaError>(__TAURI_INVOKE("rename_vault", { vaultId, newName }, options)),
+	/**
 	 * Records user or UI activity to reset the idle auto-lock countdown.
 	 * 
 	 * # Errors
 	 * 
-	 * Currently infallible; returns [`FinncaError`] only to preserve a uniform IPC result contract.
+	 * Returns [`FinncaError::VaultLocked`] if the vault session is currently locked.
 	 */
 	heartbeatActivity: (options?: InvokeOptions) => typedError<null, FinncaError>(__TAURI_INVOKE("heartbeat_activity", undefined, options)),
 	/**
@@ -89,6 +97,22 @@ export const commands = {
 	 * Returns [`FinncaError::VaultLocked`] if locked, or [`FinncaError::StorageError`] on failure.
 	 */
 	auditVaultIntegrity: (options?: InvokeOptions) => typedError<IntegrityReport, FinncaError>(__TAURI_INVOKE("audit_vault_integrity", undefined, options)),
+	/**
+	 * Returns newest-first immutable audit log entries from the unlocked vault.
+	 * 
+	 * # Errors
+	 * 
+	 * Returns [`FinncaError::VaultLocked`] if locked, or [`FinncaError::StorageError`] on read errors.
+	 */
+	listAuditLogs: (limit: number | null, offset: number | null, options?: InvokeOptions) => typedError<AuditLogPage, FinncaError>(__TAURI_INVOKE("list_audit_logs", { limit, offset }, options)),
+	/**
+	 * Computes compact vault status telemetry (books balanced, account/entry counts, due scheduled items).
+	 * 
+	 * # Errors
+	 * 
+	 * Returns [`FinncaError::VaultLocked`] if locked, or [`FinncaError::StorageError`] on read errors.
+	 */
+	getVaultTelemetry: (options?: InvokeOptions) => typedError<VaultTelemetry, FinncaError>(__TAURI_INVOKE("get_vault_telemetry", undefined, options)),
 	/**
 	 * Lists active currencies from the unlocked vault, or the ISO-4217 catalog when locked.
 	 * 
@@ -192,6 +216,16 @@ export const commands = {
 	 */
 	getAccountDetail: (accountId: string, recentLimit: number | null, options?: InvokeOptions) => typedError<AccountDetail_Serialize, FinncaError>(__TAURI_INVOKE("get_account_detail", { accountId, recentLimit }, options)),
 	/**
+	 * Fetches a checkbook-style register for `account_id` with exact chronological per-currency
+	 * running balances, reconciliation summaries, and inline split details.
+	 * 
+	 * # Errors
+	 * 
+	 * Returns [`FinncaError::VaultLocked`] if locked, [`FinncaError::AccountNotFound`] if the account
+	 * does not exist, or propagates currency, FX, or storage errors.
+	 */
+	getAccountRegister: (accountId: string, filter: AccountRegisterFilter_Deserialize, options?: InvokeOptions) => typedError<AccountRegisterResponse_Serialize, FinncaError>(__TAURI_INVOKE("get_account_register", { accountId, filter }, options)),
+	/**
 	 * Creates a new account in the active vault and emits [`LedgerMutated`](crate::events::LedgerMutated).
 	 * 
 	 * # Errors
@@ -208,7 +242,7 @@ export const commands = {
 	 * Returns [`FinncaError::VaultLocked`] if locked, [`FinncaError::AccountNotFound`] if missing,
 	 * or propagates path collision or storage errors.
 	 */
-	updateAccount: (input: UpdateAccountInput, options?: InvokeOptions) => typedError<AccountListItem_Serialize, FinncaError>(__TAURI_INVOKE("update_account", { input }, options)),
+	updateAccount: (input: UpdateAccountInput_Deserialize, options?: InvokeOptions) => typedError<AccountListItem_Serialize, FinncaError>(__TAURI_INVOKE("update_account", { input }, options)),
 	/**
 	 * Archives or restores a non-system account and emits [`LedgerMutated`](crate::events::LedgerMutated).
 	 * 
@@ -217,7 +251,7 @@ export const commands = {
 	 * Returns [`FinncaError::VaultLocked`] if locked, [`FinncaError::AccountNotFound`] if missing,
 	 * or propagates validation or storage errors.
 	 */
-	archiveAccount: (accountId: string, archived: boolean, options?: InvokeOptions) => typedError<AccountListItem_Serialize, FinncaError>(__TAURI_INVOKE("archive_account", { accountId, archived }, options)),
+	archiveAccount: (accountId: string, archived: boolean, cascadeChildren: boolean | null, options?: InvokeOptions) => typedError<AccountListItem_Serialize, FinncaError>(__TAURI_INVOKE("archive_account", { accountId, archived, cascadeChildren }, options)),
 	/**
 	 * Permanently deletes an unused non-system account and emits [`LedgerMutated`](crate::events::LedgerMutated).
 	 * 
@@ -345,6 +379,56 @@ export const commands = {
 	 */
 	listTags: (options?: InvokeOptions) => typedError<TagItem[], FinncaError>(__TAURI_INVOKE("list_tags", undefined, options)),
 	/**
+	 * Renames an existing tag and optionally updates its accent color token, then emits [`LedgerMutated`](crate::events::LedgerMutated).
+	 * 
+	 * # Errors
+	 * 
+	 * Returns [`FinncaError::VaultLocked`] if locked, or [`FinncaError::StorageError`] if invalid or duplicate.
+	 */
+	updateTag: (tagId: string, name: string, colorToken: string | null, options?: InvokeOptions) => typedError<TagItem, FinncaError>(__TAURI_INVOKE("update_tag", { tagId, name, colorToken }, options)),
+	/**
+	 * Merges `source_tag_id` into `target_tag_id`, migrating entry tags and automation rules, then emits [`LedgerMutated`](crate::events::LedgerMutated).
+	 * 
+	 * # Errors
+	 * 
+	 * Returns [`FinncaError::VaultLocked`] if locked, or [`FinncaError::StorageError`] if missing or identical.
+	 */
+	mergeTags: (sourceTagId: string, targetTagId: string, options?: InvokeOptions) => typedError<null, FinncaError>(__TAURI_INVOKE("merge_tags", { sourceTagId, targetTagId }, options)),
+	/**
+	 * Deletes a tag, clearing entry links and automation rule references, then emits [`LedgerMutated`](crate::events::LedgerMutated).
+	 * 
+	 * # Errors
+	 * 
+	 * Returns [`FinncaError::VaultLocked`] if locked, or [`FinncaError::StorageError`] on missing tag or I/O errors.
+	 */
+	deleteTag: (tagId: string, options?: InvokeOptions) => typedError<null, FinncaError>(__TAURI_INVOKE("delete_tag", { tagId }, options)),
+	/**
+	 * Lists distinct payees from non-draft entries matching `search`, ranked by frequency and recency.
+	 * 
+	 * # Errors
+	 * 
+	 * Returns [`FinncaError::VaultLocked`] if locked, or propagates storage errors.
+	 */
+	listPayees: (search: string | null, limit: number | null, options?: InvokeOptions) => typedError<string[], FinncaError>(__TAURI_INVOKE("list_payees", { search, limit }, options)),
+	/**
+	 * Atomically posts multiple `Draft` entries in a single transaction and emits [`LedgerMutated`](crate::events::LedgerMutated).
+	 * 
+	 * # Errors
+	 * 
+	 * Returns [`FinncaError::VaultLocked`] if locked, [`FinncaError::EntryNotFound`],
+	 * [`FinncaError::ImmutableEntry`], [`FinncaError::LockedPeriod`], or balance/storage errors.
+	 */
+	bulkPostDrafts: (entryIds: string[], options?: InvokeOptions) => typedError<string[], FinncaError>(__TAURI_INVOKE("bulk_post_drafts", { entryIds }, options)),
+	/**
+	 * Atomically adds or replaces tags across multiple journal entries and emits [`LedgerMutated`](crate::events::LedgerMutated).
+	 * 
+	 * # Errors
+	 * 
+	 * Returns [`FinncaError::VaultLocked`] if locked, [`FinncaError::EntryNotFound`],
+	 * [`FinncaError::ImmutableEntry`], or storage errors.
+	 */
+	bulkTagEntries: (entryIds: string[], tagNames: string[], replaceExisting: boolean, options?: InvokeOptions) => typedError<string[], FinncaError>(__TAURI_INVOKE("bulk_tag_entries", { entryIds, tagNames, replaceExisting }, options)),
+	/**
 	 * Safely evaluates an arithmetic amount expression and formats it for `exponent` (`0..=8`).
 	 * 
 	 * # Errors
@@ -362,6 +446,14 @@ export const commands = {
 	 * Returns [`FinncaError::VaultLocked`] if locked, or propagates date, FX, or storage errors.
 	 */
 	getOverviewMetrics: (asOfDate: string | null, options?: InvokeOptions) => typedError<OverviewMetrics_Serialize, FinncaError>(__TAURI_INVOKE("get_overview_metrics", { asOfDate }, options)),
+	/**
+	 * Computes executive overview metrics scoped to `range` as of `as_of_date` (defaults to today UTC).
+	 * 
+	 * # Errors
+	 * 
+	 * Returns [`FinncaError::VaultLocked`] if locked, or propagates date, FX, or storage errors.
+	 */
+	getOverviewMetricsForRange: (range: TimeRange, asOfDate: string | null, options?: InvokeOptions) => typedError<OverviewMetrics_Serialize, FinncaError>(__TAURI_INVOKE("get_overview_metrics_for_range", { range, asOfDate }, options)),
 	/**
 	 * Computes chronological net worth series for `range` ending at `as_of_date`.
 	 * 
@@ -387,6 +479,14 @@ export const commands = {
 	 */
 	getIncomeStatement: (dateFrom: string, dateTo: string, comparePrior: boolean, options?: InvokeOptions) => typedError<IncomeStatementReport_Serialize, FinncaError>(__TAURI_INVOKE("get_income_statement", { dateFrom, dateTo, comparePrior }, options)),
 	/**
+	 * Computes the Income Statement over `[date_from, date_to]` optionally filtered by tag name and currency code.
+	 * 
+	 * # Errors
+	 * 
+	 * Returns [`FinncaError::VaultLocked`] if locked, or propagates date, FX, or storage errors.
+	 */
+	getIncomeStatementFiltered: (dateFrom: string, dateTo: string, comparePrior: boolean, tagName: string | null, currencyCode: string | null, options?: InvokeOptions) => typedError<IncomeStatementReport_Serialize, FinncaError>(__TAURI_INVOKE("get_income_statement_filtered", { dateFrom, dateTo, comparePrior, tagName, currencyCode }, options)),
+	/**
 	 * Computes the multi-currency Balance Sheet as of `as_of_date`.
 	 * 
 	 * # Errors
@@ -402,6 +502,14 @@ export const commands = {
 	 * Returns [`FinncaError::VaultLocked`] if locked, or propagates date, FX, or storage errors.
 	 */
 	getCashFlowStatement: (dateFrom: string, dateTo: string, options?: InvokeOptions) => typedError<CashFlowStatementReport_Serialize, FinncaError>(__TAURI_INVOKE("get_cash_flow_statement", { dateFrom, dateTo }, options)),
+	/**
+	 * Computes the direct Cash Flow Statement over `[date_from, date_to]` optionally filtered by tag and currency.
+	 * 
+	 * # Errors
+	 * 
+	 * Returns [`FinncaError::VaultLocked`] if locked, or propagates date, FX, or storage errors.
+	 */
+	getCashFlowStatementFiltered: (dateFrom: string, dateTo: string, tagName: string | null, currencyCode: string | null, options?: InvokeOptions) => typedError<CashFlowStatementReport_Serialize, FinncaError>(__TAURI_INVOKE("get_cash_flow_statement_filtered", { dateFrom, dateTo, tagName, currencyCode }, options)),
 	/**
 	 * Computes the native per-currency Trial Balance as of `as_of_date`.
 	 * 
@@ -419,13 +527,29 @@ export const commands = {
 	 */
 	getVisualAnalytics: (dateFrom: string, dateTo: string, options?: InvokeOptions) => typedError<VisualAnalyticsReport_Serialize, FinncaError>(__TAURI_INVOKE("get_visual_analytics", { dateFrom, dateTo }, options)),
 	/**
+	 * Computes visual spending analytics over `[date_from, date_to]` optionally filtered by tag and currency.
+	 * 
+	 * # Errors
+	 * 
+	 * Returns [`FinncaError::VaultLocked`] if locked, or propagates date, FX, or storage errors.
+	 */
+	getVisualAnalyticsFiltered: (dateFrom: string, dateTo: string, tagName: string | null, currencyCode: string | null, options?: InvokeOptions) => typedError<VisualAnalyticsReport_Serialize, FinncaError>(__TAURI_INVOKE("get_visual_analytics_filtered", { dateFrom, dateTo, tagName, currencyCode }, options)),
+	/**
+	 * Computes a multi-month horizontal Profit & Loss matrix over `[date_from, date_to]`.
+	 * 
+	 * # Errors
+	 * 
+	 * Returns [`FinncaError::VaultLocked`] if locked, or propagates date, span, FX, or storage errors.
+	 */
+	getMultiPeriodIncomeStatement: (dateFrom: string, dateTo: string, tagName: string | null, currencyCode: string | null, options?: InvokeOptions) => typedError<MultiPeriodPnlReport_Serialize, FinncaError>(__TAURI_INVOKE("get_multi_period_income_statement", { dateFrom, dateTo, tagName, currencyCode }, options)),
+	/**
 	 * Lists all budgets with utilization, rollover carry, and threshold status as of `as_of_date`.
 	 * 
 	 * # Errors
 	 * 
 	 * Returns [`FinncaError::VaultLocked`] if locked, or propagates date, FX, or storage errors.
 	 */
-	listBudgets: (asOfDate: string | null, options?: InvokeOptions) => typedError<BudgetProgressItem[], FinncaError>(__TAURI_INVOKE("list_budgets", { asOfDate }, options)),
+	listBudgets: (asOfDate: string | null, options?: InvokeOptions) => typedError<BudgetProgressItem_Serialize[], FinncaError>(__TAURI_INVOKE("list_budgets", { asOfDate }, options)),
 	/**
 	 * Creates or updates a prefix-based budget and emits [`LedgerMutated`](crate::events::LedgerMutated).
 	 * 
@@ -433,7 +557,7 @@ export const commands = {
 	 * 
 	 * Returns [`FinncaError::VaultLocked`] if locked, or propagates validation or storage errors.
 	 */
-	upsertBudget: (input: UpsertBudgetInput_Deserialize, options?: InvokeOptions) => typedError<BudgetProgressItem, FinncaError>(__TAURI_INVOKE("upsert_budget", { input }, options)),
+	upsertBudget: (input: UpsertBudgetInput_Deserialize, options?: InvokeOptions) => typedError<BudgetProgressItem_Serialize, FinncaError>(__TAURI_INVOKE("upsert_budget", { input }, options)),
 	/**
 	 * Deletes a budget by `budget_id` and emits [`LedgerMutated`](crate::events::LedgerMutated).
 	 * 
@@ -483,14 +607,6 @@ export const commands = {
 	 */
 	skipScheduled: (scheduledId: string, options?: InvokeOptions) => typedError<ScheduledEntryItem_Serialize, FinncaError>(__TAURI_INVOKE("skip_scheduled", { scheduledId }, options)),
 	/**
-	 * Counts active scheduled entries due on or before `as_of_date` (defaults to today UTC).
-	 * 
-	 * # Errors
-	 * 
-	 * Returns [`FinncaError::VaultLocked`] if locked, or [`FinncaError::StorageError`] on failure.
-	 */
-	countDueScheduled: (asOfDate: string | null, options?: InvokeOptions) => typedError<number, FinncaError>(__TAURI_INVOKE("count_due_scheduled", { asOfDate }, options)),
-	/**
 	 * Loads the statement reconciliation session for a single-currency account.
 	 * 
 	 * # Errors
@@ -517,6 +633,15 @@ export const commands = {
 	 * or storage errors.
 	 */
 	listReconciliations: (accountId: string, options?: InvokeOptions) => typedError<ReconciliationRecord[], FinncaError>(__TAURI_INVOKE("list_reconciliations", { accountId }, options)),
+	/**
+	 * Reverts a completed reconciliation session (in `FlexiblePersonal` mode) and returns unlocked posting count.
+	 * 
+	 * # Errors
+	 * 
+	 * Returns [`FinncaError::VaultLocked`] if locked, [`FinncaError::ImmutableEntry`] in `StrictAudit`,
+	 * or storage errors.
+	 */
+	undoReconciliation: (reconciliationId: string, accountId: string | null, options?: InvokeOptions) => typedError<number, FinncaError>(__TAURI_INVOKE("undo_reconciliation", { reconciliationId, accountId }, options)),
 	/**
 	 * Lists all automation rules ordered highest priority first.
 	 * 
@@ -567,6 +692,14 @@ export const commands = {
 	 */
 	exportLedger: (format: ExportFormat, outputPath: string, onProgress: Channel<ExportProgress_Serialize>, options?: InvokeOptions) => typedError<ExportSummary, FinncaError>(__TAURI_INVOKE("export_ledger", { format, outputPath, onProgress }, options)),
 	/**
+	 * Exports ledger entries within optional `[date_from, date_to]` bounds while streaming progress over `on_progress`.
+	 * 
+	 * # Errors
+	 * 
+	 * Returns [`FinncaError::VaultLocked`] if locked, or [`FinncaError::StorageError`] on invalid dates or write errors.
+	 */
+	exportLedgerRange: (format: ExportFormat, outputPath: string, dateFrom: string | null, dateTo: string | null, onProgress: Channel<ExportProgress_Serialize>, options?: InvokeOptions) => typedError<ExportSummary, FinncaError>(__TAURI_INVOKE("export_ledger_range", { format, outputPath, dateFrom, dateTo, onProgress }, options)),
+	/**
 	 * Exports an integrity-verified, WAL-checkpointed encrypted `.finnca` backup while streaming progress over `on_progress`.
 	 * 
 	 * # Errors
@@ -574,6 +707,14 @@ export const commands = {
 	 * Returns [`FinncaError::VaultLocked`] if locked, or [`FinncaError::StorageError`] if backup verification or I/O fails.
 	 */
 	exportEncryptedBackup: (destPath: string, onProgress: Channel<ExportProgress_Serialize>, options?: InvokeOptions) => typedError<BackupSummary, FinncaError>(__TAURI_INVOKE("export_encrypted_backup", { destPath, onProgress }, options)),
+	/**
+	 * Writes generated report text (`CSV` or `JSON`) atomically with owner-only (`0o600`) file permissions.
+	 * 
+	 * # Errors
+	 * 
+	 * Returns [`FinncaError::VaultLocked`] if locked or [`FinncaError::StorageError`] if writing fails.
+	 */
+	exportTextFile: (outputPath: string, content: string, options?: InvokeOptions) => typedError<string, FinncaError>(__TAURI_INVOKE("export_text_file", { outputPath, content }, options)),
 };
 
 /** Events */
@@ -727,12 +868,20 @@ export type AccountListItem_Deserialize = {
 	description: string,
 	/**  Whether this account is system-managed (such as `Trading:FX:<CCY>`). */
 	isSystem: boolean,
+	/**  Whether this account is a placeholder group/header that disallows direct postings. */
+	isPlaceholder: boolean,
 	/**  Whether this account is archived from active selection lists. */
 	isArchived: boolean,
+	/**  Number of nested descendant subaccounts under this account's path prefix. */
+	childCount: number,
 	/**  RFC-3339 creation timestamp. */
 	createdAt: string,
-	/**  Native per-currency balances computed from non-`Draft` postings. */
+	/**  Native per-currency balances computed from non-`Draft` postings on this account. */
 	balances: CurrencyBalance_Deserialize[],
+	/**  Rolled-up native balances summing this account and all descendant subaccounts. */
+	rollupBalances: CurrencyBalance_Deserialize[],
+	/**  Consolidated base-currency equivalent of [`Self::rollup_balances`], or `None` if an FX rate is missing. */
+	rollupBaseTotalMinor?: number | null,
 	/**  Number of non-`Draft` postings linked to this account. */
 	postingCount: number,
 	/**  Most recent `YYYY-MM-DD` entry date among non-`Draft` postings, if any. */
@@ -753,12 +902,20 @@ export type AccountListItem_Serialize = {
 	description: string,
 	/**  Whether this account is system-managed (such as `Trading:FX:<CCY>`). */
 	isSystem: boolean,
+	/**  Whether this account is a placeholder group/header that disallows direct postings. */
+	isPlaceholder: boolean,
 	/**  Whether this account is archived from active selection lists. */
 	isArchived: boolean,
+	/**  Number of nested descendant subaccounts under this account's path prefix. */
+	childCount: number,
 	/**  RFC-3339 creation timestamp. */
 	createdAt: string,
-	/**  Native per-currency balances computed from non-`Draft` postings. */
+	/**  Native per-currency balances computed from non-`Draft` postings on this account. */
 	balances: CurrencyBalance_Serialize[],
+	/**  Rolled-up native balances summing this account and all descendant subaccounts. */
+	rollupBalances: CurrencyBalance_Serialize[],
+	/**  Consolidated base-currency equivalent of [`Self::rollup_balances`], or `None` if an FX rate is missing. */
+	rollupBaseTotalMinor: number | null,
 	/**  Number of non-`Draft` postings linked to this account. */
 	postingCount: number,
 	/**  Most recent `YYYY-MM-DD` entry date among non-`Draft` postings, if any. */
@@ -791,6 +948,187 @@ export type AccountPostingSummary = {
 	amountMinor: number,
 	/**  Line-level memo. */
 	memo: string,
+};
+
+/**  Filter and pagination options for [`get_account_register`]. */
+export type AccountRegisterFilter = AccountRegisterFilter_Serialize | AccountRegisterFilter_Deserialize;
+
+/**  Filter and pagination options for [`get_account_register`]. */
+export type AccountRegisterFilter_Deserialize = {
+	/**  Optional case-insensitive search matched across description, payee, memo, and counter-account path. */
+	search?: string | null,
+	/**  Inclusive lower bound (`YYYY-MM-DD`) on `entry_date`. */
+	dateFrom?: string | null,
+	/**  Inclusive upper bound (`YYYY-MM-DD`) on `entry_date`. */
+	dateTo?: string | null,
+	/**  Optional filter on posting reconciliation state. */
+	reconcileState?: ReconcileState | null,
+	/**  Include `Draft` journal entries when `true` (default `true`). */
+	includeDrafts?: boolean | null,
+	/**  Maximum rows to return (defaults to `100`, capped at `500`). */
+	limit?: number | null,
+	/**  Zero-based pagination offset applied after newest-first ordering. */
+	offset?: number | null,
+};
+
+/**  Filter and pagination options for [`get_account_register`]. */
+export type AccountRegisterFilter_Serialize = {
+	/**  Optional case-insensitive search matched across description, payee, memo, and counter-account path. */
+	search: string | null,
+	/**  Inclusive lower bound (`YYYY-MM-DD`) on `entry_date`. */
+	dateFrom: string | null,
+	/**  Inclusive upper bound (`YYYY-MM-DD`) on `entry_date`. */
+	dateTo: string | null,
+	/**  Optional filter on posting reconciliation state. */
+	reconcileState: ReconcileState | null,
+	/**  Include `Draft` journal entries when `true` (default `true`). */
+	includeDrafts: boolean | null,
+	/**  Maximum rows to return (defaults to `100`, capped at `500`). */
+	limit: number | null,
+	/**  Zero-based pagination offset applied after newest-first ordering. */
+	offset: number | null,
+};
+
+/**  Full response returned by [`get_account_register`]. */
+export type AccountRegisterResponse = AccountRegisterResponse_Serialize | AccountRegisterResponse_Deserialize;
+
+/**  Full response returned by [`get_account_register`]. */
+export type AccountRegisterResponse_Deserialize = {
+	/**  Summary metadata and native balances for the requested account. */
+	account: AccountListItem_Deserialize,
+	/**  Per-currency summary totals (`Total`, `Cleared`, `Reconciled`, `Uncleared`). */
+	summaries: AccountRegisterSummaryCurrency[],
+	/**  Filtered, paginated register rows ordered newest-first. */
+	rows: AccountRegisterRow_Deserialize[],
+	/**  Total number of register rows matching `filter` before pagination. */
+	totalCount: number,
+};
+
+/**  Full response returned by [`get_account_register`]. */
+export type AccountRegisterResponse_Serialize = {
+	/**  Summary metadata and native balances for the requested account. */
+	account: AccountListItem_Serialize,
+	/**  Per-currency summary totals (`Total`, `Cleared`, `Reconciled`, `Uncleared`). */
+	summaries: AccountRegisterSummaryCurrency[],
+	/**  Filtered, paginated register rows ordered newest-first. */
+	rows: AccountRegisterRow_Serialize[],
+	/**  Total number of register rows matching `filter` before pagination. */
+	totalCount: number,
+};
+
+/**  Single register row for an account, carrying its exact chronological running balance. */
+export type AccountRegisterRow = AccountRegisterRow_Serialize | AccountRegisterRow_Deserialize;
+
+/**  Single register row for an account, carrying its exact chronological running balance. */
+export type AccountRegisterRow_Deserialize = {
+	/**  Unique posting identifier for this account leg. */
+	postingId: string,
+	/**  Parent journal entry identifier. */
+	entryId: string,
+	/**  Parent journal entry date (`YYYY-MM-DD`). */
+	entryDate: string,
+	/**  Parent entry description. */
+	description: string,
+	/**  Parent entry payee. */
+	payee: string,
+	/**  Lifecycle status of the parent journal entry. */
+	status: JournalStatus,
+	/**  Statement reconciliation state of this posting. */
+	reconcileState: ReconcileState,
+	/**  Counter-account path for 2-leg entries, or `Split (N accounts)` for multi-leg splits. */
+	counterAccountPath?: string | null,
+	/**  `true` when the parent entry has more than one counter-posting. */
+	isSplit: boolean,
+	/**  Posting currency code. */
+	currencyCode: string,
+	/**  Display symbol of `currency_code`. */
+	symbol: string,
+	/**  Decimal minor-unit exponent (`0..=8`). */
+	exponent: number,
+	/**  Exact signed minor-unit posting amount for this account (`Debit > 0`, `Credit < 0`). */
+	amountMinor: number,
+	/**  Exact chronological per-currency running balance after this posting in minor units. */
+	runningBalanceMinor: number,
+	/**  Line-level memo. */
+	memo: string,
+	/**  All postings belonging to the parent journal entry for inline Auto-Split / Journal expansion. */
+	splits: AccountRegisterSplitLine[],
+};
+
+/**  Single register row for an account, carrying its exact chronological running balance. */
+export type AccountRegisterRow_Serialize = {
+	/**  Unique posting identifier for this account leg. */
+	postingId: string,
+	/**  Parent journal entry identifier. */
+	entryId: string,
+	/**  Parent journal entry date (`YYYY-MM-DD`). */
+	entryDate: string,
+	/**  Parent entry description. */
+	description: string,
+	/**  Parent entry payee. */
+	payee: string,
+	/**  Lifecycle status of the parent journal entry. */
+	status: JournalStatus,
+	/**  Statement reconciliation state of this posting. */
+	reconcileState: ReconcileState,
+	/**  Counter-account path for 2-leg entries, or `Split (N accounts)` for multi-leg splits. */
+	counterAccountPath: string | null,
+	/**  `true` when the parent entry has more than one counter-posting. */
+	isSplit: boolean,
+	/**  Posting currency code. */
+	currencyCode: string,
+	/**  Display symbol of `currency_code`. */
+	symbol: string,
+	/**  Decimal minor-unit exponent (`0..=8`). */
+	exponent: number,
+	/**  Exact signed minor-unit posting amount for this account (`Debit > 0`, `Credit < 0`). */
+	amountMinor: number,
+	/**  Exact chronological per-currency running balance after this posting in minor units. */
+	runningBalanceMinor: number,
+	/**  Line-level memo. */
+	memo: string,
+	/**  All postings belonging to the parent journal entry for inline Auto-Split / Journal expansion. */
+	splits: AccountRegisterSplitLine[],
+};
+
+/**  Individual split line belonging to an entry shown in Auto-Split or Journal register modes. */
+export type AccountRegisterSplitLine = {
+	/**  Unique posting identifier. */
+	postingId: string,
+	/**  Target account identifier. */
+	accountId: string,
+	/**  Flat colon-delimited account path. */
+	accountPath: string,
+	/**  Whether the target account is system-managed (e.g. `Trading:FX:<CCY>`). */
+	isSystemAccount: boolean,
+	/**  Posting currency code. */
+	currencyCode: string,
+	/**  Display symbol of `currency_code`. */
+	symbol: string,
+	/**  Decimal minor-unit exponent (`0..=8`). */
+	exponent: number,
+	/**  Exact signed minor-unit posting amount (`Debit > 0`, `Credit < 0`). */
+	amountMinor: number,
+	/**  Line-level memo. */
+	memo: string,
+};
+
+/**  Per-currency balance breakdown displayed in the Account Register summary strip. */
+export type AccountRegisterSummaryCurrency = {
+	/**  Uppercase currency code. */
+	currencyCode: string,
+	/**  Display currency symbol. */
+	symbol: string,
+	/**  Decimal minor-unit exponent (`0..=8`). */
+	exponent: number,
+	/**  Total posted balance across all non-`Draft` postings in native minor units. */
+	totalMinor: number,
+	/**  Sum of `Cleared` and `Reconciled` non-`Draft` postings in native minor units. */
+	clearedMinor: number,
+	/**  Sum of formally `Reconciled` non-`Draft` postings in native minor units. */
+	reconciledMinor: number,
+	/**  Count of non-`Draft` postings still in `Uncleared` state. */
+	unclearedCount: number,
 };
 
 /**  Fundamental double-entry account classification. */
@@ -833,6 +1171,30 @@ export type AnimationLevel =
 "Full" | 
 /**  Minimized motion for accessibility or distraction-free workflows. */
 "Reduced";
+
+/**  Single immutable vault audit trail entry recording sensitive mutations. */
+export type AuditLogEntry = {
+	/**  Unique audit entry identifier (`UUID v7`). */
+	id: string,
+	/**  Action verb (e.g. `entry.post`, `vault.rekey`, `settings.update`). */
+	action: string,
+	/**  Domain entity type (`journal_entry`, `account`, `reconciliation`, `settings`, `vault`). */
+	entityType: string,
+	/**  Identifier of the modified entity. */
+	entityId: string,
+	/**  Human-readable audit description. */
+	summary: string,
+	/**  RFC-3339 UTC timestamp. */
+	createdAt: string,
+};
+
+/**  Paginated audit trail query result. */
+export type AuditLogPage = {
+	/**  Audit rows ordered newest-first. */
+	items: AuditLogEntry[],
+	/**  Total number of persisted audit entries. */
+	totalCount: number,
+};
 
 /**  Persisted automation rule with resolved target account path and tag names. */
 export type AutomationRuleItem = {
@@ -955,7 +1317,10 @@ export type BudgetPeriod =
 "Yearly";
 
 /**  Computed budget progress, rollover carry, and threshold telemetry for one budget rule. */
-export type BudgetProgressItem = {
+export type BudgetProgressItem = BudgetProgressItem_Serialize | BudgetProgressItem_Deserialize;
+
+/**  Computed budget progress, rollover carry, and threshold telemetry for one budget rule. */
+export type BudgetProgressItem_Deserialize = {
 	/**  Unique budget identifier (`UUID v7`). */
 	id: string,
 	/**  Normalized colon-delimited account path prefix. */
@@ -976,11 +1341,11 @@ export type BudgetProgressItem = {
 	limitMinor: number,
 	/**  Whether prior-period surplus rollover is enabled. */
 	rollover: boolean,
-	/**  Positive surplus carried forward from the immediately preceding period (`0` if disabled or overspent). */
+	/**  Cumulative positive surplus carried forward from prior periods (`0` if disabled or overspent). */
 	rolloverCarryMinor: number,
 	/**  Effective budget limit (`limit_minor + rollover_carry_minor`). */
 	effectiveLimitMinor: number,
-	/**  Net non-`Draft` spending under `account_path_prefix` during `[period_start, period_end]`. */
+	/**  Net non-`Draft` activity under `account_path_prefix` during `[period_start, period_end]`. */
 	spentMinor: number,
 	/**  Remaining budget headroom (`effective_limit_minor - spent_minor`; negative when exceeded). */
 	remainingMinor: number,
@@ -992,6 +1357,54 @@ export type BudgetProgressItem = {
 	status: BudgetStatus,
 	/**  Whether this budget is active. */
 	isActive: boolean,
+	/**  Optional configured tracking start date (`YYYY-MM-DD`). */
+	startDate?: string | null,
+	/**  Foreign currencies missing reachable FX rates when converting activity to `currency_code`. */
+	missingFxCurrencies: string[],
+};
+
+/**  Computed budget progress, rollover carry, and threshold telemetry for one budget rule. */
+export type BudgetProgressItem_Serialize = {
+	/**  Unique budget identifier (`UUID v7`). */
+	id: string,
+	/**  Normalized colon-delimited account path prefix. */
+	accountPathPrefix: string,
+	/**  Budget currency code. */
+	currencyCode: string,
+	/**  Display symbol of `currency_code`. */
+	symbol: string,
+	/**  Minor-unit decimal exponent (`0..=8`). */
+	exponent: number,
+	/**  Budget evaluation cadence. */
+	periodType: BudgetPeriod,
+	/**  Inclusive period start (`YYYY-MM-DD`). */
+	periodStart: string,
+	/**  Inclusive period end (`YYYY-MM-DD`). */
+	periodEnd: string,
+	/**  Configured base period limit in minor units. */
+	limitMinor: number,
+	/**  Whether prior-period surplus rollover is enabled. */
+	rollover: boolean,
+	/**  Cumulative positive surplus carried forward from prior periods (`0` if disabled or overspent). */
+	rolloverCarryMinor: number,
+	/**  Effective budget limit (`limit_minor + rollover_carry_minor`). */
+	effectiveLimitMinor: number,
+	/**  Net non-`Draft` activity under `account_path_prefix` during `[period_start, period_end]`. */
+	spentMinor: number,
+	/**  Remaining budget headroom (`effective_limit_minor - spent_minor`; negative when exceeded). */
+	remainingMinor: number,
+	/**  Safe daily allowance (`remaining_minor / days_remaining`, or `0` when exhausted/past). */
+	dailySafeSpendMinor: number,
+	/**  Utilization percentage formatted to 1 decimal place (e.g. `"82.5"`). */
+	usedPct: string,
+	/**  Threshold status (`OnTrack`, `NearLimit`, `Exceeded`). */
+	status: BudgetStatus,
+	/**  Whether this budget is active. */
+	isActive: boolean,
+	/**  Optional configured tracking start date (`YYYY-MM-DD`). */
+	startDate: string | null,
+	/**  Foreign currencies missing reachable FX rates when converting activity to `currency_code`. */
+	missingFxCurrencies: string[],
 };
 
 /**  Threshold status derived from budget utilization percentage (`NearLimit >= 80%`, `Exceeded > 100%`). */
@@ -1018,7 +1431,7 @@ export type CashFlowStatementReport_Deserialize = {
 	dateFrom: string,
 	/**  Inclusive period end (`YYYY-MM-DD`). */
 	dateTo: string,
-	/**  Period net movement per `Asset` account. */
+	/**  Period net movement per liquid cash/bank `Asset` account. */
 	cashAccountLines: StatementLine_Deserialize[],
 	/**  External cash inflow counterparty categories. */
 	inflowCategories: PathBreakdownItem[],
@@ -1030,6 +1443,18 @@ export type CashFlowStatementReport_Deserialize = {
 	totalOutflowMinor: number,
 	/**  Net change in consolidated cash assets (`total_inflow_minor - total_outflow_minor`). */
 	netCashChangeMinor: number,
+	/**  Cash and cash equivalents balance at start of `[date_from, date_to]`. */
+	beginningCashMinor: number,
+	/**  Cash and cash equivalents balance at `date_to`. */
+	endingCashMinor: number,
+	/**  Net cash flow attributed to operating counterparties (Income, Expenses, Working Capital). */
+	operatingNetMinor: number,
+	/**  Net cash flow attributed to investing counterparties (Investments, Fixed/Property Assets). */
+	investingNetMinor: number,
+	/**  Net cash flow attributed to financing counterparties (Loans, Mortgages, Equity). */
+	financingNetMinor: number,
+	/**  Foreign exchange rate effect reconciling beginning + net cash change to ending cash. */
+	fxEffectMinor: number,
 	/**  Foreign currencies missing reachable FX rates. */
 	missingFxCurrencies: string[],
 };
@@ -1046,7 +1471,7 @@ export type CashFlowStatementReport_Serialize = {
 	dateFrom: string,
 	/**  Inclusive period end (`YYYY-MM-DD`). */
 	dateTo: string,
-	/**  Period net movement per `Asset` account. */
+	/**  Period net movement per liquid cash/bank `Asset` account. */
 	cashAccountLines: StatementLine_Serialize[],
 	/**  External cash inflow counterparty categories. */
 	inflowCategories: PathBreakdownItem[],
@@ -1058,6 +1483,18 @@ export type CashFlowStatementReport_Serialize = {
 	totalOutflowMinor: number,
 	/**  Net change in consolidated cash assets (`total_inflow_minor - total_outflow_minor`). */
 	netCashChangeMinor: number,
+	/**  Cash and cash equivalents balance at start of `[date_from, date_to]`. */
+	beginningCashMinor: number,
+	/**  Cash and cash equivalents balance at `date_to`. */
+	endingCashMinor: number,
+	/**  Net cash flow attributed to operating counterparties (Income, Expenses, Working Capital). */
+	operatingNetMinor: number,
+	/**  Net cash flow attributed to investing counterparties (Investments, Fixed/Property Assets). */
+	investingNetMinor: number,
+	/**  Net cash flow attributed to financing counterparties (Loans, Mortgages, Equity). */
+	financingNetMinor: number,
+	/**  Foreign exchange rate effect reconciling beginning + net cash change to ending cash. */
+	fxEffectMinor: number,
 	/**  Foreign currencies missing reachable FX rates. */
 	missingFxCurrencies: string[],
 };
@@ -1117,6 +1554,8 @@ export type CreateAccountInput_Deserialize = {
 	openingBalanceDate?: string | null,
 	/**  Optional currency override for multi-currency accounts with an opening balance. */
 	openingBalanceCurrency?: string | null,
+	/**  Marks this account as a group/header placeholder that aggregates subaccounts and rejects direct postings. */
+	isPlaceholder?: boolean,
 };
 
 /**  Input payload for [`create_account`]. */
@@ -1133,6 +1572,8 @@ export type CreateAccountInput_Serialize = {
 	openingBalanceDate: string | null,
 	/**  Optional currency override for multi-currency accounts with an opening balance. */
 	openingBalanceCurrency: string | null,
+	/**  Marks this account as a group/header placeholder that aggregates subaccounts and rejects direct postings. */
+	isPlaceholder: boolean,
 };
 
 /**  Input payload for [`create_quick_entry`]. */
@@ -1259,7 +1700,7 @@ export type CreateVaultInput_Deserialize = {
 	/**  Primary ISO-4217 reporting currency code (e.g. `"IDR"`, `"USD"`). */
 	baseCurrency: string,
 	/**  Initial chart-of-accounts template to seed. */
-	template: StarterTemplate,
+	template: StarterTemplate_Deserialize,
 	/**  Optional custom directory where the `.finnca` file should be created. */
 	customDir?: string | null,
 };
@@ -1275,7 +1716,7 @@ export type CreateVaultInput_Serialize = {
 	/**  Primary ISO-4217 reporting currency code (e.g. `"IDR"`, `"USD"`). */
 	baseCurrency: string,
 	/**  Initial chart-of-accounts template to seed. */
-	template: StarterTemplate,
+	template: StarterTemplate_Serialize,
 	/**  Optional custom directory where the `.finnca` file should be created. */
 	customDir: string | null,
 };
@@ -1299,6 +1740,10 @@ export type CsvColumnMapping_Deserialize = {
 	hasHeader: boolean,
 	/**  Optional single-character delimiter (defaults to `","`; supports `"\t"` / `"\\t"`). */
 	delimiter?: string | null,
+	/**  Optional explicit date order hint (`"Auto"`, `"YYYY-MM-DD"`, `"MM/DD/YYYY"`, `"DD/MM/YYYY"`). */
+	dateFormat?: string | null,
+	/**  Optional explicit decimal separator (`"."` or `","`). */
+	decimalSeparator?: string | null,
 };
 
 /**  Zero-based CSV column mapping and parser configuration. */
@@ -1317,6 +1762,10 @@ export type CsvColumnMapping_Serialize = {
 	hasHeader: boolean,
 	/**  Optional single-character delimiter (defaults to `","`; supports `"\t"` / `"\\t"`). */
 	delimiter: string | null,
+	/**  Optional explicit date order hint (`"Auto"`, `"YYYY-MM-DD"`, `"MM/DD/YYYY"`, `"DD/MM/YYYY"`). */
+	dateFormat: string | null,
+	/**  Optional explicit decimal separator (`"."` or `","`). */
+	decimalSeparator: string | null,
 };
 
 /**  Native currency balance and optional base-currency equivalent for an account. */
@@ -2160,6 +2609,96 @@ export type LockReason =
 /**  Currently unlocked vault was permanently deleted. */
 "Deleted";
 
+/**  Monthly multi-column Income Statement comparison report over `[date_from, date_to]`. */
+export type MultiPeriodPnlReport = MultiPeriodPnlReport_Serialize | MultiPeriodPnlReport_Deserialize;
+
+/**  Monthly multi-column Income Statement comparison report over `[date_from, date_to]`. */
+export type MultiPeriodPnlReport_Deserialize = {
+	/**  Base reporting currency code. */
+	baseCurrency: string,
+	/**  Display symbol of `base_currency`. */
+	baseSymbol: string,
+	/**  Minor-unit exponent of `base_currency`. */
+	baseExponent: number,
+	/**  Inclusive period start (`YYYY-MM-DD`). */
+	dateFrom: string,
+	/**  Inclusive period end (`YYYY-MM-DD`). */
+	dateTo: string,
+	/**  Chronological `"YYYY-MM"` bucket labels. */
+	months: string[],
+	/**  Revenue/income rows across `months`. */
+	incomeRows: MultiPeriodPnlRow_Deserialize[],
+	/**  Expense rows across `months`. */
+	expenseRows: MultiPeriodPnlRow_Deserialize[],
+	/**  Total income per month aligned with `months`. */
+	monthlyIncomeTotals: number[],
+	/**  Total expenses per month aligned with `months`. */
+	monthlyExpenseTotals: number[],
+	/**  Net income (`income - expense`) per month aligned with `months`. */
+	monthlyNetTotals: number[],
+	/**  Foreign currencies missing reachable FX rates. */
+	missingFxCurrencies: string[],
+};
+
+/**  Monthly multi-column Income Statement comparison report over `[date_from, date_to]`. */
+export type MultiPeriodPnlReport_Serialize = {
+	/**  Base reporting currency code. */
+	baseCurrency: string,
+	/**  Display symbol of `base_currency`. */
+	baseSymbol: string,
+	/**  Minor-unit exponent of `base_currency`. */
+	baseExponent: number,
+	/**  Inclusive period start (`YYYY-MM-DD`). */
+	dateFrom: string,
+	/**  Inclusive period end (`YYYY-MM-DD`). */
+	dateTo: string,
+	/**  Chronological `"YYYY-MM"` bucket labels. */
+	months: string[],
+	/**  Revenue/income rows across `months`. */
+	incomeRows: MultiPeriodPnlRow_Serialize[],
+	/**  Expense rows across `months`. */
+	expenseRows: MultiPeriodPnlRow_Serialize[],
+	/**  Total income per month aligned with `months`. */
+	monthlyIncomeTotals: number[],
+	/**  Total expenses per month aligned with `months`. */
+	monthlyExpenseTotals: number[],
+	/**  Net income (`income - expense`) per month aligned with `months`. */
+	monthlyNetTotals: number[],
+	/**  Foreign currencies missing reachable FX rates. */
+	missingFxCurrencies: string[],
+};
+
+/**  Account-level row across monthly columns in [`MultiPeriodPnlReport`]. */
+export type MultiPeriodPnlRow = MultiPeriodPnlRow_Serialize | MultiPeriodPnlRow_Deserialize;
+
+/**  Account-level row across monthly columns in [`MultiPeriodPnlReport`]. */
+export type MultiPeriodPnlRow_Deserialize = {
+	/**  Optional account identifier (`None` for virtual `Trading:FX` realized line). */
+	accountId?: string | null,
+	/**  Two-segment grouping prefix. */
+	groupPrefix: string,
+	/**  Full colon-delimited account path. */
+	path: string,
+	/**  Monthly consolidated values aligned 1:1 with `MultiPeriodPnlReport.months`. */
+	monthlyMinors: number[],
+	/**  Sum across all included months. */
+	totalMinor: number,
+};
+
+/**  Account-level row across monthly columns in [`MultiPeriodPnlReport`]. */
+export type MultiPeriodPnlRow_Serialize = {
+	/**  Optional account identifier (`None` for virtual `Trading:FX` realized line). */
+	accountId: string | null,
+	/**  Two-segment grouping prefix. */
+	groupPrefix: string,
+	/**  Full colon-delimited account path. */
+	path: string,
+	/**  Monthly consolidated values aligned 1:1 with `MultiPeriodPnlReport.months`. */
+	monthlyMinors: number[],
+	/**  Sum across all included months. */
+	totalMinor: number,
+};
+
 /**  Single point in [`NetWorthSeries`]. */
 export type NetWorthPoint = {
 	/**  Valuation date (`YYYY-MM-DD`). */
@@ -2492,6 +3031,8 @@ export type RecurrenceFrequency =
 "Daily" | 
 /**  Advances by 7 calendar days. */
 "Weekly" | 
+/**  Advances by 14 calendar days. */
+"BiWeekly" | 
 /**  Advances by 1 calendar month with end-of-month clamping. */
 "Monthly" | 
 /**  Advances by 3 calendar months with end-of-month clamping. */
@@ -2566,6 +3107,10 @@ export type ScheduledEntryItem_Deserialize = {
 	autoPost: boolean,
 	/**  Whether this schedule is active. */
 	isActive: boolean,
+	/**  Optional preserved day-of-month anchor (`1..=31`). */
+	anchorDay?: number | null,
+	/**  Optional inclusive schedule end date (`YYYY-MM-DD`). */
+	endDate?: string | null,
 };
 
 /**  Scheduled recurring entry with live due-status telemetry relative to `as_of_date`. */
@@ -2594,6 +3139,10 @@ export type ScheduledEntryItem_Serialize = {
 	autoPost: boolean,
 	/**  Whether this schedule is active. */
 	isActive: boolean,
+	/**  Optional preserved day-of-month anchor (`1..=31`). */
+	anchorDay: number | null,
+	/**  Optional inclusive schedule end date (`YYYY-MM-DD`). */
+	endDate: string | null,
 };
 
 /**  Quick-entry template stored inside `scheduled_entries.template_json`. */
@@ -2677,9 +3226,21 @@ export type SplitLineInput_Serialize = {
 };
 
 /**  Optional chart-of-accounts template chosen during vault initialization. */
-export type StarterTemplate = 
-/**  Balanced six-account starter chart (`Cash`, `Bank`, `Payable`, `Opening-Balances`, `Income`, `Expenses`). */
+export type StarterTemplate = StarterTemplate_Serialize | StarterTemplate_Deserialize;
+
+/**  Optional chart-of-accounts template chosen during vault initialization. */
+export type StarterTemplate_Deserialize = 
+/**  Universal 29-account double-entry chart suited for personal, freelance, investment, and business books. */
+"StandardUniversal" | 
+/**  Universal 29-account double-entry chart suited for personal, freelance, investment, and business books. */
 "MinimalStarter" | 
+/**  Blank ledger with zero user accounts. */
+"EmptyLedger";
+
+/**  Optional chart-of-accounts template chosen during vault initialization. */
+export type StarterTemplate_Serialize = 
+/**  Universal 29-account double-entry chart suited for personal, freelance, investment, and business books. */
+"StandardUniversal" | 
 /**  Blank ledger with zero user accounts. */
 "EmptyLedger";
 
@@ -2819,13 +3380,38 @@ export type UiDensity =
 "Comfortable";
 
 /**  Input payload for [`update_account`]. */
-export type UpdateAccountInput = {
+export type UpdateAccountInput = UpdateAccountInput_Serialize | UpdateAccountInput_Deserialize;
+
+/**  Input payload for [`update_account`]. */
+export type UpdateAccountInput_Deserialize = {
 	/**  Identifier of the account to update. */
 	id: string,
 	/**  Updated colon-delimited path (root account type cannot change). */
 	path: string,
 	/**  Updated account description. */
 	description: string,
+	/**  Optional placeholder toggle (`None` keeps existing value). */
+	isPlaceholder?: boolean | null,
+	/**  Optional currency update (`None` keeps existing; `Some("")` clears to multi-currency when permitted). */
+	currencyCode?: string | null,
+	/**  When `true` (default), renames matching descendant subaccounts under the renamed path prefix. */
+	cascadeChildren?: boolean,
+};
+
+/**  Input payload for [`update_account`]. */
+export type UpdateAccountInput_Serialize = {
+	/**  Identifier of the account to update. */
+	id: string,
+	/**  Updated colon-delimited path (root account type cannot change). */
+	path: string,
+	/**  Updated account description. */
+	description: string,
+	/**  Optional placeholder toggle (`None` keeps existing value). */
+	isPlaceholder: boolean | null,
+	/**  Optional currency update (`None` keeps existing; `Some("")` clears to multi-currency when permitted). */
+	currencyCode: string | null,
+	/**  When `true` (default), renames matching descendant subaccounts under the renamed path prefix. */
+	cascadeChildren: boolean,
 };
 
 /**  Input payload for [`update_entry`]. */
@@ -2886,6 +3472,8 @@ export type UpsertBudgetInput_Deserialize = {
 	rollover: boolean,
 	/**  Whether this budget is active. */
 	isActive: boolean,
+	/**  Optional inclusive budget tracking start date (`YYYY-MM-DD`) limiting historical rollover. */
+	startDate?: string | null,
 };
 
 /**  Input payload for creating or updating a prefix-based budget. */
@@ -2904,6 +3492,8 @@ export type UpsertBudgetInput_Serialize = {
 	rollover: boolean,
 	/**  Whether this budget is active. */
 	isActive: boolean,
+	/**  Optional inclusive budget tracking start date (`YYYY-MM-DD`) limiting historical rollover. */
+	startDate: string | null,
 };
 
 /**  Input payload for creating or updating an automation rule. */
@@ -2968,6 +3558,10 @@ export type UpsertScheduledInput_Deserialize = {
 	autoPost: boolean,
 	/**  Whether this schedule is active. */
 	isActive: boolean,
+	/**  Optional preserved day-of-month anchor (`1..=31`) for monthly/quarterly/yearly recovery. */
+	anchorDay?: number | null,
+	/**  Optional inclusive end date (`YYYY-MM-DD`) after which the schedule deactivates. */
+	endDate?: string | null,
 };
 
 /**  Input payload for creating or updating a scheduled recurring entry. */
@@ -2986,6 +3580,10 @@ export type UpsertScheduledInput_Serialize = {
 	autoPost: boolean,
 	/**  Whether this schedule is active. */
 	isActive: boolean,
+	/**  Optional preserved day-of-month anchor (`1..=31`) for monthly/quarterly/yearly recovery. */
+	anchorDay: number | null,
+	/**  Optional inclusive end date (`YYYY-MM-DD`) after which the schedule deactivates. */
+	endDate: string | null,
 };
 
 /**  Complete vault currency entry including activation status and posting usage. */
@@ -3015,7 +3613,10 @@ export type VaultLocked = {
 };
 
 /**  Active unlocked vault session metadata returned on creation, registration, or unlock. */
-export type VaultSessionInfo = {
+export type VaultSessionInfo = VaultSessionInfo_Serialize | VaultSessionInfo_Deserialize;
+
+/**  Active unlocked vault session metadata returned on creation, registration, or unlock. */
+export type VaultSessionInfo_Deserialize = {
 	/**  Registered vault identifier (`UUID v7`). */
 	vaultId: string,
 	/**  Display name of the unlocked vault. */
@@ -3028,6 +3629,26 @@ export type VaultSessionInfo = {
 	timeoutSeconds: number,
 	/**  Number of accounts currently stored in the vault. */
 	accountCount: number,
+	/**  Full decrypted settings snapshot for immediate host/UI synchronization. */
+	settings: VaultSettings_Deserialize,
+};
+
+/**  Active unlocked vault session metadata returned on creation, registration, or unlock. */
+export type VaultSessionInfo_Serialize = {
+	/**  Registered vault identifier (`UUID v7`). */
+	vaultId: string,
+	/**  Display name of the unlocked vault. */
+	vaultName: string,
+	/**  Filesystem path to the `.finnca` vault file. */
+	filePath: string,
+	/**  Active base reporting currency code. */
+	baseCurrency: string,
+	/**  Configured idle auto-lock timeout in seconds (`0` = Never). */
+	timeoutSeconds: number,
+	/**  Number of accounts currently stored in the vault. */
+	accountCount: number,
+	/**  Full decrypted settings snapshot for immediate host/UI synchronization. */
+	settings: VaultSettings_Serialize,
 };
 
 /**  Strongly typed per-vault settings stored inside the encrypted `vault_meta` table. */
@@ -3126,6 +3747,20 @@ export type VaultSummary_Serialize = {
 	isActive: boolean,
 	/**  Dynamic check indicating whether `file_path` currently exists on disk. */
 	fileExists: boolean,
+};
+
+/**  Live single-shot workspace status telemetry for UI headers and statuslines. */
+export type VaultTelemetry = {
+	/**  `true` when every non-`Draft` posting across every currency sums to zero. */
+	booksBalanced: boolean,
+	/**  Currency codes with non-zero global ledger drift (empty when balanced). */
+	driftCurrencies: string[],
+	/**  Number of non-system, non-archived user accounts. */
+	accountCount: number,
+	/**  Number of active scheduled entries due on or before today UTC. */
+	dueScheduledCount: number,
+	/**  Total journal entries in the vault. */
+	entryCount: number,
 };
 
 /**  Visual spending analytics, runway, and FX exposure bundle for analytics dashboards. */

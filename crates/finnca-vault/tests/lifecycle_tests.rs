@@ -4,11 +4,12 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use std::time::Duration;
 
+mod common;
+use common::fast_test_kdf;
 use finnca_core::{FinncaError, StarterTemplate, iso4217_catalog};
-use finnca_vault::crypto::KdfParams;
 use finnca_vault::{
     AccountingPolicy, AnimationLevel, CreateVaultInput, EntryMode, SessionWatchdog, UiDensity,
-    VaultManager, VaultSettings, VaultSummary,
+    VaultManager, VaultSettings, VaultSummary, WatchdogLockCause,
 };
 use tempfile::tempdir;
 
@@ -43,8 +44,7 @@ fn ipc_dtos_implement_specta_contracts() {
 #[test]
 fn create_and_unlock_vault_with_minimal_starter() -> Result<(), Box<dyn std::error::Error>> {
     let dir = tempdir()?;
-    let mut manager =
-        VaultManager::with_kdf_params(dir.path().to_path_buf(), KdfParams::fast_for_tests())?;
+    let mut manager = VaultManager::with_kdf_params(dir.path().to_path_buf(), fast_test_kdf())?;
 
     let locked_currencies = manager.list_currencies()?;
     assert_eq!(locked_currencies.len(), iso4217_catalog().len());
@@ -55,11 +55,11 @@ fn create_and_unlock_vault_with_minimal_starter() -> Result<(), Box<dyn std::err
         password: password.to_string(),
         confirm_password: password.to_string(),
         base_currency: "idr".to_string(),
-        template: StarterTemplate::MinimalStarter,
+        template: StarterTemplate::StandardUniversal,
         custom_dir: None,
     })?;
 
-    assert_eq!(session.account_count, 6);
+    assert_eq!(session.account_count, 29);
     assert_eq!(session.base_currency, "IDR");
     assert_eq!(session.vault_name, "Main Personal Vault");
     assert_eq!(session.timeout_seconds, 900);
@@ -83,7 +83,7 @@ fn create_and_unlock_vault_with_minimal_starter() -> Result<(), Box<dyn std::err
 
     let unlocked = manager.unlock_vault(&session.vault_id, password)?;
     assert_eq!(unlocked.vault_id, session.vault_id);
-    assert_eq!(unlocked.account_count, 6);
+    assert_eq!(unlocked.account_count, 29);
     assert!(manager.is_unlocked());
 
     let settings = manager.get_settings()?;
@@ -122,8 +122,7 @@ fn create_and_unlock_vault_with_minimal_starter() -> Result<(), Box<dyn std::err
 fn create_vault_with_empty_ledger_creates_zero_accounts() -> Result<(), Box<dyn std::error::Error>>
 {
     let dir = tempdir()?;
-    let mut manager =
-        VaultManager::with_kdf_params(dir.path().to_path_buf(), KdfParams::fast_for_tests())?;
+    let mut manager = VaultManager::with_kdf_params(dir.path().to_path_buf(), fast_test_kdf())?;
 
     let session = manager.create_vault(CreateVaultInput {
         name: "Blank Ledger".to_string(),
@@ -142,15 +141,14 @@ fn create_vault_with_empty_ledger_creates_zero_accounts() -> Result<(), Box<dyn 
 #[test]
 fn create_vault_rejects_mismatched_or_short_password() -> Result<(), Box<dyn std::error::Error>> {
     let dir = tempdir()?;
-    let mut manager =
-        VaultManager::with_kdf_params(dir.path().to_path_buf(), KdfParams::fast_for_tests())?;
+    let mut manager = VaultManager::with_kdf_params(dir.path().to_path_buf(), fast_test_kdf())?;
 
     let mismatched = manager.create_vault(CreateVaultInput {
         name: "Mismatch".to_string(),
         password: "valid-password-1".to_string(),
         confirm_password: "valid-password-2".to_string(),
         base_currency: "USD".to_string(),
-        template: StarterTemplate::MinimalStarter,
+        template: StarterTemplate::StandardUniversal,
         custom_dir: None,
     });
     assert!(matches!(
@@ -163,7 +161,7 @@ fn create_vault_rejects_mismatched_or_short_password() -> Result<(), Box<dyn std
         password: "short77".to_string(),
         confirm_password: "short77".to_string(),
         base_currency: "USD".to_string(),
-        template: StarterTemplate::MinimalStarter,
+        template: StarterTemplate::StandardUniversal,
         custom_dir: None,
     });
     assert!(matches!(short, Err(FinncaError::InvalidPassword { .. })));
@@ -176,8 +174,7 @@ fn create_vault_rejects_mismatched_or_short_password() -> Result<(), Box<dyn std
 #[test]
 fn delete_vault_requires_valid_password_and_name_match() -> Result<(), Box<dyn std::error::Error>> {
     let dir = tempdir()?;
-    let mut manager =
-        VaultManager::with_kdf_params(dir.path().to_path_buf(), KdfParams::fast_for_tests())?;
+    let mut manager = VaultManager::with_kdf_params(dir.path().to_path_buf(), fast_test_kdf())?;
 
     let password = "delete-guard-password";
     let session = manager.create_vault(CreateVaultInput {
@@ -185,7 +182,7 @@ fn delete_vault_requires_valid_password_and_name_match() -> Result<(), Box<dyn s
         password: password.to_string(),
         confirm_password: password.to_string(),
         base_currency: "USD".to_string(),
-        template: StarterTemplate::MinimalStarter,
+        template: StarterTemplate::StandardUniversal,
         custom_dir: None,
     })?;
     let vault_path = Path::new(&session.file_path).to_path_buf();
@@ -209,8 +206,7 @@ fn delete_vault_requires_valid_password_and_name_match() -> Result<(), Box<dyn s
 #[test]
 fn missing_vault_file_reports_gracefully() -> Result<(), Box<dyn std::error::Error>> {
     let dir = tempdir()?;
-    let mut manager =
-        VaultManager::with_kdf_params(dir.path().to_path_buf(), KdfParams::fast_for_tests())?;
+    let mut manager = VaultManager::with_kdf_params(dir.path().to_path_buf(), fast_test_kdf())?;
 
     let password = "missing-file-password";
     let session = manager.create_vault(CreateVaultInput {
@@ -218,7 +214,7 @@ fn missing_vault_file_reports_gracefully() -> Result<(), Box<dyn std::error::Err
         password: password.to_string(),
         confirm_password: password.to_string(),
         base_currency: "IDR".to_string(),
-        template: StarterTemplate::MinimalStarter,
+        template: StarterTemplate::StandardUniversal,
         custom_dir: None,
     })?;
     manager.lock_vault();
@@ -237,8 +233,7 @@ fn missing_vault_file_reports_gracefully() -> Result<(), Box<dyn std::error::Err
 #[test]
 fn rekey_and_register_existing_portable_vault() -> Result<(), Box<dyn std::error::Error>> {
     let dir_a = tempdir()?;
-    let mut manager_a =
-        VaultManager::with_kdf_params(dir_a.path().to_path_buf(), KdfParams::fast_for_tests())?;
+    let mut manager_a = VaultManager::with_kdf_params(dir_a.path().to_path_buf(), fast_test_kdf())?;
 
     let password_a = "alpha-passphrase-123";
     let password_b = "bravo-passphrase-456";
@@ -247,7 +242,7 @@ fn rekey_and_register_existing_portable_vault() -> Result<(), Box<dyn std::error
         password: password_a.to_string(),
         confirm_password: password_a.to_string(),
         base_currency: "SGD".to_string(),
-        template: StarterTemplate::MinimalStarter,
+        template: StarterTemplate::StandardUniversal,
         custom_dir: None,
     })?;
 
@@ -289,8 +284,7 @@ fn rekey_and_register_existing_portable_vault() -> Result<(), Box<dyn std::error
     let portable_copy = dir_b.path().join("copied-portable.finnca");
     fs::copy(&session_a.file_path, &portable_copy)?;
 
-    let mut manager_b =
-        VaultManager::with_kdf_params(dir_b.path().to_path_buf(), KdfParams::fast_for_tests())?;
+    let mut manager_b = VaultManager::with_kdf_params(dir_b.path().to_path_buf(), fast_test_kdf())?;
     let registered = manager_b.register_existing_vault(
         "Imported Portable".to_string(),
         portable_copy,
@@ -298,7 +292,7 @@ fn rekey_and_register_existing_portable_vault() -> Result<(), Box<dyn std::error
     )?;
     assert_eq!(registered.vault_name, "Imported Portable");
     assert_eq!(registered.base_currency, "SGD");
-    assert_eq!(registered.account_count, 6);
+    assert_eq!(registered.account_count, 29);
     assert!(manager_b.is_unlocked());
 
     let imported_settings = manager_b.get_settings()?;
@@ -309,15 +303,14 @@ fn rekey_and_register_existing_portable_vault() -> Result<(), Box<dyn std::error
 #[test]
 fn switch_vault_and_settings_validation_behave_cleanly() -> Result<(), Box<dyn std::error::Error>> {
     let dir = tempdir()?;
-    let mut manager =
-        VaultManager::with_kdf_params(dir.path().to_path_buf(), KdfParams::fast_for_tests())?;
+    let mut manager = VaultManager::with_kdf_params(dir.path().to_path_buf(), fast_test_kdf())?;
 
     let s1 = manager.create_vault(CreateVaultInput {
         name: "Vault One".to_string(),
         password: "password-one".to_string(),
         confirm_password: "password-one".to_string(),
         base_currency: "USD".to_string(),
-        template: StarterTemplate::MinimalStarter,
+        template: StarterTemplate::StandardUniversal,
         custom_dir: None,
     })?;
     let s2 = manager.create_vault(CreateVaultInput {
@@ -381,11 +374,13 @@ async fn watchdog_triggers_lock_after_idle_timeout() -> Result<(), Box<dyn std::
     watchdog.start(
         Duration::from_millis(180),
         Duration::from_millis(80),
+        false,
         move |remaining_secs| {
             warn_count_cb.fetch_add(1, Ordering::SeqCst);
             warn_secs_cb.store(remaining_secs, Ordering::SeqCst);
         },
-        move || {
+        move |cause| {
+            assert_eq!(cause, WatchdogLockCause::Timeout);
             locked_cb.store(true, Ordering::SeqCst);
         },
     );
@@ -424,10 +419,12 @@ async fn watchdog_zero_timeout_never_locks() {
     watchdog.start(
         Duration::ZERO,
         Duration::from_millis(20),
+        false,
         move |_| {
             warned_cb.store(true, Ordering::SeqCst);
         },
-        move || {
+        move |cause| {
+            assert_eq!(cause, WatchdogLockCause::Timeout);
             locked_cb.store(true, Ordering::SeqCst);
         },
     );

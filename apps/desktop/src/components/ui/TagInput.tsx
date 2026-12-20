@@ -53,10 +53,6 @@ function appendUniqueTags(existing: readonly string[], candidates: readonly stri
   return next;
 }
 
-/**
- * Compact monospace tag editor supporting Enter/comma addition, case-insensitive
- * deduplication, Backspace removal, and clickable autocomplete suggestions.
- */
 export function TagInput({
   value,
   onChange,

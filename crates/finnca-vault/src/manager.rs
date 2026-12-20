@@ -1,8 +1,11 @@
 //! High-level encrypted vault lifecycle manager coordinating registry, storage, settings, and domain bootstrap.
 
+use std::collections::HashMap;
 use std::ffi::OsString;
+use std::fmt;
 use std::fs;
 use std::path::{Path, PathBuf};
+use std::time::{Duration, Instant};
 
 use chrono::Utc;
 use finnca_core::{
@@ -16,6 +19,7 @@ use zeroize::Zeroizing;
 
 use crate::crypto::KdfParams;
 use crate::db::{IntegrityReport, VaultConnection, apply_migrations};
+use crate::fs_perms::ensure_private_dir_all;
 use crate::paths::VaultPaths;
 use crate::portability::{
     self, BackupSummary, ExecuteImportInput, ExportFormat, ExportProgress, ExportSummary,
@@ -23,9 +27,12 @@ use crate::portability::{
 };
 use crate::registry::{VaultRegistry, VaultSummary};
 use crate::repositories;
+use crate::repositories::VaultTelemetry;
+use crate::repositories::account_register::{AccountRegisterFilter, AccountRegisterResponse};
 use crate::repositories::accounts::{
     AccountDetail, AccountFilter, AccountListItem, CreateAccountInput, UpdateAccountInput,
 };
+use crate::repositories::audit::AuditLogPage;
 use crate::repositories::currencies::{
     AddCustomCurrencyInput, FxExposureReport, FxRateFilter, FxRateRecord, RecordFxRateInput,
     VaultCurrencyItem,
@@ -42,7 +49,8 @@ use crate::repositories::reconciliation::{
 };
 use crate::repositories::reports::{
     BalanceSheetReport, CashFlowStatementReport, CashflowSeries, IncomeStatementReport,
-    NetWorthSeries, OverviewMetrics, TimeRange, TrialBalanceReport, VisualAnalyticsReport,
+    MultiPeriodPnlReport, NetWorthSeries, OverviewMetrics, TimeRange, TrialBalanceReport,
+    VisualAnalyticsReport,
 };
 use crate::repositories::rules::{AutomationRuleItem, UpsertRuleInput};
 use crate::repositories::tags::TagItem;
@@ -51,7 +59,7 @@ use crate::settings::{VaultSettings, load_settings, save_settings, validate_and_
 const MIN_PASSWORD_CHARS: usize = 8;
 
 /// Input payload required to initialize and register a new encrypted vault.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, specta::Type)]
+#[derive(Clone, PartialEq, Eq, Serialize, Deserialize, specta::Type)]
 #[serde(rename_all = "camelCase")]
 pub struct CreateVaultInput {
     /// Human-readable vault name (must be non-empty and unique in `registry.json`).
@@ -66,6 +74,19 @@ pub struct CreateVaultInput {
     pub template: StarterTemplate,
     /// Optional custom directory where the `.finnca` file should be created.
     pub custom_dir: Option<String>,
+}
+
+impl fmt::Debug for CreateVaultInput {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("CreateVaultInput")
+            .field("name", &self.name)
+            .field("password", &"[REDACTED]")
+            .field("confirm_password", &"[REDACTED]")
+            .field("base_currency", &self.base_currency)
+            .field("template", &self.template)
+            .field("custom_dir", &self.custom_dir)
+            .finish()
+    }
 }
 
 /// Active unlocked vault session metadata returned on creation, registration, or unlock.
@@ -84,6 +105,8 @@ pub struct VaultSessionInfo {
     pub timeout_seconds: u32,
     /// Number of accounts currently stored in the vault.
     pub account_count: u32,
+    /// Full decrypted settings snapshot for immediate host/UI synchronization.
+    pub settings: VaultSettings,
 }
 
 #[derive(Debug)]
@@ -99,6 +122,7 @@ pub struct VaultManager {
     kdf_params: KdfParams,
     registry: VaultRegistry,
     active_vault: Option<ActiveVault>,
+    failed_unlocks: HashMap<String, (u32, Instant)>,
 }
 
 impl VaultManager {
@@ -143,24 +167,15 @@ impl VaultManager {
     /// created, or `registry.json` fails to load.
     pub fn with_paths(paths: VaultPaths, kdf_params: KdfParams) -> Result<Self, FinncaError> {
         let _ = kdf_params.to_argon2_params()?;
-        fs::create_dir_all(&paths.config_dir).map_err(|err| FinncaError::StorageError {
-            message: format!(
-                "failed to create config directory {}: {err}",
-                paths.config_dir.display()
-            ),
-        })?;
-        fs::create_dir_all(&paths.data_dir).map_err(|err| FinncaError::StorageError {
-            message: format!(
-                "failed to create data directory {}: {err}",
-                paths.data_dir.display()
-            ),
-        })?;
+        ensure_private_dir_all(&paths.config_dir)?;
+        ensure_private_dir_all(&paths.data_dir)?;
         let registry = VaultRegistry::load(&paths.config_dir)?;
         Ok(Self {
             paths,
             kdf_params,
             registry,
             active_vault: None,
+            failed_unlocks: HashMap::new(),
         })
     }
 
@@ -217,12 +232,7 @@ impl VaultManager {
             })?;
 
         let target_dir = resolve_target_dir(&self.paths, custom_dir.as_deref())?;
-        fs::create_dir_all(&target_dir).map_err(|err| FinncaError::StorageError {
-            message: format!(
-                "failed to create vault directory {}: {err}",
-                target_dir.display()
-            ),
-        })?;
+        ensure_private_dir_all(&target_dir)?;
 
         let vault_uuid = Uuid::now_v7();
         let vault_id = vault_uuid.to_string();
@@ -278,9 +288,10 @@ impl VaultManager {
             vault_id,
             vault_name,
             file_path: file_path_str,
-            base_currency: settings.base_currency,
+            base_currency: settings.base_currency.clone(),
             timeout_seconds: settings.timeout_seconds,
             account_count,
+            settings,
         })
     }
 
@@ -336,9 +347,10 @@ impl VaultManager {
             vault_id,
             vault_name,
             file_path: file_path_str,
-            base_currency: settings.base_currency,
+            base_currency: settings.base_currency.clone(),
             timeout_seconds: settings.timeout_seconds,
             account_count,
+            settings,
         })
     }
 
@@ -354,6 +366,8 @@ impl VaultManager {
         vault_id: &str,
         password: &str,
     ) -> Result<VaultSessionInfo, FinncaError> {
+        self.check_unlock_cooldown(vault_id)?;
+
         let summary =
             self.registry
                 .get_summary(vault_id)
@@ -368,8 +382,16 @@ impl VaultManager {
             });
         }
 
-        let mut vault_conn = VaultConnection::open_existing(&file_path, password)?;
+        let mut vault_conn = match VaultConnection::open_existing(&file_path, password) {
+            Ok(conn) => conn,
+            Err(FinncaError::InvalidPassphrase) => {
+                self.record_unlock_failure(vault_id);
+                return Err(FinncaError::InvalidPassphrase);
+            }
+            Err(err) => return Err(err),
+        };
         apply_migrations(vault_conn.conn_mut())?;
+        self.clear_unlock_failures(vault_id);
 
         let settings = load_settings(vault_conn.conn())?;
         let account_count = query_account_count(vault_conn.conn())?;
@@ -386,15 +408,52 @@ impl VaultManager {
             vault_id: updated_summary.id,
             vault_name: updated_summary.name,
             file_path: updated_summary.file_path,
-            base_currency: settings.base_currency,
+            base_currency: settings.base_currency.clone(),
             timeout_seconds: settings.timeout_seconds,
             account_count,
+            settings,
         })
     }
 
-    /// Locks the currently active vault immediately by dropping its `SQLCipher` connection.
+    fn check_unlock_cooldown(&self, vault_id: &str) -> Result<(), FinncaError> {
+        let Some(&(failures, last_failed_at)) = self.failed_unlocks.get(vault_id) else {
+            return Ok(());
+        };
+        if failures < 3 {
+            return Ok(());
+        }
+        let exponent = (failures - 3).min(4);
+        let cooldown = Duration::from_millis(500 * (1_u64 << exponent));
+        let elapsed = last_failed_at.elapsed();
+        if elapsed < cooldown {
+            let wait_secs = cooldown.saturating_sub(elapsed).as_secs().max(1);
+            return Err(FinncaError::StorageError {
+                message: format!(
+                    "Too many failed unlock attempts. Wait {wait_secs}s before trying again."
+                ),
+            });
+        }
+        Ok(())
+    }
+
+    fn record_unlock_failure(&mut self, vault_id: &str) {
+        let entry = self
+            .failed_unlocks
+            .entry(vault_id.to_string())
+            .or_insert((0, Instant::now()));
+        entry.0 = entry.0.saturating_add(1);
+        entry.1 = Instant::now();
+    }
+
+    fn clear_unlock_failures(&mut self, vault_id: &str) {
+        self.failed_unlocks.remove(vault_id);
+    }
+
+    /// Locks the currently active vault immediately after checkpointing its `SQLCipher` WAL journal.
     pub fn lock_vault(&mut self) {
-        self.active_vault = None;
+        if let Some(active) = self.active_vault.take() {
+            let _ = active.conn.checkpoint_wal_truncate();
+        }
     }
 
     /// Returns `true` if a vault session is currently unlocked.
@@ -532,11 +591,41 @@ impl VaultManager {
         remove_sidecar_files(&vault_path)?;
 
         let reopened = VaultConnection::open_existing(&vault_path, new_password)?;
+        repositories::audit::record_audit_log(
+            reopened.conn(),
+            "vault.rekey",
+            "vault",
+            &vault_id,
+            "Re-encrypted vault master passphrase",
+        )?;
         self.active_vault = Some(ActiveVault {
             id: vault_id,
             conn: reopened,
         });
         Ok(())
+    }
+
+    /// Renames a registered vault in the local registry.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`FinncaError::VaultNotFound`] or [`FinncaError::StorageError`] on blank or duplicate names.
+    pub fn rename_vault(
+        &mut self,
+        vault_id: &str,
+        new_name: &str,
+    ) -> Result<VaultSummary, FinncaError> {
+        let summary = self.registry.rename_vault(vault_id, new_name)?;
+        if let Some(active) = self.active_vault.as_ref().filter(|v| v.id == vault_id) {
+            repositories::audit::record_audit_log(
+                active.conn.conn(),
+                "vault.rename",
+                "vault",
+                vault_id,
+                &format!("Renamed vault to {}", summary.name),
+            )?;
+        }
+        Ok(summary)
     }
 
     /// Loads [`VaultSettings`] for the active unlocked vault.
@@ -582,6 +671,16 @@ impl VaultManager {
         }
 
         save_settings(active.conn.conn(), &normalized)?;
+        repositories::audit::record_audit_log(
+            active.conn.conn(),
+            "settings.update",
+            "settings",
+            "vault",
+            &format!(
+                "Updated settings (base {}, {:?})",
+                normalized.base_currency, normalized.accounting_policy
+            ),
+        )?;
         Ok(normalized)
     }
 
@@ -685,6 +784,22 @@ impl VaultManager {
         repositories::accounts::get_account_detail(conn, account_id, recent_limit)
     }
 
+    /// Fetches a checkbook-style register for `account_id` with exact chronological per-currency
+    /// running balances, reconciliation summaries, and inline split details.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`FinncaError::VaultLocked`] if locked, or propagates errors from
+    /// [`repositories::account_register::get_account_register`].
+    pub fn get_account_register(
+        &self,
+        account_id: &str,
+        filter: &AccountRegisterFilter,
+    ) -> Result<AccountRegisterResponse, FinncaError> {
+        let conn = self.active_connection()?.conn();
+        repositories::account_register::get_account_register(conn, account_id, filter)
+    }
+
     /// Creates a new account in the active vault, optionally posting an opening balance entry.
     ///
     /// # Errors
@@ -723,6 +838,26 @@ impl VaultManager {
     ) -> Result<AccountListItem, FinncaError> {
         let conn = self.active_connection_mut()?.conn_mut();
         repositories::accounts::archive_account(conn, account_id, archived)
+    }
+
+    /// Archives or unarchives a non-system account with optional cascading to descendant subaccounts.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`FinncaError::VaultLocked`] if locked, or propagates errors from [`repositories::accounts::archive_account_with_options`].
+    pub fn archive_account_with_options(
+        &mut self,
+        account_id: &str,
+        archived: bool,
+        cascade_children: bool,
+    ) -> Result<AccountListItem, FinncaError> {
+        let conn = self.active_connection_mut()?.conn_mut();
+        repositories::accounts::archive_account_with_options(
+            conn,
+            account_id,
+            archived,
+            cascade_children,
+        )
     }
 
     /// Permanently deletes an unused non-system account in the active vault.
@@ -854,6 +989,108 @@ impl VaultManager {
         repositories::tags::list_tags(conn)
     }
 
+    /// Renames a tag and optionally updates its color token in the active vault.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`FinncaError::VaultLocked`] if locked, or [`FinncaError::StorageError`] on duplicate or missing tags.
+    pub fn update_tag(
+        &mut self,
+        tag_id: &str,
+        name: &str,
+        color_token: Option<&str>,
+    ) -> Result<TagItem, FinncaError> {
+        let conn = self.active_connection_mut()?.conn_mut();
+        repositories::tags::update_tag(conn, tag_id, name, color_token)
+    }
+
+    /// Merges `source_tag_id` into `target_tag_id`, preserving entry links and updating automation rules.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`FinncaError::VaultLocked`] if locked, or [`FinncaError::StorageError`] on invalid IDs or storage errors.
+    pub fn merge_tags(
+        &mut self,
+        source_tag_id: &str,
+        target_tag_id: &str,
+    ) -> Result<(), FinncaError> {
+        let conn = self.active_connection_mut()?.conn_mut();
+        repositories::tags::merge_tags(conn, source_tag_id, target_tag_id)
+    }
+
+    /// Deletes a tag from the active vault, clearing entry links and automation rule references.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`FinncaError::VaultLocked`] if locked, or [`FinncaError::StorageError`] if missing or DB fails.
+    pub fn delete_tag(&mut self, tag_id: &str) -> Result<(), FinncaError> {
+        let conn = self.active_connection_mut()?.conn_mut();
+        repositories::tags::delete_tag(conn, tag_id)
+    }
+
+    /// Lists distinct payees matching `search` ranked by frequency and recency.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`FinncaError::VaultLocked`] if locked, or propagates [`repositories::ledger::list_payees`] errors.
+    pub fn list_payees(
+        &self,
+        search: Option<&str>,
+        limit: Option<u32>,
+    ) -> Result<Vec<String>, FinncaError> {
+        let conn = self.active_connection()?.conn();
+        repositories::ledger::list_payees(conn, search, limit)
+    }
+
+    /// Atomically posts multiple `Draft` entries in the active vault and returns impacted account IDs.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`FinncaError::VaultLocked`] if locked, or propagates [`repositories::ledger::bulk_post_drafts`] errors.
+    pub fn bulk_post_drafts(&mut self, entry_ids: &[String]) -> Result<Vec<String>, FinncaError> {
+        let conn = self.active_connection_mut()?.conn_mut();
+        repositories::ledger::bulk_post_drafts(conn, entry_ids)
+    }
+
+    /// Atomically adds or replaces tags across multiple journal entries and returns impacted account IDs.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`FinncaError::VaultLocked`] if locked, or propagates [`repositories::ledger::bulk_tag_entries`] errors.
+    pub fn bulk_tag_entries(
+        &mut self,
+        entry_ids: &[String],
+        tag_names: &[String],
+        replace_existing: bool,
+    ) -> Result<Vec<String>, FinncaError> {
+        let conn = self.active_connection_mut()?.conn_mut();
+        repositories::ledger::bulk_tag_entries(conn, entry_ids, tag_names, replace_existing)
+    }
+
+    /// Lists newest-first audit trail entries from the active vault.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`FinncaError::VaultLocked`] if locked, or propagates [`repositories::audit::list_audit_logs`] errors.
+    pub fn list_audit_logs(
+        &self,
+        limit: Option<u32>,
+        offset: Option<u32>,
+    ) -> Result<AuditLogPage, FinncaError> {
+        let conn = self.active_connection()?.conn();
+        repositories::audit::list_audit_logs(conn, limit, offset)
+    }
+
+    /// Computes compact status telemetry (balance parity, counts, due scheduled items) for the active vault.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`FinncaError::VaultLocked`] if locked, or propagates [`repositories::get_vault_telemetry`] errors.
+    pub fn get_vault_telemetry(&self) -> Result<VaultTelemetry, FinncaError> {
+        let conn = self.active_connection()?.conn();
+        repositories::get_vault_telemetry(conn)
+    }
+
     /// Lists all currencies in the active vault (active and inactive) ordered by code.
     ///
     /// # Errors
@@ -934,6 +1171,19 @@ impl VaultManager {
         repositories::currencies::get_fx_exposure(conn)
     }
 
+    /// Computes multi-currency asset, liability, and Selinger trading exposure as of `as_of_date`.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`FinncaError::VaultLocked`] if locked, or propagates errors from [`repositories::currencies::get_fx_exposure_as_of`].
+    pub fn get_fx_exposure_as_of(
+        &self,
+        as_of_date: Option<&str>,
+    ) -> Result<FxExposureReport, FinncaError> {
+        let conn = self.active_connection()?.conn();
+        repositories::currencies::get_fx_exposure_as_of(conn, as_of_date)
+    }
+
     /// Computes executive overview KPI metrics for the active vault.
     ///
     /// # Errors
@@ -945,6 +1195,20 @@ impl VaultManager {
     ) -> Result<OverviewMetrics, FinncaError> {
         let conn = self.active_connection()?.conn();
         repositories::reports::get_overview_metrics(conn, as_of_date)
+    }
+
+    /// Computes executive overview KPI metrics scoped to `range` in the active vault.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`FinncaError::VaultLocked`] if locked, or propagates errors from [`repositories::reports::get_overview_metrics_for_range`].
+    pub fn get_overview_metrics_for_range(
+        &self,
+        range: TimeRange,
+        as_of_date: Option<&str>,
+    ) -> Result<OverviewMetrics, FinncaError> {
+        let conn = self.active_connection()?.conn();
+        repositories::reports::get_overview_metrics_for_range(conn, range, as_of_date)
     }
 
     /// Computes chronological net worth series for `range` in the active vault.
@@ -990,6 +1254,30 @@ impl VaultManager {
         repositories::reports::get_income_statement(conn, date_from, date_to, compare_prior)
     }
 
+    /// Computes the Profit & Loss / Income Statement over `[date_from, date_to]` optionally filtered by tag and currency.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`FinncaError::VaultLocked`] if locked, or propagates errors from [`repositories::reports::get_income_statement_filtered`].
+    pub fn get_income_statement_filtered(
+        &self,
+        date_from: &str,
+        date_to: &str,
+        compare_prior: bool,
+        tag_name: Option<&str>,
+        currency_code: Option<&str>,
+    ) -> Result<IncomeStatementReport, FinncaError> {
+        let conn = self.active_connection()?.conn();
+        repositories::reports::get_income_statement_filtered(
+            conn,
+            date_from,
+            date_to,
+            compare_prior,
+            tag_name,
+            currency_code,
+        )
+    }
+
     /// Computes the Balance Sheet as of `as_of_date` in the active vault.
     ///
     /// # Errors
@@ -1014,6 +1302,28 @@ impl VaultManager {
         repositories::reports::get_cash_flow_statement(conn, date_from, date_to)
     }
 
+    /// Computes the Direct Cash Flow Statement over `[date_from, date_to]` optionally filtered by tag and currency.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`FinncaError::VaultLocked`] if locked, or propagates errors from [`repositories::reports::get_cash_flow_statement_filtered`].
+    pub fn get_cash_flow_statement_filtered(
+        &self,
+        date_from: &str,
+        date_to: &str,
+        tag_name: Option<&str>,
+        currency_code: Option<&str>,
+    ) -> Result<CashFlowStatementReport, FinncaError> {
+        let conn = self.active_connection()?.conn();
+        repositories::reports::get_cash_flow_statement_filtered(
+            conn,
+            date_from,
+            date_to,
+            tag_name,
+            currency_code,
+        )
+    }
+
     /// Computes the native per-currency Trial Balance as of `as_of_date`.
     ///
     /// # Errors
@@ -1036,6 +1346,50 @@ impl VaultManager {
     ) -> Result<VisualAnalyticsReport, FinncaError> {
         let conn = self.active_connection()?.conn();
         repositories::reports::get_visual_analytics(conn, date_from, date_to)
+    }
+
+    /// Computes visual spending analytics over `[date_from, date_to]` optionally filtered by tag and currency.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`FinncaError::VaultLocked`] if locked, or propagates errors from [`repositories::reports::get_visual_analytics_filtered`].
+    pub fn get_visual_analytics_filtered(
+        &self,
+        date_from: &str,
+        date_to: &str,
+        tag_name: Option<&str>,
+        currency_code: Option<&str>,
+    ) -> Result<VisualAnalyticsReport, FinncaError> {
+        let conn = self.active_connection()?.conn();
+        repositories::reports::get_visual_analytics_filtered(
+            conn,
+            date_from,
+            date_to,
+            tag_name,
+            currency_code,
+        )
+    }
+
+    /// Computes a multi-month horizontal Profit & Loss matrix over `[date_from, date_to]`.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`FinncaError::VaultLocked`] if locked, or propagates errors from [`repositories::reports::get_multi_period_income_statement`].
+    pub fn get_multi_period_income_statement(
+        &self,
+        date_from: &str,
+        date_to: &str,
+        tag_name: Option<&str>,
+        currency_code: Option<&str>,
+    ) -> Result<MultiPeriodPnlReport, FinncaError> {
+        let conn = self.active_connection()?.conn();
+        repositories::reports::get_multi_period_income_statement(
+            conn,
+            date_from,
+            date_to,
+            tag_name,
+            currency_code,
+        )
     }
 
     /// Lists all budgets with utilization, rollover carry, and threshold status as of `as_of_date`.
@@ -1137,6 +1491,19 @@ impl VaultManager {
         repositories::planning::skip_scheduled(conn, scheduled_id)
     }
 
+    /// Executes active due `auto_post` scheduled entries up to `as_of_date`.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`FinncaError::VaultLocked`] if locked, or propagates errors from [`repositories::planning::run_auto_post_due_scheduled`].
+    pub fn run_auto_post_due_scheduled(
+        &mut self,
+        as_of_date: Option<&str>,
+    ) -> Result<Vec<LedgerEntryDetail>, FinncaError> {
+        let conn = self.active_connection_mut()?.conn_mut();
+        repositories::planning::run_auto_post_due_scheduled(conn, as_of_date)
+    }
+
     /// Counts active scheduled entries due on or before `as_of_date` (defaults to today UTC).
     ///
     /// # Errors
@@ -1188,6 +1555,16 @@ impl VaultManager {
     ) -> Result<Vec<ReconciliationRecord>, FinncaError> {
         let conn = self.active_connection()?.conn();
         repositories::reconciliation::list_reconciliations(conn, account_id)
+    }
+
+    /// Unlocks postings from a completed reconciliation session in `FlexiblePersonal` mode.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`FinncaError::VaultLocked`] if locked, or propagates errors from [`repositories::reconciliation::undo_reconciliation`].
+    pub fn undo_reconciliation(&mut self, reconciliation_id: &str) -> Result<u32, FinncaError> {
+        let conn = self.active_connection_mut()?.conn_mut();
+        repositories::reconciliation::undo_reconciliation(conn, reconciliation_id)
     }
 
     /// Lists all automation rules ordered highest priority first.
@@ -1269,6 +1646,33 @@ impl VaultManager {
     {
         let conn = self.active_connection()?.conn();
         portability::export_ledger(conn, format, output_path, on_progress)
+    }
+
+    /// Exports the active vault ledger over an optional `[date_from, date_to]` range to `output_path`.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`FinncaError::VaultLocked`] if locked, or propagates errors from [`portability::export::export_ledger_range`].
+    pub fn export_ledger_range<F>(
+        &self,
+        format: ExportFormat,
+        output_path: &Path,
+        date_from: Option<&str>,
+        date_to: Option<&str>,
+        on_progress: F,
+    ) -> Result<ExportSummary, FinncaError>
+    where
+        F: FnMut(ExportProgress),
+    {
+        let conn = self.active_connection()?.conn();
+        portability::export::export_ledger_range(
+            conn,
+            format,
+            output_path,
+            date_from,
+            date_to,
+            on_progress,
+        )
     }
 
     /// Creates a WAL-checkpointed, integrity-verified encrypted `.finnca` backup copy at `dest_path`.

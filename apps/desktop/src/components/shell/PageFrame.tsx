@@ -3,10 +3,6 @@ import { cn } from "@/lib/cn";
 
 export interface PageFrameProps extends HTMLAttributes<HTMLDivElement> {}
 
-/**
- * Full-viewport workbench frame enforcing pinned headers/toolbars with
- * isolated inner scroll regions.
- */
 export function PageFrame({ className, ...props }: PageFrameProps) {
   return (
     <div
@@ -19,21 +15,24 @@ export function PageFrame({ className, ...props }: PageFrameProps) {
 export interface PageHeaderProps extends HTMLAttributes<HTMLElement> {
   maxWidthClassName?: string;
   innerClassName?: string;
+  bordered?: boolean;
 }
 
-/**
- * Pinned top header strip anchored above page toolbars and scroll bodies.
- */
 export function PageHeader({
-  maxWidthClassName = "max-w-7xl",
+  maxWidthClassName = "w-full",
   innerClassName,
+  bordered = false,
   className,
   children,
   ...props
 }: PageHeaderProps) {
   return (
     <header
-      className={cn("shrink-0 border-b border-hairline bg-canvas px-6 py-2.5", className)}
+      className={cn(
+        "shrink-0 bg-canvas px-[var(--space-page-x)] pt-[var(--space-header-top)] pb-[var(--space-header-bottom)]",
+        bordered && "border-b border-hairline",
+        className,
+      )}
       {...props}
     >
       <div
@@ -54,11 +53,8 @@ export interface PageToolbarProps extends HTMLAttributes<HTMLDivElement> {
   innerClassName?: string;
 }
 
-/**
- * Optional pinned secondary control bar for filters, tab strips, or period pickers.
- */
 export function PageToolbar({
-  maxWidthClassName = "max-w-7xl",
+  maxWidthClassName = "w-full",
   innerClassName,
   className,
   children,
@@ -66,7 +62,10 @@ export function PageToolbar({
 }: PageToolbarProps) {
   return (
     <div
-      className={cn("shrink-0 border-b border-hairline bg-surface/40 px-6 py-2.5", className)}
+      className={cn(
+        "shrink-0 bg-canvas px-[var(--space-page-x)] pt-0 pb-[var(--space-toolbar-bottom)]",
+        className,
+      )}
       {...props}
     >
       <div className={cn("mx-auto w-full", maxWidthClassName, innerClassName)}>{children}</div>
@@ -82,14 +81,9 @@ export interface PageBodyProps extends HTMLAttributes<HTMLDivElement> {
   innerClassName?: string;
 }
 
-/**
- * Main workbench body region supporting either full-viewport non-scrolling
- * containers (`scroll="none"`) for virtualized tables or inner-scrolling panels
- * (`scroll="panel"`) for analytical and form views.
- */
 export function PageBody({
   scroll = "panel",
-  maxWidthClassName = "max-w-7xl",
+  maxWidthClassName = "w-full",
   innerClassName,
   className,
   children,
@@ -98,7 +92,10 @@ export function PageBody({
   if (scroll === "none") {
     return (
       <div
-        className={cn("flex min-h-0 flex-1 flex-col overflow-hidden px-6 py-4", className)}
+        className={cn(
+          "flex min-h-0 flex-1 flex-col overflow-hidden px-[var(--space-page-x)] pt-0 pb-[var(--space-page-y)]",
+          className,
+        )}
         {...props}
       >
         <div
@@ -115,7 +112,13 @@ export function PageBody({
   }
 
   return (
-    <div className={cn("min-h-0 flex-1 overflow-y-auto px-6 py-5", className)} {...props}>
+    <div
+      className={cn(
+        "min-h-0 flex-1 overflow-y-auto px-[var(--space-page-x)] pt-0 pb-[var(--space-page-y)]",
+        className,
+      )}
+      {...props}
+    >
       <div className={cn("mx-auto w-full", maxWidthClassName, innerClassName)}>{children}</div>
     </div>
   );

@@ -60,19 +60,11 @@ function parseUnsignedDecimalPartsToMinorBigInt(
   return BigInt(`${wholeDigits}${fracPadded}`);
 }
 
-/**
- * Parses a strictly positive plain decimal string into exact `BigInt` minor units
- * by string splitting at `.` (zero floating-point arithmetic).
- */
 export function parsePositiveDecimalToMinorBigInt(raw: string, exponent: number): bigint | null {
   const minor = parseUnsignedDecimalPartsToMinorBigInt(raw.trim(), exponent);
   return minor !== null && minor > 0n ? minor : null;
 }
 
-/**
- * Parses a signed plain decimal string (including `0` and negative values) into
- * exact `BigInt` minor units without floating-point arithmetic.
- */
 export function parseSignedDecimalToMinorBigInt(raw: string, exponent: number): bigint | null {
   const trimmed = raw.trim();
   if (trimmed.length === 0 || !SIGNED_DECIMAL_PATTERN.test(trimmed)) {
@@ -89,10 +81,6 @@ export function parseSignedDecimalToMinorBigInt(raw: string, exponent: number): 
   return isNegative && magnitude > 0n ? -magnitude : magnitude;
 }
 
-/**
- * Formats an exact `BigInt` minor-unit amount as a plain decimal string (no grouping)
- * suitable for form inputs and balance delta badges.
- */
 export function formatMinorBigIntDecimal(amountMinor: bigint, exponent: number): string {
   const safeExponent = clampExponent(exponent);
   const signPrefix = amountMinor < 0n ? "-" : "";
@@ -108,10 +96,6 @@ export function formatMinorBigIntDecimal(amountMinor: bigint, exponent: number):
   return `${signPrefix}${wholePart.toString()}.${fracPart.toString().padStart(safeExponent, "0")}`;
 }
 
-/**
- * Formats an exact `BigInt` minor-unit amount with currency symbol, thousands grouping,
- * and optional explicit `+` sign using zero floating-point math.
- */
 export function formatMinorBigIntMoney(
   amountMinor: bigint,
   exponent: number,
@@ -147,10 +131,6 @@ export function formatMinorBigIntMoney(
   return `${signPrefix}${trimmedSymbol} ${numericFormatted}`;
 }
 
-/**
- * Computes exact per-currency zero-sum deltas across split posting lines using `BigInt`
- * integer minor-unit arithmetic.
- */
 export function computeSplitCurrencyDeltas(
   lines: readonly SplitDeltaLineInput[],
   currencyByCode: ReadonlyMap<string, CurrencyDef>,

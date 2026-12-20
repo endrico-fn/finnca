@@ -2,6 +2,7 @@ import type {
   BalanceSheetReport_Serialize,
   CashFlowStatementReport_Serialize,
   IncomeStatementReport_Serialize,
+  MultiPeriodPnlReport_Serialize,
   StatementLine_Serialize,
   TrialBalanceReport,
   VisualAnalyticsReport_Serialize,
@@ -9,6 +10,7 @@ import type {
 
 export type ReportExportPayload =
   | { kind: "income"; data: IncomeStatementReport_Serialize }
+  | { kind: "multi-pnl"; data: MultiPeriodPnlReport_Serialize }
   | { kind: "balance"; data: BalanceSheetReport_Serialize }
   | { kind: "cashflow"; data: CashFlowStatementReport_Serialize }
   | { kind: "trial"; data: TrialBalanceReport }
@@ -16,10 +18,6 @@ export type ReportExportPayload =
 
 const MAX_EXPONENT = 8;
 
-/**
- * Converts exact minor-unit integer values into a machine-readable plain decimal string
- * without currency symbols or thousands separators.
- */
 export function formatMinorPlainDecimal(minor: number, exponent: number): string {
   if (!Number.isFinite(minor)) {
     return "0";
@@ -61,9 +59,6 @@ function statementLineNativeDecimal(line: StatementLine_Serialize): string {
   return formatMinorPlainDecimal(line.nativeMinor, line.nativeExponent);
 }
 
-/**
- * Serializes the active financial statement or analytics bundle to RFC-4180 CSV.
- */
 export function serializeReportToCsv(payload: ReportExportPayload): string {
   const rows: string[] = [];
 
@@ -435,21 +430,81 @@ export function serializeReportToCsv(payload: ReportExportPayload): string {
       }
       break;
     }
+
+    case "multi-pnl": {
+      const r = payload.data;
+      rows.push(
+        toCsvRow(["Section", "Account Path", "Group", ...r.months, `Total (${r.baseCurrency})`]),
+      );
+      for (const row of r.incomeRows) {
+        rows.push(
+          toCsvRow([
+            "Income",
+            row.path,
+            row.groupPrefix,
+            ...row.monthlyMinors.map((minor) => formatMinorPlainDecimal(minor, r.baseExponent)),
+            formatMinorPlainDecimal(row.totalMinor, r.baseExponent),
+          ]),
+        );
+      }
+      rows.push(
+        toCsvRow([
+          "Summary",
+          "Total Income",
+          "",
+          ...r.monthlyIncomeTotals.map((minor) => formatMinorPlainDecimal(minor, r.baseExponent)),
+          formatMinorPlainDecimal(
+            r.monthlyIncomeTotals.reduce((acc, v) => acc + v, 0),
+            r.baseExponent,
+          ),
+        ]),
+      );
+      for (const row of r.expenseRows) {
+        rows.push(
+          toCsvRow([
+            "Expense",
+            row.path,
+            row.groupPrefix,
+            ...row.monthlyMinors.map((minor) => formatMinorPlainDecimal(minor, r.baseExponent)),
+            formatMinorPlainDecimal(row.totalMinor, r.baseExponent),
+          ]),
+        );
+      }
+      rows.push(
+        toCsvRow([
+          "Summary",
+          "Total Expenses",
+          "",
+          ...r.monthlyExpenseTotals.map((minor) => formatMinorPlainDecimal(minor, r.baseExponent)),
+          formatMinorPlainDecimal(
+            r.monthlyExpenseTotals.reduce((acc, v) => acc + v, 0),
+            r.baseExponent,
+          ),
+        ]),
+      );
+      rows.push(
+        toCsvRow([
+          "Summary",
+          "Net Income",
+          "",
+          ...r.monthlyNetTotals.map((minor) => formatMinorPlainDecimal(minor, r.baseExponent)),
+          formatMinorPlainDecimal(
+            r.monthlyNetTotals.reduce((acc, v) => acc + v, 0),
+            r.baseExponent,
+          ),
+        ]),
+      );
+      break;
+    }
   }
 
   return rows.join("\n");
 }
 
-/**
- * Serializes the active report payload into formatted JSON.
- */
 export function serializeReportToJson(payload: ReportExportPayload): string {
   return JSON.stringify(payload.data, null, 2);
 }
 
-/**
- * Builds a deterministic export filename including statement kind and report date window.
- */
 export function buildReportExportFilename(
   payload: ReportExportPayload,
   extension: "csv" | "json",
@@ -457,6 +512,8 @@ export function buildReportExportFilename(
   switch (payload.kind) {
     case "income":
       return `finnca-income-statement-${payload.data.dateFrom}-to-${payload.data.dateTo}.${extension}`;
+    case "multi-pnl":
+      return `finnca-monthly-pnl-${payload.data.dateFrom}-to-${payload.data.dateTo}.${extension}`;
     case "balance":
       return `finnca-balance-sheet-${payload.data.asOfDate}.${extension}`;
     case "cashflow":
@@ -468,9 +525,6 @@ export function buildReportExportFilename(
   }
 }
 
-/**
- * Triggers a client-side file download from an in-memory text payload.
- */
 export function downloadTextFile(filename: string, content: string, mimeType: string): void {
   const blob = new Blob([content], { type: mimeType });
   const url = URL.createObjectURL(blob);

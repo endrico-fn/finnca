@@ -16,12 +16,15 @@ export interface SessionState {
   activeVaultId: string | null;
   warningSeconds: number | null;
   lockReason: LockReason | null;
+  lastActivityAt: number | null;
   setBootState: (vaults: VaultSummary_Serialize[], options?: BootStateOptions) => void;
   setUnlocked: (session: VaultSessionInfo, vaults?: VaultSummary_Serialize[]) => void;
   setVaults: (vaults: VaultSummary_Serialize[]) => void;
+  renameVaultInState: (vaultId: string, name: string) => void;
   setActiveVaultId: (vaultId: string | null) => void;
   setStatus: (status: SessionStatus) => void;
   setWarningSeconds: (seconds: number | null) => void;
+  touchActivity: (timestamp?: number) => void;
   clearSensitiveState: (reason?: LockReason) => void;
 }
 
@@ -36,6 +39,7 @@ export const useSessionStore = create<SessionState>((set) => ({
   activeVaultId: null,
   warningSeconds: null,
   lockReason: null,
+  lastActivityAt: null,
 
   setBootState: (vaults, options) => {
     const resolvedActiveId =
@@ -49,6 +53,7 @@ export const useSessionStore = create<SessionState>((set) => ({
       activeVaultId: resolvedActiveId,
       warningSeconds: null,
       lockReason: options?.lockReason ?? null,
+      lastActivityAt: null,
     });
   },
 
@@ -60,6 +65,7 @@ export const useSessionStore = create<SessionState>((set) => ({
       activeVaultId: session.vaultId,
       warningSeconds: null,
       lockReason: null,
+      lastActivityAt: Date.now(),
     })),
 
   setVaults: (vaults) =>
@@ -71,16 +77,31 @@ export const useSessionStore = create<SessionState>((set) => ({
           : resolveActiveVaultId(vaults),
     })),
 
+  renameVaultInState: (vaultId, name) =>
+    set((state) => ({
+      vaults: state.vaults.map((vault) => (vault.id === vaultId ? { ...vault, name } : vault)),
+      session:
+        state.session && state.session.vaultId === vaultId
+          ? { ...state.session, vaultName: name }
+          : state.session,
+    })),
+
   setActiveVaultId: (vaultId) => set({ activeVaultId: vaultId }),
 
   setStatus: (status) => set({ status }),
 
   setWarningSeconds: (seconds) => set({ warningSeconds: seconds }),
 
+  touchActivity: (timestamp) =>
+    set((state) =>
+      state.status === "unlocked" ? { lastActivityAt: timestamp ?? Date.now() } : state,
+    ),
+
   clearSensitiveState: (reason) =>
     set((state) => ({
       session: null,
       warningSeconds: null,
+      lastActivityAt: null,
       status: state.status === "register" ? "register" : "locked",
       lockReason: state.status === "register" ? state.lockReason : (reason ?? null),
     })),

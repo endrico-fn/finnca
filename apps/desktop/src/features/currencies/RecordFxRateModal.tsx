@@ -3,6 +3,7 @@ import { type FormEvent, useEffect, useMemo, useRef, useState } from "react";
 import {
   Button,
   Combobox,
+  DateInput,
   Dialog,
   DialogBody,
   DialogContent,
@@ -61,9 +62,6 @@ function validatePositiveRate(raw: string): string | null {
   return null;
 }
 
-/**
- * Modal dialog for recording a manual foreign-exchange rate snapshot (`Spot`, `Closing`, or `Average`).
- */
 export function RecordFxRateModal({
   open,
   onOpenChange,
@@ -304,13 +302,12 @@ export function RecordFxRateModal({
                 <FieldLabel htmlFor="fx-observed-at" required>
                   Observed Date
                 </FieldLabel>
-                <Input
+                <DateInput
                   id="fx-observed-at"
-                  type="date"
-                  mono
                   value={observedAt}
-                  onChange={(event) => setObservedAt(event.target.value)}
+                  onValueChange={setObservedAt}
                   invalid={Boolean(dateError)}
+                  containerClassName="w-full"
                 />
                 <FieldError>{dateError}</FieldError>
               </div>

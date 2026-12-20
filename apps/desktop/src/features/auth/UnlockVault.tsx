@@ -1,9 +1,10 @@
-import { AlertTriangle, Database, FolderCog, KeyRound, Lock, Plus } from "lucide-react";
+import { AlertTriangle, Check, Database, FolderCog, KeyRound, Lock, Plus } from "lucide-react";
 import { motion } from "motion/react";
 import { type FormEvent, useEffect, useRef, useState } from "react";
 import { formatLockReason } from "@/components/shell/navigation";
 import { Button, FieldError, FieldLabel, Status } from "@/components/ui";
 import { commands, type LockReason, type VaultSummary_Serialize } from "@/lib/bindings";
+import { cn } from "@/lib/cn";
 import { formatFinncaError } from "@/lib/format";
 import { DURATION_BASE, EASE_OUT_EXPO } from "@/lib/motion";
 import { queryClient } from "@/lib/queryClient";
@@ -48,14 +49,11 @@ function formatLastOpened(isoTimestamp: string | null): string {
   return `${year}-${month}-${day} ${hours}:${minutes} UTC`;
 }
 
-/**
- * Returning-user vault unlock screen rendered inside `LockCurtain`. Verifies
- * the master passphrase over Tauri IPC and shakes horizontally on invalid entry.
- */
 export function UnlockVault({ lockReason, className }: UnlockVaultProps) {
   const vaults = useSessionStore((state) => state.vaults);
   const activeVaultId = useSessionStore((state) => state.activeVaultId);
   const storeLockReason = useSessionStore((state) => state.lockReason);
+  const setActiveVaultId = useSessionStore((state) => state.setActiveVaultId);
   const setUnlocked = useSessionStore((state) => state.setUnlocked);
   const setStatus = useSessionStore((state) => state.setStatus);
   const setVaultManagerOpen = useUiStore((state) => state.setVaultManagerOpen);
@@ -91,6 +89,7 @@ export function UnlockVault({ lockReason, className }: UnlockVaultProps) {
       targetFileExists
     ) {
       passwordInputRef.current?.focus();
+      passwordInputRef.current?.select();
     }
   }, [isUnlocking, errorMessage, shakeCount, targetVaultId, targetFileExists]);
 
@@ -128,9 +127,7 @@ export function UnlockVault({ lockReason, className }: UnlockVaultProps) {
         if (listRes?.status === "ok") {
           updatedVaults = listRes.data;
         }
-      } catch {
-        // Proceed with unlock using existing registry snapshot if refresh fails.
-      }
+      } catch {}
 
       setPassword("");
       queryClient.clear();
@@ -153,6 +150,78 @@ export function UnlockVault({ lockReason, className }: UnlockVaultProps) {
       </span>
     </div>
   );
+
+  const vaultSelector =
+    vaults.length > 0 ? (
+      <div className="space-y-2">
+        <div className="flex items-center justify-between">
+          <span className="font-mono text-[10px] font-medium uppercase tracking-[0.12em] text-ink-muted">
+            Registered Vaults
+          </span>
+          <span className="font-mono text-[10px] text-ink-subtle tabular-nums">
+            {vaults.length}
+          </span>
+        </div>
+        <div
+          role="listbox"
+          aria-label="Registered vaults"
+          className="max-h-44 space-y-1.5 overflow-y-auto pr-0.5"
+        >
+          {vaults.map((vault) => {
+            const selected = activeVault?.id === vault.id;
+            return (
+              <button
+                key={vault.id}
+                type="button"
+                role="option"
+                aria-selected={selected}
+                onClick={() => {
+                  setActiveVaultId(vault.id);
+                  if (vault.fileExists) {
+                    window.requestAnimationFrame(() => {
+                      passwordInputRef.current?.focus();
+                    });
+                  }
+                }}
+                className={cn(
+                  "flex w-full items-center justify-between gap-2 rounded-xs border px-2.5 py-2 text-left transition-colors cursor-pointer",
+                  selected
+                    ? "border-accent-border bg-elevated text-ink"
+                    : "border-hairline bg-canvas text-ink-secondary hover:border-hairline-strong hover:bg-hover hover:text-ink",
+                )}
+              >
+                <div className="min-w-0 flex-1">
+                  <div className="flex items-center gap-1.5">
+                    <span
+                      aria-hidden="true"
+                      className={cn(
+                        "h-1.5 w-1.5 shrink-0 rounded-full",
+                        !vault.fileExists
+                          ? "bg-negative"
+                          : selected
+                            ? "bg-accent"
+                            : "bg-ink-subtle",
+                      )}
+                    />
+                    <span className="truncate text-xs font-medium">{vault.name}</span>
+                  </div>
+                  <p className="mt-0.5 truncate pl-3 font-mono text-[10px] text-ink-subtle">
+                    {shortenVaultPath(vault.filePath)}
+                  </p>
+                </div>
+                {!vault.fileExists ? (
+                  <span className="shrink-0 font-mono text-[9px] uppercase text-negative">
+                    Missing
+                  </span>
+                ) : selected ? (
+                  <Check aria-hidden="true" className="h-3.5 w-3.5 shrink-0 text-accent" />
+                ) : null}
+              </button>
+            );
+          })}
+        </div>
+      </div>
+    ) : undefined;
 
   const asideFooter = (
     <div className="grid grid-cols-2 gap-2">
@@ -184,6 +253,7 @@ export function UnlockVault({ lockReason, className }: UnlockVaultProps) {
     <AuthSplitLayout
       eyebrow="LOCKED WORKSPACE"
       statusBlock={statusBlock}
+      vaultSelector={vaultSelector}
       specs={UNLOCK_SPECS}
       asideFooter={asideFooter}
       className={className}

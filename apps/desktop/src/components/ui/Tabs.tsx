@@ -8,9 +8,6 @@ const TabsVariantContext = createContext<TabsVariant>("segmented");
 
 export type TabsProps = ComponentPropsWithRef<typeof TabsPrimitive.Root>;
 
-/**
- * Accessible Radix Tabs root container.
- */
 export function Tabs({ className, ...props }: TabsProps) {
   return <TabsPrimitive.Root className={cn("flex flex-col", className)} {...props} />;
 }
@@ -19,9 +16,6 @@ export interface TabsListProps extends ComponentPropsWithRef<typeof TabsPrimitiv
   variant?: TabsVariant;
 }
 
-/**
- * Utilitarian tab strip supporting segmented pill-bar and hairline underline layouts.
- */
 export function TabsList({ variant = "segmented", className, children, ...props }: TabsListProps) {
   return (
     <TabsVariantContext.Provider value={variant}>
@@ -44,9 +38,6 @@ export interface TabsTriggerProps extends ComponentPropsWithRef<typeof TabsPrimi
   variant?: TabsVariant;
 }
 
-/**
- * Individual tab trigger adapting automatically to the enclosing `TabsList` variant.
- */
 export function TabsTrigger({ variant, className, ...props }: TabsTriggerProps) {
   const contextVariant = useContext(TabsVariantContext);
   const resolvedVariant = variant ?? contextVariant;
@@ -70,9 +61,6 @@ export function TabsTrigger({ variant, className, ...props }: TabsTriggerProps) 
 
 export type TabsContentProps = ComponentPropsWithRef<typeof TabsPrimitive.Content>;
 
-/**
- * Tab panel content region with clean focus ring styling.
- */
 export function TabsContent({ className, ...props }: TabsContentProps) {
   return (
     <TabsPrimitive.Content

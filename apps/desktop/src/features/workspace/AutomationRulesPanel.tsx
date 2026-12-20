@@ -6,6 +6,7 @@ import {
   AccountPathPicker,
   Badge,
   Button,
+  ConfirmDialog,
   Dialog,
   DialogBody,
   DialogContent,
@@ -46,10 +47,6 @@ const MATCH_FIELD_OPTIONS: ReadonlyArray<{
   { value: "Any", label: "Any", hint: "Payee or description" },
 ];
 
-/**
- * Priority-ordered payee/description automation rule editor used during CSV, OFX,
- * and statement imports to auto-assign counterparty accounts and tags.
- */
 export function AutomationRulesPanel() {
   const session = useSessionStore((state) => state.session);
   const pushToast = useUiStore((state) => state.pushToast);
@@ -57,6 +54,7 @@ export function AutomationRulesPanel() {
 
   const [modalOpen, setModalOpen] = useState(false);
   const [editingRule, setEditingRule] = useState<AutomationRuleItem | null>(null);
+  const [confirmDeleteRule, setConfirmDeleteRule] = useState<AutomationRuleItem | null>(null);
   const [pendingDeleteId, setPendingDeleteId] = useState<string | null>(null);
 
   const [name, setName] = useState("");
@@ -120,6 +118,7 @@ export function AutomationRulesPanel() {
     onMutate: (ruleId) => setPendingDeleteId(ruleId),
     onSettled: () => setPendingDeleteId(null),
     onSuccess: async () => {
+      setConfirmDeleteRule(null);
       await queryClient.invalidateQueries({ queryKey: RULES_QUERY_KEY });
       pushToast({
         tone: "positive",
@@ -299,11 +298,21 @@ export function AutomationRulesPanel() {
               <table className="w-full min-w-[740px] border-collapse text-left text-xs">
                 <thead>
                   <tr className="border-b border-hairline font-mono text-[10px] uppercase tracking-wider text-ink-muted">
-                    <th className="px-3 py-2 font-medium">Priority</th>
-                    <th className="px-3 py-2 font-medium">Rule</th>
-                    <th className="px-3 py-2 font-medium">Pattern</th>
-                    <th className="px-3 py-2 font-medium">Target Account & Tags</th>
-                    <th className="px-3 py-2 text-right font-medium">Actions</th>
+                    <th className="px-[var(--space-cell-x)] py-[var(--space-cell-y)] font-medium">
+                      Priority
+                    </th>
+                    <th className="px-[var(--space-cell-x)] py-[var(--space-cell-y)] font-medium">
+                      Rule
+                    </th>
+                    <th className="px-[var(--space-cell-x)] py-[var(--space-cell-y)] font-medium">
+                      Pattern
+                    </th>
+                    <th className="px-[var(--space-cell-x)] py-[var(--space-cell-y)] font-medium">
+                      Target Account & Tags
+                    </th>
+                    <th className="px-[var(--space-cell-x)] py-[var(--space-cell-y)] text-right font-medium">
+                      Actions
+                    </th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-hairline">
@@ -312,12 +321,12 @@ export function AutomationRulesPanel() {
                       key={rule.id}
                       className={cn("hover:bg-hover/40", !rule.isActive && "opacity-65")}
                     >
-                      <td className="px-3 py-2.5">
+                      <td className="px-[var(--space-cell-x)] py-[var(--space-cell-y)]">
                         <Badge tone="accent" mono size="xs">
                           P{rule.priority}
                         </Badge>
                       </td>
-                      <td className="px-3 py-2.5">
+                      <td className="px-[var(--space-cell-x)] py-[var(--space-cell-y)]">
                         <div className="flex items-center gap-2">
                           <span className="font-medium text-ink">{rule.name}</span>
                           <Status
@@ -326,7 +335,7 @@ export function AutomationRulesPanel() {
                           />
                         </div>
                       </td>
-                      <td className="px-3 py-2.5">
+                      <td className="px-[var(--space-cell-x)] py-[var(--space-cell-y)]">
                         <div className="flex flex-wrap items-center gap-1.5">
                           <Badge tone="neutral" size="xs">
                             {rule.matchField}
@@ -336,7 +345,7 @@ export function AutomationRulesPanel() {
                           </code>
                         </div>
                       </td>
-                      <td className="px-3 py-2.5">
+                      <td className="px-[var(--space-cell-x)] py-[var(--space-cell-y)]">
                         <div className="space-y-1">
                           <AccountPathDisplay path={rule.targetAccountPath} compact />
                           {rule.tagNames.length > 0 && (
@@ -350,7 +359,7 @@ export function AutomationRulesPanel() {
                           )}
                         </div>
                       </td>
-                      <td className="px-3 py-2.5 text-right">
+                      <td className="px-[var(--space-cell-x)] py-[var(--space-cell-y)] text-right">
                         <div className="inline-flex items-center gap-1">
                           <Button
                             type="button"
@@ -370,7 +379,7 @@ export function AutomationRulesPanel() {
                             size="xs"
                             aria-label={`Delete rule ${rule.name}`}
                             loading={pendingDeleteId === rule.id}
-                            onClick={() => deleteMutation.mutate(rule.id)}
+                            onClick={() => setConfirmDeleteRule(rule)}
                             className="hover:text-negative"
                           >
                             <Trash2 className="h-3.5 w-3.5" />
@@ -562,6 +571,28 @@ export function AutomationRulesPanel() {
           </form>
         </DialogContent>
       </Dialog>
+
+      <ConfirmDialog
+        open={confirmDeleteRule !== null}
+        onOpenChange={(nextOpen) => {
+          if (!nextOpen) {
+            setConfirmDeleteRule(null);
+          }
+        }}
+        title="Delete Automation Rule"
+        description={
+          confirmDeleteRule
+            ? `Remove rule "${confirmDeleteRule.name}" (${confirmDeleteRule.matchPattern})? Previously tagged ledger entries are preserved.`
+            : ""
+        }
+        confirmLabel="Confirm Delete"
+        loading={pendingDeleteId !== null}
+        onConfirm={() => {
+          if (confirmDeleteRule) {
+            deleteMutation.mutate(confirmDeleteRule.id);
+          }
+        }}
+      />
     </div>
   );
 }

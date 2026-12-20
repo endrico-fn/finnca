@@ -1,6 +1,6 @@
 import { AlertCircle, AlertTriangle, CheckCircle2, Info, X } from "lucide-react";
 import { AnimatePresence, motion } from "motion/react";
-import { type ReactNode, useEffect } from "react";
+import { type ReactNode, useEffect, useState } from "react";
 import { cn } from "@/lib/cn";
 import { DURATION_FAST, EASE_IN_EXPO, SPRING_TOAST } from "@/lib/motion";
 import { type ToastItem, type ToastTone, useUiStore } from "@/stores/uiStore";
@@ -37,40 +37,43 @@ function renderToneIcon(tone: ToastTone): ReactNode {
   }
 }
 
-export interface ToastCardProps {
+interface ToastCardProps {
   toast: ToastItem;
   onDismiss: (id: string) => void;
   autoDismissMs?: number;
 }
 
-/**
- * Single animated notification toast item.
- */
-export function ToastCard({ toast, onDismiss, autoDismissMs = 5000 }: ToastCardProps) {
+function ToastCard({ toast, onDismiss, autoDismissMs = 5000 }: ToastCardProps) {
+  const [isPaused, setIsPaused] = useState(false);
+
   useEffect(() => {
-    if (autoDismissMs <= 0) {
+    if (autoDismissMs <= 0 || isPaused) {
       return;
     }
+    const delayMs = Number.isFinite(toast.updatedAt) ? autoDismissMs : autoDismissMs;
     const timer = window.setTimeout(() => {
       onDismiss(toast.id);
-    }, autoDismissMs);
+    }, delayMs);
     return () => {
       window.clearTimeout(timer);
     };
-  }, [autoDismissMs, onDismiss, toast.id]);
+  }, [autoDismissMs, isPaused, onDismiss, toast.id, toast.updatedAt]);
 
   const role = toast.tone === "negative" || toast.tone === "warning" ? "alert" : "status";
 
   return (
     <motion.div
-      layout
+      layout="position"
       role={role}
-      initial={{ opacity: 0, y: 10, scale: 0.98 }}
-      animate={{ opacity: 1, y: 0, scale: 1 }}
+      onMouseEnter={() => setIsPaused(true)}
+      onMouseLeave={() => setIsPaused(false)}
+      onFocus={() => setIsPaused(true)}
+      onBlur={() => setIsPaused(false)}
+      initial={{ opacity: 0, y: 12 }}
+      animate={{ opacity: 1, y: 0 }}
       exit={{
         opacity: 0,
-        x: 16,
-        scale: 0.98,
+        y: 8,
         transition: { duration: DURATION_FAST, ease: EASE_IN_EXPO },
       }}
       transition={SPRING_TOAST}
@@ -103,9 +106,6 @@ export interface ToastViewportProps {
   className?: string;
 }
 
-/**
- * Fixed notification viewport subscribing to `useUiStore.toasts`.
- */
 export function ToastViewport({ autoDismissMs = 5000, className }: ToastViewportProps) {
   const toasts = useUiStore((state) => state.toasts);
   const dismissToast = useUiStore((state) => state.dismissToast);
@@ -119,7 +119,7 @@ export function ToastViewport({ autoDismissMs = 5000, className }: ToastViewport
         className,
       )}
     >
-      <AnimatePresence initial={false}>
+      <AnimatePresence mode="popLayout" initial={false}>
         {toasts.map((toast) => (
           <ToastCard
             key={toast.id}

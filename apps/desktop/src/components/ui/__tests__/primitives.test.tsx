@@ -182,13 +182,11 @@ describe("UI primitives and uiStore", () => {
       const idrOption = screen.getByRole("option", { name: /Indonesian Rupiah/ });
       expect(searchInput).toHaveAttribute("aria-activedescendant", idrOption.id);
 
-      // ArrowDown skips disabled "XXX" and highlights "USD" while scrolling it into view
       await user.keyboard("{ArrowDown}");
       const usdOption = screen.getByRole("option", { name: /US Dollar/ });
       expect(searchInput).toHaveAttribute("aria-activedescendant", usdOption.id);
       expect(scrollIntoViewMock).toHaveBeenCalledWith({ block: "nearest" });
 
-      // Passing a fresh options array reference must NOT reset highlightedIndex back to IDR
       rerender(
         <Combobox
           ariaLabel="Currency picker"
@@ -199,20 +197,16 @@ describe("UI primitives and uiStore", () => {
       );
       expect(searchInput).toHaveAttribute("aria-activedescendant", usdOption.id);
 
-      // End skips trailing disabled "ZZZ" and lands on "EUR"
       await user.keyboard("{End}");
       const eurOption = screen.getByRole("option", { name: /Euro/ });
       expect(searchInput).toHaveAttribute("aria-activedescendant", eurOption.id);
 
-      // Home jumps back to "IDR"
       await user.keyboard("{Home}");
       expect(searchInput).toHaveAttribute("aria-activedescendant", idrOption.id);
 
-      // ArrowUp wraps around skipping trailing disabled "ZZZ" onto "EUR"
       await user.keyboard("{ArrowUp}");
       expect(searchInput).toHaveAttribute("aria-activedescendant", eurOption.id);
 
-      // Typing filters to matching options and highlights the first non-disabled match
       await user.type(searchInput, "disabled");
       expect(searchInput).not.toHaveAttribute("aria-activedescendant");
 
@@ -221,12 +215,10 @@ describe("UI primitives and uiStore", () => {
       const filteredUsd = screen.getByRole("option", { name: /US Dollar/ });
       expect(searchInput).toHaveAttribute("aria-activedescendant", filteredUsd.id);
 
-      // Enter selects the highlighted option and closes + clears query
       await user.keyboard("{Enter}");
       expect(onValueChange).toHaveBeenCalledWith("USD");
       expect(screen.queryByRole("listbox")).not.toBeInTheDocument();
 
-      // Reopening starts with an empty filter query
       await user.click(trigger);
       expect(screen.getByRole("option", { name: /Indonesian Rupiah/ })).toBeInTheDocument();
     } finally {
@@ -269,7 +261,6 @@ describe("UI primitives and uiStore", () => {
     expect(screen.getByText("Command Palette")).toBeInTheDocument();
     expect(screen.getByText("⌘")).toBeInTheDocument();
 
-    // Re-render without an always-open tooltip so Escape targets the Dialog layer directly
     rerender(
       <Dialog open onOpenChange={onOpenChange}>
         <DialogContent>

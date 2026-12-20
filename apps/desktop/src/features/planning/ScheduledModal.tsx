@@ -3,6 +3,7 @@ import {
   AccountPathPicker,
   Button,
   Combobox,
+  DateInput,
   Dialog,
   DialogBody,
   DialogContent,
@@ -47,6 +48,7 @@ export interface ScheduledModalProps {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   editingScheduled?: ScheduledEntryItem | null;
+  initialNextDueDate?: string | null;
   accounts: readonly AccountListItem[];
   currencies: readonly CurrencyDef[];
   tags: readonly TagItem[];
@@ -57,6 +59,7 @@ export interface ScheduledModalProps {
 const FREQUENCY_OPTIONS: ReadonlyArray<{ value: RecurrenceFrequency; label: string }> = [
   { value: "Daily", label: "Daily" },
   { value: "Weekly", label: "Weekly" },
+  { value: "BiWeekly", label: "Bi-Weekly (14d)" },
   { value: "Monthly", label: "Monthly" },
   { value: "Quarterly", label: "Quarterly" },
   { value: "Yearly", label: "Yearly" },
@@ -65,14 +68,11 @@ const FREQUENCY_OPTIONS: ReadonlyArray<{ value: RecurrenceFrequency; label: stri
 const EXPRESSION_OPERATOR_RE = /[+\-*/()]/;
 const EVAL_DEBOUNCE_MS = 120;
 
-/**
- * Create/Edit modal for recurring scheduled quick-entry templates with
- * recurrence cadence, account path pickers, arithmetic expression amounts, and tags.
- */
 export function ScheduledModal({
   open,
   onOpenChange,
   editingScheduled = null,
+  initialNextDueDate = null,
   accounts,
   currencies,
   tags: tagSuggestions,
@@ -85,6 +85,8 @@ export function ScheduledModal({
   const [title, setTitle] = useState("");
   const [frequency, setFrequency] = useState<RecurrenceFrequency>("Monthly");
   const [nextDueDate, setNextDueDate] = useState(getTodayIsoDate);
+  const [anchorDayText, setAnchorDayText] = useState("");
+  const [endDate, setEndDate] = useState("");
   const [kind, setKind] = useState<QuickEntryKind>("Expense");
   const [payee, setPayee] = useState("");
   const [description, setDescription] = useState("");
@@ -128,6 +130,10 @@ export function ScheduledModal({
       setTitle(editingScheduled.title);
       setFrequency(editingScheduled.frequency);
       setNextDueDate(editingScheduled.nextDueDate);
+      setAnchorDayText(
+        editingScheduled.anchorDay !== null ? String(editingScheduled.anchorDay) : "",
+      );
+      setEndDate(editingScheduled.endDate ?? "");
       setKind(editingScheduled.template.kind);
       setPayee(editingScheduled.template.payee);
       setDescription(editingScheduled.template.description);
@@ -141,7 +147,9 @@ export function ScheduledModal({
     } else {
       setTitle("");
       setFrequency("Monthly");
-      setNextDueDate(getTodayIsoDate());
+      setNextDueDate(initialNextDueDate ?? getTodayIsoDate());
+      setAnchorDayText("");
+      setEndDate("");
       setKind("Expense");
       setPayee("");
       setDescription("");
@@ -155,7 +163,7 @@ export function ScheduledModal({
     }
     setFormError(null);
     setEvalPreview(null);
-  }, [open, editingScheduled]);
+  }, [open, editingScheduled, initialNextDueDate]);
 
   const fromAccount = fromAccountId ? accountsById.get(fromAccountId) : undefined;
   const toAccount = toAccountId ? accountsById.get(toAccountId) : undefined;
@@ -265,6 +273,28 @@ export function ScheduledModal({
       setFormError("Enter a positive amount or arithmetic expression.");
       return;
     }
+    const trimmedEndDate = endDate.trim();
+    if (trimmedEndDate.length > 0) {
+      if (!isValidIsoDate(trimmedEndDate)) {
+        setFormError("End date must be a valid YYYY-MM-DD calendar date.");
+        return;
+      }
+      if (trimmedEndDate < trimmedDueDate) {
+        setFormError("End date cannot be earlier than the next due date.");
+        return;
+      }
+    }
+    const supportsAnchorDay =
+      frequency === "Monthly" || frequency === "Quarterly" || frequency === "Yearly";
+    let parsedAnchorDay: number | null = null;
+    if (supportsAnchorDay && anchorDayText.trim().length > 0) {
+      const parsed = Number(anchorDayText.trim());
+      if (!Number.isInteger(parsed) || parsed < 1 || parsed > 31) {
+        setFormError("Anchor day must be an integer between 1 and 31.");
+        return;
+      }
+      parsedAnchorDay = parsed;
+    }
 
     setFormError(null);
     setIsSubmitting(true);
@@ -286,6 +316,8 @@ export function ScheduledModal({
         },
         autoPost,
         isActive,
+        anchorDay: parsedAnchorDay,
+        endDate: trimmedEndDate.length > 0 ? trimmedEndDate : null,
       });
 
       if (result.status === "error") {
@@ -376,16 +408,58 @@ export function ScheduledModal({
                 <FieldLabel htmlFor="scheduled-next-due" required>
                   Next Due Date
                 </FieldLabel>
-                <Input
+                <DateInput
                   id="scheduled-next-due"
-                  mono
                   value={nextDueDate}
-                  onChange={(event) => {
-                    setNextDueDate(event.target.value);
+                  onValueChange={(next) => {
+                    setNextDueDate(next);
                     setFormError(null);
                   }}
                   placeholder="YYYY-MM-DD"
                   disabled={isSubmitting}
+                />
+              </div>
+
+              <div className="space-y-1.5 sm:col-span-6">
+                <FieldLabel htmlFor="scheduled-end-date" hint="Optional stop date">
+                  End Date
+                </FieldLabel>
+                <DateInput
+                  id="scheduled-end-date"
+                  value={endDate}
+                  onValueChange={(next) => {
+                    setEndDate(next);
+                    setFormError(null);
+                  }}
+                  placeholder="YYYY-MM-DD (never ends if blank)"
+                  disabled={isSubmitting}
+                />
+              </div>
+
+              <div className="space-y-1.5 sm:col-span-6">
+                <FieldLabel
+                  htmlFor="scheduled-anchor-day"
+                  hint="1..31 (Monthly/Quarterly/Yearly EOM clamping)"
+                >
+                  Anchor Day of Month
+                </FieldLabel>
+                <Input
+                  id="scheduled-anchor-day"
+                  mono
+                  value={anchorDayText}
+                  onChange={(event) => {
+                    setAnchorDayText(event.target.value);
+                    setFormError(null);
+                  }}
+                  placeholder={
+                    frequency === "Monthly" || frequency === "Quarterly" || frequency === "Yearly"
+                      ? "e.g. 31 (auto-clamps Feb/Apr)"
+                      : "Not applicable for Daily / Weekly"
+                  }
+                  disabled={
+                    isSubmitting ||
+                    (frequency !== "Monthly" && frequency !== "Quarterly" && frequency !== "Yearly")
+                  }
                 />
               </div>
             </div>

@@ -7,6 +7,7 @@ use finnca_core::FinncaError;
 use rusqlite::Connection;
 
 use crate::crypto::{VAULT_HEADER_SIZE, VaultHeader};
+use crate::fs_perms::{paths_refer_to_same_file, set_owner_only_file};
 use crate::repositories::map_sqlite_error;
 
 use super::{BackupSummary, ExportProgress, TempFileGuard, ensure_parent_dir, sibling_temp_path};
@@ -36,7 +37,7 @@ where
             message: "Backup destination path cannot be empty".to_string(),
         });
     }
-    if dest_path == vault_path {
+    if paths_refer_to_same_file(dest_path, vault_path) {
         return Err(FinncaError::StorageError {
             message: "Backup destination cannot overwrite the active vault file".to_string(),
         });
@@ -93,6 +94,7 @@ where
             tmp_path.display()
         ),
     })?;
+    set_owner_only_file(&tmp_path)?;
     {
         let file = File::open(&tmp_path).map_err(|err| FinncaError::StorageError {
             message: format!("failed to open backup copy {}: {err}", tmp_path.display()),

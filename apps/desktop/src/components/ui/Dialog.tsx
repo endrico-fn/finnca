@@ -6,12 +6,7 @@ import { Button } from "./Button";
 
 export type DialogProps = ComponentPropsWithRef<typeof DialogPrimitive.Root>;
 
-/**
- * Accessible Radix Dialog root driving native `data-[state=open|closed]` transitions.
- */
 export const Dialog = DialogPrimitive.Root;
-export const DialogTrigger = DialogPrimitive.Trigger;
-export const DialogClose = DialogPrimitive.Close;
 
 export type DialogSize = "sm" | "md" | "lg";
 
@@ -26,10 +21,6 @@ export interface DialogContentProps extends ComponentPropsWithRef<typeof DialogP
   showCloseButton?: boolean;
 }
 
-/**
- * Zero-flicker utilitarian modal container rendered directly inside a Radix Portal
- * with GPU-composited enter/exit animations bound to `data-state`.
- */
 export function DialogContent({
   size = "md",
   showCloseButton = true,
@@ -66,9 +57,6 @@ export function DialogContent({
   );
 }
 
-/**
- * Header strip for a modal dialog containing title and description.
- */
 export function DialogHeader({ className, ...props }: HTMLAttributes<HTMLDivElement>) {
   return (
     <div
@@ -80,9 +68,6 @@ export function DialogHeader({ className, ...props }: HTMLAttributes<HTMLDivElem
 
 export type DialogTitleProps = ComponentPropsWithRef<typeof DialogPrimitive.Title>;
 
-/**
- * Primary heading inside `DialogHeader`.
- */
 export function DialogTitle({ className, ...props }: DialogTitleProps) {
   return (
     <DialogPrimitive.Title
@@ -94,9 +79,6 @@ export function DialogTitle({ className, ...props }: DialogTitleProps) {
 
 export type DialogDescriptionProps = ComponentPropsWithRef<typeof DialogPrimitive.Description>;
 
-/**
- * Secondary explanatory text inside `DialogHeader`.
- */
 export function DialogDescription({ className, ...props }: DialogDescriptionProps) {
   return (
     <DialogPrimitive.Description
@@ -106,16 +88,10 @@ export function DialogDescription({ className, ...props }: DialogDescriptionProp
   );
 }
 
-/**
- * Main content body of a modal dialog.
- */
 export function DialogBody({ className, ...props }: HTMLAttributes<HTMLDivElement>) {
   return <div className={cn("px-5 py-4", className)} {...props} />;
 }
 
-/**
- * Footer action bar of a modal dialog.
- */
 export function DialogFooter({ className, ...props }: HTMLAttributes<HTMLDivElement>) {
   return (
     <div

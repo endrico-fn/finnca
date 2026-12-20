@@ -16,11 +16,27 @@ import {
   type FxExposureReport_Serialize,
   type FxRateRecord,
   type VaultCurrencyItem,
+  type VaultSettings_Serialize,
 } from "@/lib/bindings";
 import { CURRENCIES_QUERY_KEY } from "@/lib/currencies";
 import { queryClient } from "@/lib/queryClient";
 import { useSessionStore } from "@/stores/sessionStore";
 import { useUiStore } from "@/stores/uiStore";
+
+const TEST_SETTINGS: VaultSettings_Serialize = {
+  baseCurrency: "IDR",
+  fiscalYearStartMonth: 1,
+  dateFormat: "YYYY-MM-DD",
+  timeoutSeconds: 900,
+  lockOnMinimize: false,
+  lockOnSuspend: false,
+  accountingPolicy: "FlexiblePersonal",
+  lockBeforeDate: null,
+  defaultEntryMode: "Quick",
+  density: "Compact",
+  animationLevel: "Full",
+  privacyModeDefault: false,
+};
 
 const TEST_ACTIVE_CURRENCIES: CurrencyDef[] = [
   { code: "IDR", name: "Indonesian Rupiah", symbol: "Rp", exponent: 0, isCustom: false },
@@ -165,6 +181,7 @@ describe("CurrenciesPage Multi-Currency & FX Desk", () => {
         baseCurrency: "IDR",
         timeoutSeconds: 900,
         accountCount: 6,
+        settings: TEST_SETTINGS,
       },
       vaults: [],
       activeVaultId: "vault-1",
@@ -237,7 +254,6 @@ describe("CurrenciesPage Multi-Currency & FX Desk", () => {
     expect(screen.getByText("Missing Rate · Set")).toBeInTheDocument();
     expect(screen.getByTestId("fx-trend-chart")).toHaveAttribute("data-chart-fallback", "true");
 
-    // Privacy Mode masks exposure numbers
     act(() => {
       useUiStore.getState().setPrivacyMode(true);
     });
@@ -270,7 +286,6 @@ describe("CurrenciesPage Multi-Currency & FX Desk", () => {
     renderCurrenciesPage();
     await screen.findByText("Rp 50,000,000");
 
-    // Open Record FX Rate modal
     await user.click(screen.getByRole("button", { name: /Record FX Rate/i }));
     const dialog = await screen.findByRole("dialog");
     expect(
@@ -280,7 +295,6 @@ describe("CurrenciesPage Multi-Currency & FX Desk", () => {
     const rateInput = within(dialog).getByLabelText(/Exchange Rate/i);
     await user.type(rateInput, "16250");
 
-    // Select Rate Type = Closing
     await user.click(within(dialog).getByRole("combobox", { name: "Rate Type" }));
     await user.click(await screen.findByRole("option", { name: /Closing/i }));
 
@@ -305,11 +319,13 @@ describe("CurrenciesPage Multi-Currency & FX Desk", () => {
       expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
     });
 
-    // Delete manual unreferenced rate
     const deleteBtn = screen.getByRole("button", {
       name: "Delete FX rate USD to IDR on 2026-03-10",
     });
     await user.click(deleteBtn);
+
+    const confirmDialog = await screen.findByRole("dialog", { name: "Delete FX Rate Snapshot" });
+    await user.click(within(confirmDialog).getByRole("button", { name: "Confirm Delete" }));
 
     await waitFor(() => {
       expect(deleteSpy).toHaveBeenCalledWith("fx-manual-1");
@@ -347,21 +363,17 @@ describe("CurrenciesPage Multi-Currency & FX Desk", () => {
     renderCurrenciesPage();
     await screen.findByText("Rp 50,000,000");
 
-    // Switch to Currency Catalog tab
     await user.click(screen.getByRole("tab", { name: /Currency Catalog/i }));
     expect(await screen.findByText("Indonesian Rupiah")).toBeInTheDocument();
 
-    // Base currency and currencies with postings cannot be deactivated
     expect(screen.getByRole("button", { name: "Deactivate IDR" })).toBeDisabled();
     expect(screen.getByRole("button", { name: "Deactivate USD" })).toBeDisabled();
 
-    // Unused currency SGD can be deactivated
     await user.click(screen.getByRole("button", { name: "Deactivate SGD" }));
     await waitFor(() => {
       expect(toggleSpy).toHaveBeenCalledWith("SGD", false);
     });
 
-    // Add Custom Currency modal
     await user.click(screen.getByRole("button", { name: /Add Custom Currency/i }));
     const dialog = await screen.findByRole("dialog");
     expect(
@@ -392,7 +404,6 @@ describe("CurrenciesPage Multi-Currency & FX Desk", () => {
 
     await screen.findByText("Rp 50,000,000");
 
-    // Filter source currency to USD
     await user.click(screen.getByRole("combobox", { name: "Filter source currency" }));
     await user.click(await screen.findByRole("option", { name: "USD" }));
 
@@ -404,7 +415,6 @@ describe("CurrenciesPage Multi-Currency & FX Desk", () => {
       });
     });
 
-    // Click "Missing Rate · Set" on EUR exposure row to prefill EUR -> IDR in RecordFxRateModal
     await user.click(screen.getByRole("button", { name: /Missing Rate · Set/i }));
     const dialog = await screen.findByRole("dialog");
     expect(within(dialog).getByText("1 EUR = ? IDR")).toBeInTheDocument();
@@ -428,7 +438,6 @@ describe("CurrenciesPage Multi-Currency & FX Desk", () => {
     await user.type(rateInput, "16300");
     expect(rateInput).toHaveValue("16300");
 
-    // Simulate background query refetch returning a fresh currencies array reference while open
     rerender(
       <RecordFxRateModal
         open={true}
@@ -441,7 +450,6 @@ describe("CurrenciesPage Multi-Currency & FX Desk", () => {
       "16300",
     );
 
-    // Closing and reopening resets form state cleanly
     rerender(
       <RecordFxRateModal
         open={false}

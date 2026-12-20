@@ -1,8 +1,8 @@
-import { useMutation, useQuery } from "@tanstack/react-query";
 import { FolderTree, Plus } from "lucide-react";
-import { useMemo, useState } from "react";
+import { useState } from "react";
 import { PageBody, PageFrame, PageHeader } from "@/components/shell";
 import {
+  AlertBanner,
   Badge,
   Button,
   FinncaChart,
@@ -12,35 +12,15 @@ import {
   TabsList,
   TabsTrigger,
 } from "@/components/ui";
-import { ACCOUNTS_QUERY_KEY } from "@/features/accounts/queryKeys";
-import { fxExposureQueryKey, MissingFxBanner } from "@/features/currencies";
-import { LEDGER_QUERY_KEY } from "@/features/ledger/queryKeys";
-import { budgetsQueryKey, PLANNING_QUERY_KEY, scheduledQueryKey } from "@/features/planning";
-import { type CurrencyDef, commands, type TimeRange } from "@/lib/bindings";
-import { currenciesCatalogQueryKey, fetchCurrenciesFromIpc } from "@/lib/currencies";
-import { formatFinncaError } from "@/lib/format";
-import { queryClient } from "@/lib/queryClient";
-import { useSessionStore } from "@/stores/sessionStore";
+import { MissingFxBanner } from "@/features/currencies";
+import { EntryInspectorDrawer } from "@/features/ledger/EntryInspectorDrawer";
+import type { TimeRange } from "@/lib/bindings";
+import { formatDisplayDate } from "@/lib/dates";
 import { useUiStore } from "@/stores/uiStore";
-import {
-  buildCashflowChartOption,
-  buildExpenseMixChartOption,
-  buildNetWorthChartOption,
-} from "./chartOptions";
 import { OverviewActivityPanel, type OverviewActivityTab } from "./OverviewActivityPanel";
 import { OverviewControlPanel, type OverviewControlTab } from "./OverviewControlPanel";
 import { OverviewKpiStrip } from "./OverviewKpiStrip";
-import {
-  cashflowSeriesQueryKey,
-  netWorthSeriesQueryKey,
-  overviewMetricsQueryKey,
-  overviewRecentEntriesQueryKey,
-} from "./queryKeys";
-
-type CockpitMode = "overview" | "charts" | "operations";
-type AnalyticsChartTab = "net-worth" | "cashflow" | "expense-mix";
-
-const RECENT_ENTRIES_LIMIT = 8;
+import { type AnalyticsChartTab, type CockpitMode, useOverviewData } from "./useOverviewData";
 
 const TIME_RANGE_TABS: ReadonlyArray<{ value: TimeRange; label: string }> = [
   { value: "OneMonth", label: "1M" },
@@ -51,223 +31,49 @@ const TIME_RANGE_TABS: ReadonlyArray<{ value: TimeRange; label: string }> = [
   { value: "All", label: "ALL" },
 ];
 
-/**
- * Zero-scroll Executive Financial Cockpit combining the 5-card KPI row,
- * switchable analytics/control/activity panels, and focused view modes.
- */
 export function OverviewPage() {
-  const session = useSessionStore((state) => state.session);
-  const privacyMode = useUiStore((state) => state.privacyMode);
+  const dateFormat = useUiStore((state) => state.dateFormat);
   const requestQuickEntry = useUiStore((state) => state.requestQuickEntry);
+  const openEntryComposer = useUiStore((state) => state.openEntryComposer);
   const openLedgerForAccount = useUiStore((state) => state.openLedgerForAccount);
   const setActiveRoute = useUiStore((state) => state.setActiveRoute);
-  const pushToast = useUiStore((state) => state.pushToast);
 
-  const vaultId = session?.vaultId;
   const [range, setRange] = useState<TimeRange>("SixMonths");
   const [cockpitMode, setCockpitMode] = useState<CockpitMode>("overview");
   const [chartTab, setChartTab] = useState<AnalyticsChartTab>("net-worth");
   const [controlTab, setControlTab] = useState<OverviewControlTab>("accounts");
   const [activityTab, setActivityTab] = useState<OverviewActivityTab>("recent");
-  const [pendingPostScheduledId, setPendingPostScheduledId] = useState<string | null>(null);
+  const [activeEntryId, setActiveEntryId] = useState<string | null>(null);
 
-  const metricsQuery = useQuery({
-    queryKey: overviewMetricsQueryKey(vaultId, null),
-    queryFn: async () => {
-      const result = await commands.getOverviewMetrics(null);
-      if (result.status === "error") {
-        throw new Error(formatFinncaError(result.error));
-      }
-      return result.data;
-    },
-  });
+  const {
+    privacyMode,
+    accountingPolicy,
+    metricsQuery,
+    netWorthQuery,
+    cashflowQuery,
+    scheduledQuery,
+    budgetsQuery,
+    recentEntriesQuery,
+    fxExposureQuery,
+    postScheduledMutation,
+    pendingPostScheduledId,
+    currencyByCode,
+    upcomingScheduled,
+    dueCount,
+    metrics,
+    netWorthSeries,
+    cashflowSeries,
+    baseSymbol,
+    baseExponent,
+    baseCurrency,
+    missingFxCurrencies,
+    hasEmptyVault,
+    netWorthOption,
+    cashflowOption,
+    expenseMixOption,
+    cashflowGranularity,
+  } = useOverviewData(range, cockpitMode, controlTab, activityTab);
 
-  const netWorthQuery = useQuery({
-    queryKey: netWorthSeriesQueryKey(vaultId, range, null),
-    queryFn: async () => {
-      const result = await commands.getNetWorthSeries(range, null);
-      if (result.status === "error") {
-        throw new Error(formatFinncaError(result.error));
-      }
-      return result.data;
-    },
-  });
-
-  const cashflowQuery = useQuery({
-    queryKey: cashflowSeriesQueryKey(vaultId, range, null),
-    queryFn: async () => {
-      const result = await commands.getCashflowSeries(range, null);
-      if (result.status === "error") {
-        throw new Error(formatFinncaError(result.error));
-      }
-      return result.data;
-    },
-  });
-
-  const scheduledQuery = useQuery({
-    queryKey: scheduledQueryKey(vaultId, null),
-    queryFn: async () => {
-      const result = await commands.listScheduled(null);
-      if (result.status === "error") {
-        throw new Error(formatFinncaError(result.error));
-      }
-      return result.data;
-    },
-  });
-
-  const budgetsQuery = useQuery({
-    queryKey: budgetsQueryKey(vaultId, null),
-    enabled: controlTab === "budgets" && cockpitMode !== "charts",
-    queryFn: async () => {
-      const result = await commands.listBudgets(null);
-      if (result.status === "error") {
-        throw new Error(formatFinncaError(result.error));
-      }
-      return result.data;
-    },
-  });
-
-  const recentEntriesQuery = useQuery({
-    queryKey: overviewRecentEntriesQueryKey(vaultId, RECENT_ENTRIES_LIMIT),
-    enabled: activityTab === "recent" && cockpitMode !== "charts",
-    queryFn: async () => {
-      const result = await commands.queryEntries({
-        limit: RECENT_ENTRIES_LIMIT,
-        offset: 0,
-      });
-      if (result.status === "error") {
-        throw new Error(formatFinncaError(result.error));
-      }
-      return result.data.items;
-    },
-  });
-
-  const fxExposureQuery = useQuery({
-    queryKey: fxExposureQueryKey(vaultId),
-    enabled: activityTab === "fx" && cockpitMode !== "charts",
-    queryFn: async () => {
-      const result = await commands.getFxExposure();
-      if (result.status === "error") {
-        throw new Error(formatFinncaError(result.error));
-      }
-      return result.data.items;
-    },
-  });
-
-  const currenciesQuery = useQuery({
-    queryKey: currenciesCatalogQueryKey(vaultId),
-    queryFn: fetchCurrenciesFromIpc,
-  });
-
-  const postScheduledMutation = useMutation({
-    mutationFn: async (scheduledId: string) => {
-      const result = await commands.postScheduledNow(scheduledId, null);
-      if (result.status === "error") {
-        throw new Error(formatFinncaError(result.error));
-      }
-      return result.data;
-    },
-    onMutate: (scheduledId) => setPendingPostScheduledId(scheduledId),
-    onSettled: () => setPendingPostScheduledId(null),
-    onSuccess: async (entry) => {
-      await Promise.all([
-        queryClient.invalidateQueries({ queryKey: PLANNING_QUERY_KEY }),
-        queryClient.invalidateQueries({ queryKey: ["reports"] }),
-        queryClient.invalidateQueries({ queryKey: LEDGER_QUERY_KEY }),
-        queryClient.invalidateQueries({ queryKey: ACCOUNTS_QUERY_KEY }),
-      ]);
-      pushToast({
-        tone: "positive",
-        title: "Scheduled entry posted",
-        description: entry.description || entry.payee || entry.entryDate,
-      });
-    },
-    onError: (error) => {
-      pushToast({
-        tone: "negative",
-        title: "Failed to post scheduled entry",
-        description: error instanceof Error ? error.message : "Post failed.",
-      });
-    },
-  });
-
-  const currencyByCode = useMemo(() => {
-    const map = new Map<string, CurrencyDef>();
-    for (const currency of currenciesQuery.data ?? []) {
-      map.set(currency.code, currency);
-    }
-    return map;
-  }, [currenciesQuery.data]);
-
-  const upcomingScheduled = useMemo(() => {
-    const active = (scheduledQuery.data ?? []).filter((item) => item.isActive);
-    return active
-      .slice()
-      .sort((a, b) => a.daysUntilDue - b.daysUntilDue || a.nextDueDate.localeCompare(b.nextDueDate))
-      .slice(0, 6);
-  }, [scheduledQuery.data]);
-
-  const dueCount = useMemo(
-    () =>
-      (scheduledQuery.data ?? []).filter(
-        (item) => item.isActive && (item.isOverdue || item.isDueToday),
-      ).length,
-    [scheduledQuery.data],
-  );
-
-  const metrics = metricsQuery.data;
-  const netWorthSeries = netWorthQuery.data;
-  const cashflowSeries = cashflowQuery.data;
-
-  const baseSymbol = metrics?.baseSymbol ?? netWorthSeries?.baseSymbol ?? "";
-  const baseExponent = metrics?.baseExponent ?? netWorthSeries?.baseExponent ?? 2;
-  const baseCurrency =
-    metrics?.baseCurrency ?? netWorthSeries?.baseCurrency ?? session?.baseCurrency ?? "";
-
-  const missingFxCurrencies = useMemo(() => {
-    const merged = new Set<string>([
-      ...(metrics?.missingFxCurrencies ?? []),
-      ...(netWorthSeries?.missingFxCurrencies ?? []),
-      ...(cashflowSeries?.missingFxCurrencies ?? []),
-    ]);
-    return Array.from(merged).sort();
-  }, [
-    metrics?.missingFxCurrencies,
-    netWorthSeries?.missingFxCurrencies,
-    cashflowSeries?.missingFxCurrencies,
-  ]);
-
-  const hasEmptyVault = useMemo(() => {
-    if (!metrics || !netWorthSeries || !cashflowSeries) {
-      return false;
-    }
-    return (
-      netWorthSeries.points.length === 0 &&
-      cashflowSeries.points.length === 0 &&
-      metrics.totalAssetsMinor === 0 &&
-      metrics.totalLiabilitiesMinor === 0 &&
-      metrics.periodInflowMinor === 0 &&
-      metrics.periodOutflowMinor === 0 &&
-      metrics.topExpensePaths.length === 0
-    );
-  }, [metrics, netWorthSeries, cashflowSeries]);
-
-  const netWorthOption = useMemo(
-    () => buildNetWorthChartOption(netWorthSeries, baseExponent, baseSymbol, privacyMode),
-    [netWorthSeries, baseExponent, baseSymbol, privacyMode],
-  );
-
-  const cashflowOption = useMemo(
-    () => buildCashflowChartOption(cashflowSeries, baseExponent, baseSymbol, privacyMode),
-    [cashflowSeries, baseExponent, baseSymbol, privacyMode],
-  );
-
-  const expenseMixOption = useMemo(
-    () => buildExpenseMixChartOption(metrics, baseExponent, baseSymbol, privacyMode),
-    [metrics, baseExponent, baseSymbol, privacyMode],
-  );
-
-  const cashflowGranularity = range === "OneMonth" ? "Daily" : "Monthly";
   const scheduledErrorMessage = scheduledQuery.isError
     ? scheduledQuery.error instanceof Error
       ? scheduledQuery.error.message
@@ -289,7 +95,7 @@ export function OverviewPage() {
             )}
             {metrics && (
               <span className="hidden font-mono text-[10px] text-ink-muted tabular-nums sm:inline">
-                As of {metrics.asOfDate}
+                As of {formatDisplayDate(metrics.asOfDate, dateFormat)}
               </span>
             )}
           </div>
@@ -328,24 +134,35 @@ export function OverviewPage() {
               ))}
             </TabsList>
           </Tabs>
+
+          <span aria-hidden="true" className="hidden h-4 w-px bg-hairline-strong sm:block" />
+
+          <Button
+            type="button"
+            variant="primary"
+            size="xs"
+            leftIcon={<Plus className="h-3.5 w-3.5" />}
+            onClick={requestQuickEntry}
+          >
+            <span>New Entry</span>
+            <kbd className="ml-1 inline-flex h-4 min-w-4 items-center justify-center rounded-xs border border-ink-inverse/25 bg-ink-inverse/15 px-1 font-mono text-[10px] leading-none text-ink-inverse">
+              N
+            </kbd>
+          </Button>
         </div>
       </PageHeader>
 
-      <PageBody scroll="none" className="py-3" innerClassName="gap-3">
+      <PageBody scroll="none" innerClassName="gap-[var(--space-section-gap)]">
         {metricsQuery.isError && (
-          <div
-            role="alert"
-            className="flex shrink-0 items-center justify-between gap-3 rounded-xs border border-negative-border bg-negative-subtle px-3 py-2 text-xs text-negative"
+          <AlertBanner
+            tone="negative"
+            onRetry={() => void metricsQuery.refetch()}
+            className="shrink-0"
           >
-            <span>
-              {metricsQuery.error instanceof Error
-                ? metricsQuery.error.message
-                : "Failed to load overview metrics."}
-            </span>
-            <Button size="xs" variant="secondary" onClick={() => void metricsQuery.refetch()}>
-              Retry
-            </Button>
-          </div>
+            {metricsQuery.error instanceof Error
+              ? metricsQuery.error.message
+              : "Failed to load overview metrics."}
+          </AlertBanner>
         )}
 
         {missingFxCurrencies.length > 0 && (
@@ -356,7 +173,6 @@ export function OverviewPage() {
           />
         )}
 
-        {/* Zone 1: 5 KPI Cards */}
         <OverviewKpiStrip
           metrics={metrics}
           baseExponent={baseExponent}
@@ -398,14 +214,14 @@ export function OverviewPage() {
             </div>
           </Panel>
         ) : cockpitMode === "charts" ? (
-          <div className="grid min-h-0 flex-1 grid-cols-1 gap-3 lg:grid-cols-2">
+          <div className="grid min-h-0 flex-1 grid-cols-1 gap-[var(--space-section-gap)] lg:grid-cols-2">
             <Panel className="flex min-h-0 flex-col overflow-hidden">
               <PanelHeader
                 title="Net Worth Trajectory"
                 actions={
                   metrics && (
                     <span className="font-mono text-[10px] text-ink-muted tabular-nums">
-                      As of {metrics.asOfDate}
+                      As of {formatDisplayDate(metrics.asOfDate, dateFormat)}
                     </span>
                   )
                 }
@@ -446,7 +262,7 @@ export function OverviewPage() {
             </Panel>
           </div>
         ) : cockpitMode === "operations" ? (
-          <div className="grid min-h-0 flex-1 grid-cols-1 gap-3 lg:grid-cols-[minmax(0,1.35fr)_minmax(0,1fr)]">
+          <div className="grid min-h-0 flex-1 grid-cols-1 gap-[var(--space-section-gap)] lg:grid-cols-[minmax(0,1.35fr)_minmax(0,1fr)]">
             <OverviewActivityPanel
               activeTab={activityTab}
               onTabChange={setActivityTab}
@@ -485,8 +301,7 @@ export function OverviewPage() {
           </div>
         ) : (
           <>
-            {/* Middle Row: Zone 2 (Analytics Chart Toggle) + Zone 3 (Control Toggle) */}
-            <div className="grid min-h-0 flex-[1.15] grid-cols-1 gap-3 lg:grid-cols-[minmax(0,1.55fr)_minmax(0,1fr)]">
+            <div className="grid min-h-0 flex-[1.15] grid-cols-1 gap-[var(--space-section-gap)] lg:grid-cols-[minmax(0,1.55fr)_minmax(0,1fr)]">
               <Panel className="flex min-h-0 flex-col overflow-hidden">
                 <div className="flex shrink-0 items-center justify-between gap-2 border-b border-hairline px-3 py-2">
                   <Tabs
@@ -509,7 +324,7 @@ export function OverviewPage() {
                   <span className="font-mono text-[10px] text-ink-muted tabular-nums">
                     {chartTab === "net-worth"
                       ? metrics
-                        ? `As of ${metrics.asOfDate}`
+                        ? `As of ${formatDisplayDate(metrics.asOfDate, dateFormat)}`
                         : "Equity curve"
                       : chartTab === "cashflow"
                         ? `${cashflowGranularity} cadence`
@@ -578,7 +393,6 @@ export function OverviewPage() {
               />
             </div>
 
-            {/* Bottom Row: Zone 4 (Recent Entries | Top Expenses | FX Exposure) */}
             <div className="flex min-h-0 flex-[0.85] flex-col">
               <OverviewActivityPanel
                 activeTab={activityTab}
@@ -593,12 +407,31 @@ export function OverviewPage() {
                 baseExponent={baseExponent}
                 privacyMode={privacyMode}
                 onOpenAccountLedger={openLedgerForAccount}
+                onOpenEntry={(entryId) => setActiveEntryId(entryId)}
                 onNavigate={setActiveRoute}
               />
             </div>
           </>
         )}
       </PageBody>
+
+      <EntryInspectorDrawer
+        entryId={activeEntryId}
+        accountingPolicy={accountingPolicy}
+        onClose={() => setActiveEntryId(null)}
+        onSelectEntry={(id) => setActiveEntryId(id)}
+        onEditEntry={(entry) => {
+          setActiveEntryId(null);
+          openEntryComposer({ mode: "split", editingEntry: entry });
+        }}
+        onDuplicateEntry={(entry) => {
+          setActiveEntryId(null);
+          openEntryComposer({
+            mode: entry.entryMode === "Split" ? "split" : "quick",
+            duplicateFrom: entry,
+          });
+        }}
+      />
     </PageFrame>
   );
 }

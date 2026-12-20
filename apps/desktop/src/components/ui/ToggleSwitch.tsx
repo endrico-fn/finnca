@@ -11,9 +11,6 @@ export interface ToggleSwitchProps {
   className?: string;
 }
 
-/**
- * Accessible utilitarian binary switch using centered hairline and accent tokens.
- */
 export function ToggleSwitch({
   id,
   label,

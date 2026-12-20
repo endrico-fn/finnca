@@ -8,6 +8,9 @@ use crate::error::FinncaError;
 /// Maximum supported decimal places for custom currencies (`0..=8`).
 pub const MAX_CUSTOM_EXPONENT: u8 = 8;
 
+/// Largest magnitude guaranteed lossless across IEEE-754 double / JSON IPC (`2^53 - 1`).
+pub const MAX_SAFE_JS_MINOR: i64 = (1_i64 << 53) - 1;
+
 /// Definition of a standard ISO-4217 or user-defined currency.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, specta::Type)]
 #[serde(rename_all = "camelCase")]
@@ -123,6 +126,26 @@ pub fn validate_custom_exponent(exponent: u8) -> Result<(), FinncaError> {
         });
     }
     Ok(())
+}
+
+/// Validates that `amount_minor` stays within lossless IEEE-754 / JSON IPC precision (`|n| <= 2^53 - 1`).
+///
+/// # Errors
+///
+/// Returns [`FinncaError::InvalidAmount`] if `amount_minor` exceeds safe JavaScript integer bounds.
+pub fn validate_safe_js_minor(amount_minor: i64, label: &str) -> Result<i64, FinncaError> {
+    if amount_minor
+        .checked_abs()
+        .is_none_or(|mag| mag > MAX_SAFE_JS_MINOR)
+    {
+        return Err(FinncaError::InvalidAmount {
+            input: label.to_string(),
+            reason: format!(
+                "amount exceeds maximum safe precision bound ({MAX_SAFE_JS_MINOR} minor units)"
+            ),
+        });
+    }
+    Ok(amount_minor)
 }
 
 /// Parses a decimal string into signed `i64` minor units for the given currency exponent.

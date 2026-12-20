@@ -7,7 +7,7 @@ use rust_decimal::{Decimal, RoundingStrategy};
 use serde::{Deserialize, Serialize};
 
 use crate::accounts::AccountType;
-use crate::currency::{parse_decimal_to_minor, validate_custom_exponent};
+use crate::currency::{parse_decimal_to_minor, validate_custom_exponent, validate_safe_js_minor};
 use crate::error::FinncaError;
 use crate::expression::evaluate_expression;
 
@@ -380,6 +380,7 @@ pub fn compile_quick_entry(input: QuickCompileInput) -> Result<CompiledJournal, 
 
     let (src_major, src_minor) =
         evaluate_positive_minor(&input.amount_expression, input.source_exponent, "amount")?;
+    let _ = validate_safe_js_minor(src_minor, &input.amount_expression)?;
     let neg_src_minor = checked_neg_minor(src_minor, &input.amount_expression)?;
 
     if source_currency == target_currency {
@@ -416,6 +417,7 @@ pub fn compile_quick_entry(input: QuickCompileInput) -> Result<CompiledJournal, 
             .map(str::trim)
             .filter(|s| !s.is_empty()),
     )?;
+    let _ = validate_safe_js_minor(dst_minor, &dst_minor.to_string())?;
     let neg_dst_minor = checked_neg_minor(dst_minor, &dst_minor.to_string())?;
 
     build_selinger_fx_journal(SelingerParams {

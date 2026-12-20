@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, it } from "vitest";
+import type { VaultSettings_Serialize } from "@/lib/bindings";
 import {
   formatCountdown,
   formatFinncaError,
@@ -6,6 +7,21 @@ import {
   splitAccountPath,
 } from "@/lib/format";
 import { useSessionStore } from "@/stores/sessionStore";
+
+const TEST_SETTINGS: VaultSettings_Serialize = {
+  baseCurrency: "IDR",
+  fiscalYearStartMonth: 1,
+  dateFormat: "YYYY-MM-DD",
+  timeoutSeconds: 900,
+  lockOnMinimize: false,
+  lockOnSuspend: false,
+  accountingPolicy: "FlexiblePersonal",
+  lockBeforeDate: null,
+  defaultEntryMode: "Quick",
+  density: "Compact",
+  animationLevel: "Full",
+  privacyModeDefault: false,
+};
 
 describe("formatMinorMoney", () => {
   it("formats IDR (0 decimals) with single space after multi-char symbol", () => {
@@ -220,6 +236,7 @@ describe("useSessionStore", () => {
         baseCurrency: "IDR",
         timeoutSeconds: 900,
         accountCount: 6,
+        settings: TEST_SETTINGS,
       },
       [
         {

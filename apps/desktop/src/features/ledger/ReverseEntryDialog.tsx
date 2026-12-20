@@ -14,9 +14,9 @@ import {
   FieldLabel,
   Input,
 } from "@/components/ui";
-import { getTodayIsoDate, isValidIsoDate } from "@/features/accounts/accountMeta";
 import { ACCOUNTS_QUERY_KEY } from "@/features/accounts/queryKeys";
 import { commands, type LedgerEntryDetail } from "@/lib/bindings";
+import { getTodayIsoDate, isValidIsoDate } from "@/lib/dates";
 import { formatFinncaError } from "@/lib/format";
 import { queryClient } from "@/lib/queryClient";
 import { useSessionStore } from "@/stores/sessionStore";
@@ -30,10 +30,6 @@ export interface ReverseEntryDialogProps {
   onReversed?: (reversalEntry: LedgerEntryDetail) => void;
 }
 
-/**
- * Modal confirmation dialog for creating a linked zero-sum storno reversal
- * offsetting an immutable posted journal entry.
- */
 export function ReverseEntryDialog({
   entry,
   open,

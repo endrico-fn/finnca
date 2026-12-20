@@ -31,7 +31,12 @@ pub async fn update_settings(
     let updated = state
         .run_vault(move |manager| manager.update_settings(settings))
         .await?;
-    state.start_watchdog_for_session(app.clone(), updated.timeout_seconds);
+    state.sync_security_preferences(&updated);
+    state.start_watchdog_for_session(
+        app.clone(),
+        updated.timeout_seconds,
+        updated.lock_on_suspend,
+    );
     super::emit_ledger_mutated(&app, Vec::new(), "settings_updated");
     Ok(updated)
 }

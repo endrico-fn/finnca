@@ -16,11 +16,6 @@ export interface LockCurtainProps {
   className?: string;
 }
 
-/**
- * Full-screen 240ms obsidian lock curtain displayed whenever the vault is not
- * unlocked, preserving frameless window drag & controls while unmounting all
- * sensitive ledger DOM.
- */
 export function LockCurtain({ children, lockReason, className }: LockCurtainProps) {
   const storeLockReason = useSessionStore((state) => state.lockReason);
   const vaults = useSessionStore((state) => state.vaults);

@@ -1,17 +1,8 @@
 import { useQuery } from "@tanstack/react-query";
+import { ArrowUpRight, Lock } from "lucide-react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import {
-  ArrowUpRight,
-  Check,
-  CheckCircle2,
-  Copy,
-  Lock,
-  Pencil,
-  RotateCcw,
-  Trash2,
-} from "lucide-react";
-import { useMemo, useState } from "react";
-import {
-  AccountPathDisplay,
+  AlertBanner,
   Badge,
   type BadgeTone,
   Button,
@@ -27,11 +18,13 @@ import {
   type LedgerEntryDetail_Serialize,
   type ReconcileState,
 } from "@/lib/bindings";
-import { cn } from "@/lib/cn";
-import { formatFinncaError, formatMinorMoney } from "@/lib/format";
+import { formatDisplayDate } from "@/lib/dates";
+import { formatFinncaError } from "@/lib/format";
 import { queryClient } from "@/lib/queryClient";
 import { useSessionStore } from "@/stores/sessionStore";
 import { useUiStore } from "@/stores/uiStore";
+import { EntryInspectorActions } from "./EntryInspectorActions";
+import { EntryPostingCard } from "./EntryPostingCard";
 import { LEDGER_QUERY_KEY, ledgerEntryQueryKey, TAGS_QUERY_KEY } from "./queryKeys";
 import { ReverseEntryDialog } from "./ReverseEntryDialog";
 
@@ -51,17 +44,7 @@ const STATUS_BADGE_MAP: Record<JournalStatus, { label: string; tone: BadgeTone; 
     Reversed: { label: "Reversed", tone: "neutral", muted: true },
   };
 
-const RECONCILE_BADGE_MAP: Record<ReconcileState, { label: string; tone: BadgeTone }> = {
-  Uncleared: { label: "Uncleared", tone: "neutral" },
-  Cleared: { label: "Cleared", tone: "accent" },
-  Reconciled: { label: "Reconciled", tone: "positive" },
-};
-
-/**
- * Determines whether a journal entry may be directly edited or deleted under the
- * vault's active accounting policy and posting reconciliation state.
- */
-export function canMutateLedgerEntry(
+function canMutateLedgerEntry(
   entry: LedgerEntryDetail_Serialize,
   accountingPolicy: AccountingPolicy,
 ): boolean {
@@ -81,33 +64,7 @@ export function canMutateLedgerEntry(
   return false;
 }
 
-/**
- * Right-docked 380px utilitarian entry inspector displaying full metadata, all
- * balanced debit/credit postings, FX clearing snapshots, reconcile toggles, and
- * policy-guarded edit/delete/storno reversal actions.
- */
 export function EntryInspectorDrawer({
-  entryId,
-  accountingPolicy,
-  onClose,
-  onSelectEntry,
-  onEditEntry,
-  onDuplicateEntry,
-}: EntryInspectorDrawerProps) {
-  return (
-    <EntryInspectorDrawerBody
-      key={entryId ?? "closed"}
-      entryId={entryId}
-      accountingPolicy={accountingPolicy}
-      onClose={onClose}
-      onSelectEntry={onSelectEntry}
-      onEditEntry={onEditEntry}
-      onDuplicateEntry={onDuplicateEntry}
-    />
-  );
-}
-
-function EntryInspectorDrawerBody({
   entryId,
   accountingPolicy,
   onClose,
@@ -117,6 +74,7 @@ function EntryInspectorDrawerBody({
 }: EntryInspectorDrawerProps) {
   const session = useSessionStore((state) => state.session);
   const privacyMode = useUiStore((state) => state.privacyMode);
+  const dateFormat = useUiStore((state) => state.dateFormat);
   const pushToast = useUiStore((state) => state.pushToast);
 
   const [reverseDialogOpen, setReverseDialogOpen] = useState(false);
@@ -141,7 +99,25 @@ function EntryInspectorDrawerBody({
     },
   });
 
-  const entry = detailQuery.data ?? null;
+  const lastEntryRef = useRef<LedgerEntryDetail_Serialize | null>(null);
+  if (entryId && detailQuery.data) {
+    lastEntryRef.current = detailQuery.data;
+  }
+
+  useEffect(() => {
+    if (!entryId) {
+      return;
+    }
+    setReverseDialogOpen(false);
+    setConfirmDelete(false);
+    setActionError(null);
+    setTogglingPostingId(null);
+    if (lastEntryRef.current?.id !== entryId) {
+      lastEntryRef.current = null;
+    }
+  }, [entryId]);
+
+  const entry = entryId ? (detailQuery.data ?? null) : lastEntryRef.current;
 
   const uniqueFxSnapshots = useMemo(() => {
     if (!entry) {
@@ -273,7 +249,11 @@ function EntryInspectorDrawerBody({
         open={Boolean(entryId)}
         onClose={onClose}
         title={drawerTitle}
-        subtitle={entry ? `${entry.entryDate} · ${entry.entryMode} Entry` : "Loading entry..."}
+        subtitle={
+          entry
+            ? `${formatDisplayDate(entry.entryDate, dateFormat)} · ${entry.entryMode} Entry`
+            : "Loading entry..."
+        }
         badge={
           statusMeta ? (
             <Badge
@@ -286,21 +266,17 @@ function EntryInspectorDrawerBody({
           ) : undefined
         }
       >
-        {detailQuery.isError ? (
-          <div
-            role="alert"
-            className="mb-4 flex items-center justify-between gap-2 rounded-xs border border-negative-border bg-negative-subtle px-3 py-2 text-xs text-negative"
+        {detailQuery.isError && (
+          <AlertBanner
+            tone="negative"
+            onRetry={() => void detailQuery.refetch()}
+            className="mb-4 px-3 py-2"
           >
-            <span>
-              {detailQuery.error instanceof Error
-                ? detailQuery.error.message
-                : "Failed to load journal entry."}
-            </span>
-            <Button size="xs" variant="secondary" onClick={() => void detailQuery.refetch()}>
-              Retry
-            </Button>
-          </div>
-        ) : null}
+            {detailQuery.error instanceof Error
+              ? detailQuery.error.message
+              : "Failed to load journal entry."}
+          </AlertBanner>
+        )}
 
         {!entry ? (
           <div className="py-8 text-center font-mono text-xs text-ink-muted">
@@ -313,7 +289,9 @@ function EntryInspectorDrawerBody({
                 <dt className="font-mono text-[10px] uppercase tracking-wider text-ink-muted">
                   Date
                 </dt>
-                <dd className="font-mono text-ink tabular-nums">{entry.entryDate}</dd>
+                <dd className="font-mono text-ink tabular-nums">
+                  {formatDisplayDate(entry.entryDate, dateFormat)}
+                </dd>
 
                 <dt className="font-mono text-[10px] uppercase tracking-wider text-ink-muted">
                   Payee
@@ -434,232 +412,38 @@ function EntryInspectorDrawerBody({
               )}
 
               <div className="space-y-2">
-                {entry.postings.map((posting) => {
-                  const isDebit = posting.amountMinor > 0;
-                  const debitText = isDebit
-                    ? formatMinorMoney(posting.amountMinor, posting.exponent, posting.symbol, {
-                        privacyBlur: privacyMode,
-                      })
-                    : "—";
-                  const creditText = !isDebit
-                    ? formatMinorMoney(-posting.amountMinor, posting.exponent, posting.symbol, {
-                        privacyBlur: privacyMode,
-                      })
-                    : "—";
-                  const reconcileMeta = RECONCILE_BADGE_MAP[posting.reconcileState];
-                  const isReconciled = posting.reconcileState === "Reconciled";
-
-                  return (
-                    <div
-                      key={posting.id}
-                      className={cn(
-                        "rounded-xs border px-2.5 py-2",
-                        posting.isSystemAccount
-                          ? "border-info-border bg-canvas/50"
-                          : "border-hairline bg-canvas",
-                      )}
-                    >
-                      <div className="flex items-start justify-between gap-2">
-                        <div className="min-w-0 flex-1">
-                          <div className="flex flex-wrap items-center gap-1.5">
-                            <AccountPathDisplay
-                              path={posting.accountPath}
-                              compact
-                              className="min-w-0"
-                            />
-                            {posting.isSystemAccount && (
-                              <Badge tone="info" mono size="xs">
-                                FX CLEARING
-                              </Badge>
-                            )}
-                          </div>
-                          {posting.memo.trim().length > 0 && (
-                            <p className="mt-0.5 truncate text-[11px] text-ink-muted">
-                              {posting.memo}
-                            </p>
-                          )}
-                        </div>
-
-                        <Badge tone="neutral" mono size="xs" className="shrink-0">
-                          {posting.currencyCode}
-                        </Badge>
-                      </div>
-
-                      <div className="mt-2 grid grid-cols-2 gap-2 border-t border-hairline pt-1.5 text-[11px]">
-                        <div>
-                          <span className="block font-mono text-[9px] uppercase tracking-wider text-ink-muted">
-                            Debit
-                          </span>
-                          <span
-                            className={cn(
-                              "font-mono font-medium tabular-nums",
-                              isDebit ? "text-positive" : "text-ink-subtle",
-                            )}
-                          >
-                            {debitText}
-                          </span>
-                        </div>
-                        <div className="text-right">
-                          <span className="block font-mono text-[9px] uppercase tracking-wider text-ink-muted">
-                            Credit
-                          </span>
-                          <span
-                            className={cn(
-                              "font-mono font-medium tabular-nums",
-                              !isDebit ? "text-negative" : "text-ink-subtle",
-                            )}
-                          >
-                            {creditText}
-                          </span>
-                        </div>
-                      </div>
-
-                      <div className="mt-2 flex items-center justify-between gap-2 border-t border-hairline pt-1.5">
-                        <Badge tone={reconcileMeta.tone} size="xs">
-                          {isReconciled && <Lock aria-hidden="true" className="h-2.5 w-2.5" />}
-                          {reconcileMeta.label}
-                        </Badge>
-
-                        {isReconciled ? (
-                          <Button type="button" variant="ghost" size="xs" disabled>
-                            <Lock aria-hidden="true" className="h-3 w-3" />
-                            <span>Locked</span>
-                          </Button>
-                        ) : (
-                          <Button
-                            type="button"
-                            variant="ghost"
-                            size="xs"
-                            loading={togglingPostingId === posting.id}
-                            disabled={isBusy}
-                            leftIcon={<Check className="h-3 w-3" />}
-                            onClick={() =>
-                              void handleTogglePostingReconcile(posting.id, posting.reconcileState)
-                            }
-                          >
-                            {posting.reconcileState === "Cleared"
-                              ? "Mark Uncleared"
-                              : "Mark Cleared"}
-                          </Button>
-                        )}
-                      </div>
-                    </div>
-                  );
-                })}
+                {entry.postings.map((posting) => (
+                  <EntryPostingCard
+                    key={posting.id}
+                    posting={posting}
+                    privacyMode={privacyMode}
+                    isBusy={isBusy}
+                    isToggling={togglingPostingId === posting.id}
+                    onToggleReconcile={(id, state) => void handleTogglePostingReconcile(id, state)}
+                  />
+                ))}
               </div>
             </section>
 
             <FieldError>{actionError}</FieldError>
 
-            <section className="space-y-2 pt-1">
-              {entry.status === "Draft" && (
-                <Button
-                  type="button"
-                  variant="primary"
-                  size="sm"
-                  className="w-full"
-                  leftIcon={<CheckCircle2 className="h-3.5 w-3.5" />}
-                  loading={isPostingDraft}
-                  disabled={isBusy}
-                  onClick={() => void handlePostDraft()}
-                >
-                  Post Draft
-                </Button>
-              )}
-
-              <div className="grid grid-cols-2 gap-2">
-                <Button
-                  type="button"
-                  variant="secondary"
-                  size="sm"
-                  leftIcon={<Pencil className="h-3.5 w-3.5" />}
-                  disabled={!isEditable || isBusy}
-                  title={
-                    isStrictAuditGuarded
-                      ? "Strict Audit: use Storno Reversal"
-                      : !isEditable
-                        ? "This entry cannot be edited directly"
-                        : "Edit journal entry"
-                  }
-                  onClick={() => onEditEntry(entry)}
-                >
-                  Edit
-                </Button>
-
-                <Button
-                  type="button"
-                  variant="secondary"
-                  size="sm"
-                  leftIcon={<Copy className="h-3.5 w-3.5" />}
-                  disabled={isBusy}
-                  onClick={() => onDuplicateEntry(entry)}
-                >
-                  Duplicate
-                </Button>
-
-                <Button
-                  type="button"
-                  variant="secondary"
-                  size="sm"
-                  leftIcon={<RotateCcw className="h-3.5 w-3.5" />}
-                  disabled={!isReversible || isBusy}
-                  title={
-                    !isReversible
-                      ? "Only un-reversed Posted entries can be reversed"
-                      : "Create linked storno reversal"
-                  }
-                  onClick={() => setReverseDialogOpen(true)}
-                >
-                  Reverse (Storno)
-                </Button>
-
-                <Button
-                  type="button"
-                  variant="danger"
-                  size="sm"
-                  leftIcon={<Trash2 className="h-3.5 w-3.5" />}
-                  disabled={!isEditable || isBusy}
-                  title={
-                    isStrictAuditGuarded
-                      ? "Strict Audit: use Storno Reversal"
-                      : !isEditable
-                        ? "This entry cannot be deleted"
-                        : "Delete journal entry"
-                  }
-                  onClick={() => setConfirmDelete(true)}
-                >
-                  Delete
-                </Button>
-              </div>
-
-              {confirmDelete && isEditable && (
-                <div className="rounded-xs border border-negative-border bg-negative-subtle p-2.5 text-xs">
-                  <p className="font-medium text-negative">
-                    Permanently delete this entry and all postings?
-                  </p>
-                  <div className="mt-2 flex items-center justify-end gap-2">
-                    <Button
-                      type="button"
-                      variant="secondary"
-                      size="xs"
-                      disabled={isDeleting}
-                      onClick={() => setConfirmDelete(false)}
-                    >
-                      Cancel
-                    </Button>
-                    <Button
-                      type="button"
-                      variant="danger"
-                      size="xs"
-                      loading={isDeleting}
-                      onClick={() => void handleDeleteConfirmed()}
-                    >
-                      Confirm Delete
-                    </Button>
-                  </div>
-                </div>
-              )}
-            </section>
+            <EntryInspectorActions
+              entry={entry}
+              isEditable={isEditable}
+              isReversible={isReversible}
+              isStrictAuditGuarded={isStrictAuditGuarded}
+              isBusy={isBusy}
+              isPostingDraft={isPostingDraft}
+              isDeleting={isDeleting}
+              confirmDelete={confirmDelete}
+              onPostDraft={() => void handlePostDraft()}
+              onEdit={() => onEditEntry(entry)}
+              onDuplicate={() => onDuplicateEntry(entry)}
+              onOpenReverseDialog={() => setReverseDialogOpen(true)}
+              onRequestDelete={() => setConfirmDelete(true)}
+              onCancelDelete={() => setConfirmDelete(false)}
+              onConfirmDelete={() => void handleDeleteConfirmed()}
+            />
           </div>
         )}
       </InspectorDrawer>

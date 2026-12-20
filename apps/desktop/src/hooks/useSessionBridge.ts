@@ -1,16 +1,95 @@
 import { useEffect, useRef } from "react";
-import { commands, events, type LockReason } from "@/lib/bindings";
-import { queryClient } from "@/lib/queryClient";
+import {
+  ACCOUNTS_QUERY_KEY,
+  accountDetailQueryKey,
+  accountRegisterQueryKey,
+} from "@/features/accounts/queryKeys";
+import { LEDGER_QUERY_KEY } from "@/features/ledger/queryKeys";
+import { PLANNING_QUERY_KEY } from "@/features/planning/queryKeys";
+import { commands, events, type LedgerMutated } from "@/lib/bindings";
+import { clearSessionOnLock, queryClient } from "@/lib/queryClient";
+import {
+  AUDIT_LOGS_QUERY_KEY,
+  PAYEES_QUERY_KEY,
+  TAGS_QUERY_KEY,
+  VAULT_SETTINGS_QUERY_KEY,
+  VAULT_TELEMETRY_QUERY_KEY,
+} from "@/lib/queryKeys";
 import { useSessionStore } from "@/stores/sessionStore";
 import { useUiStore } from "@/stores/uiStore";
 
 const ACTIVITY_HEARTBEAT_THROTTLE_MS = 5_000;
+const RESUME_VERIFY_THROTTLE_MS = 1_000;
 
-/**
- * Pushes the scheduled-due warning toast. The backend emits the notice during
- * vault activation, so the bridge may receive it before the unlock response has
- * updated the session store; callers must only invoke this once unlocked.
- */
+function invalidateForLedgerMutation(payload: LedgerMutated): void {
+  const kind = payload.mutationKind;
+  const vaultId = useSessionStore.getState().session?.vaultId ?? null;
+
+  void queryClient.invalidateQueries({ queryKey: VAULT_TELEMETRY_QUERY_KEY });
+  void queryClient.invalidateQueries({ queryKey: AUDIT_LOGS_QUERY_KEY });
+
+  if (kind.startsWith("rule_")) {
+    void queryClient.invalidateQueries({ queryKey: ["rules"] });
+    return;
+  }
+
+  if (kind.startsWith("tag")) {
+    void queryClient.invalidateQueries({ queryKey: TAGS_QUERY_KEY });
+    void queryClient.invalidateQueries({ queryKey: LEDGER_QUERY_KEY });
+    void queryClient.invalidateQueries({ queryKey: ["rules"] });
+    void queryClient.invalidateQueries({ queryKey: ["reports"] });
+    return;
+  }
+
+  if (
+    kind.startsWith("budget_") ||
+    (kind.startsWith("scheduled_") && kind !== "scheduled_posted")
+  ) {
+    void queryClient.invalidateQueries({ queryKey: PLANNING_QUERY_KEY });
+    void queryClient.invalidateQueries({ queryKey: ["overview"] });
+    return;
+  }
+
+  if (kind === "settings_updated") {
+    void queryClient.invalidateQueries({ queryKey: VAULT_SETTINGS_QUERY_KEY });
+    void queryClient.invalidateQueries({ queryKey: ACCOUNTS_QUERY_KEY });
+    void queryClient.invalidateQueries({ queryKey: PLANNING_QUERY_KEY });
+    void queryClient.invalidateQueries({ queryKey: ["overview"] });
+    void queryClient.invalidateQueries({ queryKey: ["reports"] });
+    void queryClient.invalidateQueries({ queryKey: ["fx"] });
+    void queryClient.invalidateQueries({ queryKey: ["currencies"] });
+    return;
+  }
+
+  if (kind.startsWith("currency_") || kind.startsWith("fx_rate_")) {
+    void queryClient.invalidateQueries({ queryKey: ["currencies"] });
+    void queryClient.invalidateQueries({ queryKey: ["fx"] });
+    void queryClient.invalidateQueries({ queryKey: ACCOUNTS_QUERY_KEY });
+    void queryClient.invalidateQueries({ queryKey: PLANNING_QUERY_KEY });
+    void queryClient.invalidateQueries({ queryKey: ["overview"] });
+    void queryClient.invalidateQueries({ queryKey: ["reports"] });
+    return;
+  }
+
+  void queryClient.invalidateQueries({ queryKey: LEDGER_QUERY_KEY });
+  void queryClient.invalidateQueries({ queryKey: ACCOUNTS_QUERY_KEY });
+  void queryClient.invalidateQueries({ queryKey: PLANNING_QUERY_KEY });
+  void queryClient.invalidateQueries({ queryKey: TAGS_QUERY_KEY });
+  void queryClient.invalidateQueries({ queryKey: PAYEES_QUERY_KEY });
+  void queryClient.invalidateQueries({ queryKey: ["overview"] });
+  void queryClient.invalidateQueries({ queryKey: ["reports"] });
+  void queryClient.invalidateQueries({ queryKey: ["fx"] });
+
+  if (payload.affectedAccounts.length > 0 && vaultId) {
+    for (const accountId of payload.affectedAccounts) {
+      void queryClient.invalidateQueries({ queryKey: accountDetailQueryKey(vaultId, accountId) });
+      void queryClient.invalidateQueries({
+        queryKey: accountRegisterQueryKey(vaultId, accountId, undefined),
+      });
+    }
+  }
+}
+
 function pushScheduledDueToast(count: number): void {
   useUiStore.getState().pushToast({
     id: "scheduled-due-notice",
@@ -20,25 +99,10 @@ function pushScheduledDueToast(count: number): void {
   });
 }
 
-/**
- * Immediately wipes cached financial queries, clears active session state, and
- * resets transient UI overlays so zero sensitive data remains behind `LockCurtain`.
- */
-export function clearSessionOnLock(reason?: LockReason): void {
-  queryClient.clear();
-  useSessionStore.getState().clearSensitiveState(reason);
-  useUiStore.getState().resetTransientUi();
-}
-
-/**
- * Invokes the backend `lockVault` command and fails closed by locking client
- * state immediately even when running outside a Tauri IPC host.
- */
 export async function performManualLock(): Promise<void> {
   try {
     await commands.lockVault();
   } catch {
-    // Running outside Tauri host or IPC unavailable; still lock client state immediately.
   } finally {
     clearSessionOnLock("Manual");
   }
@@ -62,19 +126,9 @@ async function safeListen<T>(
       return;
     }
     unlisteners.push(unlisten);
-  } catch {
-    // Non-Tauri browser or test environment without mocked event bridge.
-  }
+  } catch {}
 }
 
-/**
- * Bridges Tauri session events (`vaultLocked`, `sessionTimeoutWarning`,
- * `ledgerMutated`, `scheduledDueNotice`) into client stores and sends throttled
- * activity heartbeats while a vault session is unlocked.
- *
- * Must be mounted at the application root, independent of unlock status, so
- * activation-time events are not missed before the workspace mounts.
- */
 export function useSessionBridge(): void {
   const status = useSessionStore((state) => state.status);
   const lastHeartbeatAtRef = useRef<number | null>(null);
@@ -105,8 +159,8 @@ export function useSessionBridge(): void {
         ),
         safeListen(
           events.ledgerMutated.listen,
-          () => {
-            void queryClient.invalidateQueries();
+          (payload) => {
+            invalidateForLedgerMutation(payload);
           },
           () => disposed,
           unlisteners,
@@ -120,8 +174,6 @@ export function useSessionBridge(): void {
             if (useSessionStore.getState().status === "unlocked") {
               pushScheduledDueToast(payload.count);
             } else {
-              // Activation emits the notice before the unlock IPC response
-              // updates the store; hold it and flush once the session unlocks.
               pendingDueNoticeRef.current = payload.count;
             }
           },
@@ -158,10 +210,10 @@ export function useSessionBridge(): void {
       return;
     }
 
-    const recordActivity = () => {
+    const sendHeartbeat = (throttleMs: number) => {
       const now = Date.now();
       const lastHeartbeatAt = lastHeartbeatAtRef.current;
-      if (lastHeartbeatAt !== null && now - lastHeartbeatAt < ACTIVITY_HEARTBEAT_THROTTLE_MS) {
+      if (lastHeartbeatAt !== null && now - lastHeartbeatAt < throttleMs) {
         return;
       }
       lastHeartbeatAtRef.current = now;
@@ -170,21 +222,47 @@ export function useSessionBridge(): void {
       if (sessionState.warningSeconds !== null) {
         sessionState.setWarningSeconds(null);
       }
+      sessionState.touchActivity(now);
 
-      void commands.heartbeatActivity().catch(() => {
-        // Ignore IPC errors outside Tauri runtime.
-      });
+      void commands
+        .heartbeatActivity()
+        .then((result) => {
+          if (
+            result?.status === "error" &&
+            result.error.code === "VaultLocked" &&
+            useSessionStore.getState().status === "unlocked"
+          ) {
+            clearSessionOnLock("Timeout");
+          }
+        })
+        .catch(() => {});
+    };
+
+    const recordActivity = () => sendHeartbeat(ACTIVITY_HEARTBEAT_THROTTLE_MS);
+    const verifyOnResume = () => {
+      if (document.visibilityState === "hidden") {
+        return;
+      }
+      sendHeartbeat(RESUME_VERIFY_THROTTLE_MS);
     };
 
     window.addEventListener("pointerdown", recordActivity, { passive: true });
+    window.addEventListener("pointermove", recordActivity, { passive: true });
     window.addEventListener("keydown", recordActivity, { passive: true });
-    window.addEventListener("focus", recordActivity, { passive: true });
+    window.addEventListener("wheel", recordActivity, { passive: true });
+    window.addEventListener("scroll", recordActivity, { passive: true, capture: true });
+    window.addEventListener("focus", verifyOnResume, { passive: true });
+    document.addEventListener("visibilitychange", verifyOnResume);
 
     return () => {
       lastHeartbeatAtRef.current = null;
       window.removeEventListener("pointerdown", recordActivity);
+      window.removeEventListener("pointermove", recordActivity);
       window.removeEventListener("keydown", recordActivity);
-      window.removeEventListener("focus", recordActivity);
+      window.removeEventListener("wheel", recordActivity);
+      window.removeEventListener("scroll", recordActivity, { capture: true });
+      window.removeEventListener("focus", verifyOnResume);
+      document.removeEventListener("visibilitychange", verifyOnResume);
     };
   }, [status]);
 }

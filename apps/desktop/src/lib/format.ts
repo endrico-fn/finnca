@@ -22,10 +22,6 @@ function groupThousands(digits: string): string {
   return digits.replace(/\B(?=(\d{3})+(?!\d))/g, ",");
 }
 
-/**
- * Formats integer minor currency units into a human-readable string using exact
- * `BigInt` division and modulo so floating-point rounding never occurs.
- */
 export function formatMinorMoney(
   amountMinor: number,
   exponent: number,
@@ -70,9 +66,6 @@ export function formatMinorMoney(
   return `${signPrefix}${trimmedSymbol} ${numericFormatted}`;
 }
 
-/**
- * Splits a colon-delimited flat account path into its root, intermediate segments, and leaf.
- */
 export function splitAccountPath(path: string): SplitAccountPathResult {
   const segments = path.split(":").filter((segment) => segment.length > 0);
   if (segments.length === 0) {
@@ -88,9 +81,6 @@ export function splitAccountPath(path: string): SplitAccountPathResult {
   };
 }
 
-/**
- * Formats a whole-second countdown into zero-padded `MM:SS` text.
- */
 export function formatCountdown(seconds: number): string {
   if (!Number.isFinite(seconds) || seconds <= 0) {
     return "00:00";
@@ -101,13 +91,12 @@ export function formatCountdown(seconds: number): string {
   return `${String(minutes).padStart(2, "0")}:${String(remainingSeconds).padStart(2, "0")}`;
 }
 
-/**
- * Maps any backend `FinncaError` variant into a concise English UI error message.
- */
+export const VAULT_LOCKED_MESSAGE = "Vault is locked. Unlock the vault to continue.";
+
 export function formatFinncaError(error: FinncaError): string {
   switch (error.code) {
     case "VaultLocked":
-      return "Vault is locked. Unlock the vault to continue.";
+      return VAULT_LOCKED_MESSAGE;
     case "InvalidPassphrase":
       return "Incorrect master passphrase. Please check your entry and try again.";
     case "VaultAlreadyExists":

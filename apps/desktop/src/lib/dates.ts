@@ -1,12 +1,20 @@
-/**
- * Shared UTC ISO-8601 date and percentage formatting utilities for reports and analytics.
- */
-
 const PRIVACY_MASK = "••••••";
 
-/**
- * Validates a strict calendar `YYYY-MM-DD` date string.
- */
+const SHORT_MONTHS = [
+  "Jan",
+  "Feb",
+  "Mar",
+  "Apr",
+  "May",
+  "Jun",
+  "Jul",
+  "Aug",
+  "Sep",
+  "Oct",
+  "Nov",
+  "Dec",
+] as const;
+
 export function isValidIsoDate(value: string): boolean {
   if (!/^\d{4}-\d{2}-\d{2}$/.test(value)) {
     return false;
@@ -23,16 +31,41 @@ export function isValidIsoDate(value: string): boolean {
   );
 }
 
-/**
- * Returns today's UTC date formatted as `YYYY-MM-DD`.
- */
-export function getTodayIsoDate(): string {
-  return new Date().toISOString().slice(0, 10);
+export function formatDisplayDate(
+  isoDate: string | null | undefined,
+  pattern = "YYYY-MM-DD",
+): string {
+  if (!isoDate) {
+    return "—";
+  }
+  const dateOnly = isoDate.length >= 10 ? isoDate.slice(0, 10) : isoDate;
+  if (!isValidIsoDate(dateOnly)) {
+    return isoDate;
+  }
+  const [yearStr, monthStr, dayStr] = dateOnly.split("-");
+  switch (pattern) {
+    case "DD/MM/YYYY":
+      return `${dayStr}/${monthStr}/${yearStr}`;
+    case "MM/DD/YYYY":
+      return `${monthStr}/${dayStr}/${yearStr}`;
+    case "DD MMM YYYY": {
+      const monthIndex = Number(monthStr) - 1;
+      const monthLabel = SHORT_MONTHS[monthIndex] ?? monthStr;
+      return `${dayStr} ${monthLabel} ${yearStr}`;
+    }
+    default:
+      return dateOnly;
+  }
 }
 
-/**
- * Returns the first day (`YYYY-MM-01`) of the month containing `isoDate`.
- */
+export function getTodayIsoDate(): string {
+  const now = new Date();
+  const year = String(now.getFullYear()).padStart(4, "0");
+  const month = String(now.getMonth() + 1).padStart(2, "0");
+  const day = String(now.getDate()).padStart(2, "0");
+  return `${year}-${month}-${day}`;
+}
+
 export function getMonthStartIsoDate(isoDate: string = getTodayIsoDate()): string {
   if (!isValidIsoDate(isoDate)) {
     return `${getTodayIsoDate().slice(0, 7)}-01`;
@@ -40,9 +73,6 @@ export function getMonthStartIsoDate(isoDate: string = getTodayIsoDate()): strin
   return `${isoDate.slice(0, 7)}-01`;
 }
 
-/**
- * Returns the fiscal-year start (`YYYY-MM-01`) covering `asOfDate` for `fiscalStartMonth` (`1..=12`).
- */
 export function getFiscalYearStartIsoDate(
   asOfDate: string = getTodayIsoDate(),
   fiscalStartMonth = 1,
@@ -55,9 +85,6 @@ export function getFiscalYearStartIsoDate(
   return `${String(startYear).padStart(4, "0")}-${String(safeMonth).padStart(2, "0")}-01`;
 }
 
-/**
- * Shifts a valid `YYYY-MM-DD` date by `deltaDays` UTC calendar days.
- */
 export function shiftDaysIsoDate(isoDate: string, deltaDays: number): string {
   const safeDate = isValidIsoDate(isoDate) ? isoDate : getTodayIsoDate();
   const [yearStr, monthStr, dayStr] = safeDate.split("-");
@@ -65,9 +92,6 @@ export function shiftDaysIsoDate(isoDate: string, deltaDays: number): string {
   return new Date(utcMs).toISOString().slice(0, 10);
 }
 
-/**
- * Formats a backend percentage string (e.g. `"+12.4"`, `"60.0"`) with Privacy Mode masking.
- */
 export function formatPercentageValue(
   rawPct: string | null | undefined,
   privacyMode: boolean,
@@ -81,9 +105,6 @@ export function formatPercentageValue(
   return `${rawPct}%`;
 }
 
-/**
- * Determines semantic badge tone for a signed delta percentage string.
- */
 export function getDeltaBadgeTone(
   rawPct: string | null | undefined,
   invertPolarity = false,

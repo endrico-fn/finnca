@@ -1,69 +1,19 @@
-import type { ReactNode } from "react";
-import { Button, Panel } from "@/components/ui";
-import { cn } from "@/lib/cn";
+import { AlertBanner, KpiCard, type KpiCardProps, LoadingState } from "@/components/ui";
+import type { StatementLine_Serialize } from "@/lib/bindings";
+import { matchesFuzzyPath } from "@/lib/pathFilter";
 
-export interface ReportKpiCardProps {
-  label: string;
-  value: ReactNode;
-  valueClassName?: string;
-  subtitle?: ReactNode;
-  badge?: ReactNode;
-}
-
-/**
- * Uniform compact KPI card shared across all financial statement tabs.
- */
-export function ReportKpiCard({
-  label,
-  value,
-  valueClassName,
-  subtitle,
-  badge,
-}: ReportKpiCardProps) {
-  return (
-    <Panel className="px-3.5 py-2.5">
-      <div className="flex items-center justify-between gap-2">
-        <span className="font-mono text-[10px] uppercase tracking-[0.07em] text-ink-muted">
-          {label}
-        </span>
-        {badge}
-      </div>
-      <div
-        className={cn(
-          "mt-1 font-mono text-base font-semibold tracking-tight text-ink tabular-nums",
-          valueClassName,
-        )}
-      >
-        {value}
-      </div>
-      {subtitle && (
-        <div className="mt-0.5 truncate font-mono text-[10px] text-ink-muted tabular-nums">
-          {subtitle}
-        </div>
-      )}
-    </Panel>
-  );
-}
+export { KpiCard as ReportKpiCard, type KpiCardProps as ReportKpiCardProps };
 
 export interface ReportErrorAlertProps {
   message: string;
   onRetry: () => void;
 }
 
-/**
- * Consistent inline error banner with retry button for financial statement tabs.
- */
 export function ReportErrorAlert({ message, onRetry }: ReportErrorAlertProps) {
   return (
-    <div
-      role="alert"
-      className="flex items-center justify-between gap-3 rounded-xs border border-negative-border bg-negative-subtle px-3.5 py-2 text-xs text-negative"
-    >
-      <span>{message}</span>
-      <Button size="xs" variant="secondary" onClick={onRetry}>
-        Retry
-      </Button>
-    </div>
+    <AlertBanner tone="negative" onRetry={onRetry} className="shrink-0">
+      {message}
+    </AlertBanner>
   );
 }
 
@@ -71,11 +21,8 @@ export interface ReportLoadingStateProps {
   label: string;
 }
 
-/**
- * Consistent loading placeholder for financial statement tabs.
- */
 export function ReportLoadingState({ label }: ReportLoadingStateProps) {
-  return <Panel className="px-4 py-8 text-center font-mono text-xs text-ink-muted">{label}</Panel>;
+  return <LoadingState framed label={label} />;
 }
 
 export interface ShareRatioResult {
@@ -83,9 +30,6 @@ export interface ShareRatioResult {
   label: string;
 }
 
-/**
- * Computes a safe 1-decimal percentage ratio (`part / total * 100`) respecting Privacy Mode.
- */
 export function computeShareRatio(
   partMinor: number,
   totalMinor: number,
@@ -102,4 +46,54 @@ export function computeShareRatio(
     return { pct: null, label: "—" };
   }
   return { pct, label: `${pct.toFixed(1)}%` };
+}
+
+export interface StatementPathGroup {
+  groupPath: string;
+  baseMinor: number;
+  priorBaseMinor: number | null;
+  lines: StatementLine_Serialize[];
+}
+
+export function filterStatementLines(
+  lines: readonly StatementLine_Serialize[],
+  searchQuery: string,
+  hideZeroBalances: boolean,
+): StatementLine_Serialize[] {
+  const trimmed = searchQuery.trim();
+  return lines.filter((line) => {
+    if (hideZeroBalances && line.baseMinor === 0 && (line.priorBaseMinor ?? 0) === 0) {
+      return false;
+    }
+    if (trimmed.length > 0 && !matchesFuzzyPath(line.path, trimmed)) {
+      return false;
+    }
+    return true;
+  });
+}
+
+export function groupStatementLinesByParent(
+  lines: readonly StatementLine_Serialize[],
+): StatementPathGroup[] {
+  const groups = new Map<string, StatementPathGroup>();
+  for (const line of lines) {
+    const segments = line.path.split(":").filter(Boolean);
+    const groupPath = segments.length >= 3 ? `${segments[0]}:${segments[1]}` : line.path;
+    const existing = groups.get(groupPath);
+    if (existing) {
+      existing.baseMinor += line.baseMinor;
+      if (line.priorBaseMinor !== null) {
+        existing.priorBaseMinor = (existing.priorBaseMinor ?? 0) + line.priorBaseMinor;
+      }
+      existing.lines.push(line);
+    } else {
+      groups.set(groupPath, {
+        groupPath,
+        baseMinor: line.baseMinor,
+        priorBaseMinor: line.priorBaseMinor,
+        lines: [line],
+      });
+    }
+  }
+  return Array.from(groups.values());
 }

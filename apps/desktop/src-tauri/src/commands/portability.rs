@@ -3,12 +3,14 @@
 use std::path::PathBuf;
 
 use finnca_core::FinncaError;
+use finnca_vault::fs_perms::atomic_write_owner_only;
 use finnca_vault::{
     BackupSummary, ExecuteImportInput, ExportFormat, ExportProgress, ExportSummary,
     ImportPreviewResult, ImportProgress, ImportSummary, PreviewImportInput,
 };
 use tauri::ipc::Channel;
 use tauri::{AppHandle, State};
+use uuid::Uuid;
 
 use crate::state::AppState;
 
@@ -80,6 +82,37 @@ pub async fn export_ledger(
         .await
 }
 
+/// Exports ledger entries within optional `[date_from, date_to]` bounds while streaming progress over `on_progress`.
+///
+/// # Errors
+///
+/// Returns [`FinncaError::VaultLocked`] if locked, or [`FinncaError::StorageError`] on invalid dates or write errors.
+#[tauri::command]
+#[allow(clippy::needless_pass_by_value)]
+pub async fn export_ledger_range(
+    state: State<'_, AppState>,
+    format: ExportFormat,
+    output_path: String,
+    date_from: Option<String>,
+    date_to: Option<String>,
+    on_progress: Channel<ExportProgress>,
+) -> Result<ExportSummary, FinncaError> {
+    state
+        .run_vault(move |manager| {
+            let path = PathBuf::from(output_path);
+            manager.export_ledger_range(
+                format,
+                &path,
+                date_from.as_deref(),
+                date_to.as_deref(),
+                |progress| {
+                    let _ = on_progress.send(progress);
+                },
+            )
+        })
+        .await
+}
+
 /// Exports an integrity-verified, WAL-checkpointed encrypted `.finnca` backup while streaming progress over `on_progress`.
 ///
 /// # Errors
@@ -100,6 +133,39 @@ pub async fn export_encrypted_backup(
             })
         })
         .await
+}
+
+/// Writes generated report text (`CSV` or `JSON`) atomically with owner-only (`0o600`) file permissions.
+///
+/// # Errors
+///
+/// Returns [`FinncaError::VaultLocked`] if locked or [`FinncaError::StorageError`] if writing fails.
+#[tauri::command]
+#[allow(clippy::needless_pass_by_value)]
+pub async fn export_text_file(
+    state: State<'_, AppState>,
+    output_path: String,
+    content: String,
+) -> Result<String, FinncaError> {
+    if !state.is_unlocked() {
+        return Err(FinncaError::VaultLocked);
+    }
+    let trimmed = output_path.trim().to_string();
+    if trimmed.is_empty() {
+        return Err(FinncaError::StorageError {
+            message: "Export output path cannot be empty".to_string(),
+        });
+    }
+    tokio::task::spawn_blocking(move || {
+        let target = PathBuf::from(&trimmed);
+        let temp_name = format!(".finnca-export-{}.tmp", Uuid::now_v7().simple());
+        atomic_write_owner_only(&target, &temp_name, content.as_bytes())?;
+        Ok(trimmed)
+    })
+    .await
+    .map_err(|err| FinncaError::StorageError {
+        message: format!("Export file task failed: {err}"),
+    })?
 }
 
 #[cfg(test)]
@@ -132,7 +198,7 @@ mod tests {
                     password: "correct-horse-battery".to_string(),
                     confirm_password: "correct-horse-battery".to_string(),
                     base_currency: "USD".to_string(),
-                    template: StarterTemplate::MinimalStarter,
+                    template: StarterTemplate::StandardUniversal,
                     custom_dir: None,
                 })
             })

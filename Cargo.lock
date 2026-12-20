@@ -946,6 +946,8 @@ version = "0.1.0"
 dependencies = [
  "finnca-core",
  "finnca-vault",
+ "gio",
+ "glib",
  "rfd",
  "serde",
  "serde_json",
@@ -956,6 +958,7 @@ dependencies = [
  "tauri-specta",
  "tempfile",
  "tokio",
+ "uuid",
  "zeroize",
 ]
 

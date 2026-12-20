@@ -1,11 +1,12 @@
 //! Flat colon-delimited account CRUD, native per-currency balances, and atomic opening balance posting.
 
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap, HashSet};
 
 use chrono::Utc;
 use finnca_core::{
-    AccountPath, AccountType, FinncaError, JournalStatus, ReconcileState, ensure_date_unlocked,
-    evaluate_expression, parse_decimal_to_minor, validate_custom_exponent,
+    AccountPath, AccountType, FinncaError, FxGraph, FxRatePreference, JournalStatus,
+    ReconcileState, ensure_date_unlocked, evaluate_expression, parse_decimal_to_minor,
+    validate_custom_exponent,
 };
 use rusqlite::{Connection, OptionalExtension, Transaction, TransactionBehavior, params};
 use serde::{Deserialize, Serialize};
@@ -15,8 +16,8 @@ use crate::settings::{AccountingPolicy, load_settings};
 
 use super::{
     CurrencyMeta, OPENING_BALANCES_CANONICAL, account_type_from_str, account_type_to_str,
-    convert_minor_using_latest_fx, ensure_opening_balances_account_for_currency, lookup_currency,
-    map_sqlite_error, verify_entry_balanced_in_db,
+    convert_to_base_with_graph, ensure_opening_balances_account_for_currency, escape_like_pattern,
+    load_active_fx_graph, lookup_currency, map_sqlite_error, verify_entry_balanced_in_db,
 };
 
 /// Native currency balance and optional base-currency equivalent for an account.
@@ -51,12 +52,20 @@ pub struct AccountListItem {
     pub description: String,
     /// Whether this account is system-managed (such as `Trading:FX:<CCY>`).
     pub is_system: bool,
+    /// Whether this account is a placeholder group/header that disallows direct postings.
+    pub is_placeholder: bool,
     /// Whether this account is archived from active selection lists.
     pub is_archived: bool,
+    /// Number of nested descendant subaccounts under this account's path prefix.
+    pub child_count: u32,
     /// RFC-3339 creation timestamp.
     pub created_at: String,
-    /// Native per-currency balances computed from non-`Draft` postings.
+    /// Native per-currency balances computed from non-`Draft` postings on this account.
     pub balances: Vec<CurrencyBalance>,
+    /// Rolled-up native balances summing this account and all descendant subaccounts.
+    pub rollup_balances: Vec<CurrencyBalance>,
+    /// Consolidated base-currency equivalent of [`Self::rollup_balances`], or `None` if an FX rate is missing.
+    pub rollup_base_total_minor: Option<i64>,
     /// Number of non-`Draft` postings linked to this account.
     pub posting_count: u32,
     /// Most recent `YYYY-MM-DD` entry date among non-`Draft` postings, if any.
@@ -93,6 +102,13 @@ pub struct CreateAccountInput {
     pub opening_balance_date: Option<String>,
     /// Optional currency override for multi-currency accounts with an opening balance.
     pub opening_balance_currency: Option<String>,
+    /// Marks this account as a group/header placeholder that aggregates subaccounts and rejects direct postings.
+    #[serde(default)]
+    pub is_placeholder: bool,
+}
+
+const fn default_cascade_children() -> bool {
+    true
 }
 
 /// Input payload for [`update_account`].
@@ -105,6 +121,15 @@ pub struct UpdateAccountInput {
     pub path: String,
     /// Updated account description.
     pub description: String,
+    /// Optional placeholder toggle (`None` keeps existing value).
+    #[serde(default)]
+    pub is_placeholder: Option<bool>,
+    /// Optional currency update (`None` keeps existing; `Some("")` clears to multi-currency when permitted).
+    #[serde(default)]
+    pub currency_code: Option<String>,
+    /// When `true` (default), renames matching descendant subaccounts under the renamed path prefix.
+    #[serde(default = "default_cascade_children")]
+    pub cascade_children: bool,
 }
 
 /// Posting line item shown in [`AccountDetail`].
@@ -150,10 +175,12 @@ pub struct AccountDetail {
 struct AccountRow {
     id: String,
     path: String,
+    canonical_path: String,
     account_type: AccountType,
     currency_code: Option<String>,
     description: String,
     is_system: bool,
+    is_placeholder: bool,
     is_archived: bool,
     created_at: String,
 }
@@ -175,7 +202,7 @@ pub fn list_accounts(
     let type_filter = filter.account_type.map(account_type_to_str);
     let mut stmt = conn
         .prepare(
-            "SELECT id, path, account_type, currency_code, description, is_system, is_archived, created_at
+            "SELECT id, path, canonical_path, account_type, currency_code, description, is_system, is_placeholder, is_archived, created_at
              FROM accounts
              WHERE (?1 IS NULL OR account_type = ?1)
                AND (?2 = 1 OR is_archived = 0)
@@ -221,8 +248,10 @@ pub fn list_accounts(
         return Ok(Vec::new());
     }
 
+    let hierarchy = query_all_account_hierarchy(conn)?;
     let stats_by_account = query_all_posting_stats(conn)?;
-    let mut balances_by_account = query_all_native_balances(conn)?;
+    let balances_by_account = query_all_native_balances(conn)?;
+    let fx_graph = load_active_fx_graph(conn)?;
     let mut currency_cache: HashMap<String, CurrencyMeta> = HashMap::new();
     currency_cache.insert(base_meta.code.clone(), base_meta.clone());
 
@@ -230,14 +259,15 @@ pub fn list_accounts(
     for row in matched_rows {
         let (posting_count, last_activity_date) =
             stats_by_account.get(&row.id).cloned().unwrap_or((0, None));
-        let raw_balances = balances_by_account.remove(&row.id).unwrap_or_default();
         let item = build_account_list_item(
             conn,
             row,
             posting_count,
             last_activity_date,
-            raw_balances,
+            &hierarchy,
+            &balances_by_account,
             &base_meta,
+            &fx_graph,
             &mut currency_cache,
         )?;
         items.push(item);
@@ -351,6 +381,71 @@ pub fn get_account_detail(
     })
 }
 
+struct ValidatedCreateParams {
+    parsed_path: AccountPath,
+    account_type: AccountType,
+    resolved_ccy: Option<String>,
+    has_opening: bool,
+}
+
+fn validate_create_account_params(
+    conn: &Connection,
+    path: &str,
+    currency_code: Option<&str>,
+    opening_balance_expression: Option<&str>,
+    is_placeholder: bool,
+) -> Result<ValidatedCreateParams, FinncaError> {
+    let parsed_path = AccountPath::parse(path)?;
+    let account_type = parsed_path.account_type();
+    if account_type == AccountType::Trading {
+        return Err(FinncaError::InvalidAccountPath {
+            path: parsed_path.as_str().to_string(),
+            reason: "Trading accounts are system-managed and cannot be created manually"
+                .to_string(),
+        });
+    }
+
+    let trimmed_ccy = currency_code.map(str::trim).filter(|s| !s.is_empty());
+    if account_type.is_single_currency_required() && !is_placeholder && trimmed_ccy.is_none() {
+        return Err(FinncaError::CurrencyMismatch {
+            account_path: parsed_path.as_str().to_string(),
+            expected: "configured single currency".to_string(),
+            actual: "none".to_string(),
+        });
+    }
+
+    let resolved_ccy = match trimmed_ccy {
+        Some(code) => Some(lookup_currency(conn, code)?.code),
+        None => None,
+    };
+
+    let has_opening = opening_balance_expression
+        .map(str::trim)
+        .is_some_and(|s| !s.is_empty());
+
+    if is_placeholder && has_opening {
+        return Err(FinncaError::InvalidAccountPath {
+            path: parsed_path.as_str().to_string(),
+            reason: "Placeholder group accounts cannot carry opening balances".to_string(),
+        });
+    }
+
+    if has_opening && parsed_path.canonical_key() == OPENING_BALANCES_CANONICAL {
+        return Err(FinncaError::InvalidAccountPath {
+            path: parsed_path.as_str().to_string(),
+            reason: "Equity:Opening-Balances cannot have an opening balance against itself"
+                .to_string(),
+        });
+    }
+
+    Ok(ValidatedCreateParams {
+        parsed_path,
+        account_type,
+        resolved_ccy,
+        has_opening,
+    })
+}
+
 /// Creates a new flat-path account and optionally posts an atomic opening balance entry.
 ///
 /// Normal-balance sign conventions for opening balance entries:
@@ -362,12 +457,13 @@ pub fn get_account_detail(
 /// # Errors
 ///
 /// Returns:
-/// - [`FinncaError::InvalidAccountPath`] if `path` is malformed, uses `Trading:*`, or attempts to
-///   post an opening balance on `Equity:Opening-Balances` itself,
-/// - [`FinncaError::CurrencyMismatch`] if `Asset`/`Liability` omits `currency_code`, the opening
-///   currency mismatches a pinned account currency, or `Equity:Opening-Balances` is pinned to an
-///   incompatible currency,
-/// - [`FinncaError::AccountArchived`] if `Equity:Opening-Balances` already exists and is archived,
+/// - [`FinncaError::InvalidAccountPath`] if `path` is malformed, uses `Trading:*`, marks a
+///   placeholder with an opening balance, or attempts to post an opening balance on
+///   `Equity:Opening-Balances` itself,
+/// - [`FinncaError::CurrencyMismatch`] if non-placeholder `Asset`/`Liability` omits `currency_code`,
+///   the opening currency mismatches a pinned account currency, or `Equity:Opening-Balances` is
+///   pinned to an incompatible currency,
+/// - [`FinncaError::AccountArchived`] if any ancestor prefix or `Equity:Opening-Balances` is archived,
 /// - [`FinncaError::CurrencyNotFound`] if a currency code does not exist in `currencies`,
 /// - [`FinncaError::DuplicateAccountPath`] if `canonical_path` already exists,
 /// - [`FinncaError::InvalidExpression`] / [`FinncaError::InvalidAmount`] on bad opening balance expressions,
@@ -384,58 +480,28 @@ pub fn create_account(
         opening_balance_expression,
         opening_balance_date,
         opening_balance_currency,
+        is_placeholder,
     } = input;
 
-    let parsed_path = AccountPath::parse(&path)?;
-    let account_type = parsed_path.account_type();
-    if account_type == AccountType::Trading {
-        return Err(FinncaError::InvalidAccountPath {
-            path: parsed_path.as_str().to_string(),
-            reason: "Trading accounts are system-managed and cannot be created manually"
-                .to_string(),
-        });
-    }
-
-    let trimmed_ccy = currency_code
-        .as_deref()
-        .map(str::trim)
-        .filter(|s| !s.is_empty());
-
-    if account_type.is_single_currency_required() && trimmed_ccy.is_none() {
-        return Err(FinncaError::CurrencyMismatch {
-            account_path: parsed_path.as_str().to_string(),
-            expected: "configured single currency".to_string(),
-            actual: "none".to_string(),
-        });
-    }
-
-    let resolved_ccy = match trimmed_ccy {
-        Some(code) => Some(lookup_currency(conn, code)?.code),
-        None => None,
-    };
-
-    let opening_expr = opening_balance_expression
-        .as_deref()
-        .map(str::trim)
-        .filter(|s| !s.is_empty());
-
-    if opening_expr.is_some() && parsed_path.canonical_key() == OPENING_BALANCES_CANONICAL {
-        return Err(FinncaError::InvalidAccountPath {
-            path: parsed_path.as_str().to_string(),
-            reason: "Equity:Opening-Balances cannot have an opening balance against itself"
-                .to_string(),
-        });
-    }
+    let validated = validate_create_account_params(
+        conn,
+        &path,
+        currency_code.as_deref(),
+        opening_balance_expression.as_deref(),
+        is_placeholder,
+    )?;
 
     let account_id = Uuid::now_v7().to_string();
     let now_iso = Utc::now().to_rfc3339();
-    let canonical_path = parsed_path.canonical_key();
+    let canonical_path = validated.parsed_path.canonical_key();
     let trimmed_description = description.trim().to_string();
 
     {
         let tx = conn
             .transaction_with_behavior(TransactionBehavior::Immediate)
             .map_err(|err| map_sqlite_error("failed to begin create_account transaction", &err))?;
+
+        ensure_ancestors_not_archived(&tx, &canonical_path)?;
 
         let exists: bool = tx
             .query_row(
@@ -447,33 +513,39 @@ pub fn create_account(
 
         if exists {
             return Err(FinncaError::DuplicateAccountPath {
-                path: parsed_path.as_str().to_string(),
+                path: validated.parsed_path.as_str().to_string(),
             });
         }
 
         tx.execute(
             "INSERT INTO accounts
-                (id, path, canonical_path, account_type, currency_code, description, is_system, is_archived, created_at)
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6, 0, 0, ?7)",
+                (id, path, canonical_path, account_type, currency_code, description, is_system, is_placeholder, is_archived, created_at)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, 0, ?7, 0, ?8)",
             params![
                 account_id,
-                parsed_path.as_str(),
+                validated.parsed_path.as_str(),
                 canonical_path,
-                account_type_to_str(account_type),
-                resolved_ccy.as_deref(),
+                account_type_to_str(validated.account_type),
+                validated.resolved_ccy.as_deref(),
                 trimmed_description,
+                i64::from(is_placeholder),
                 now_iso,
             ],
         )
         .map_err(|err| map_sqlite_error("failed to insert account", &err))?;
 
-        if let Some(expr) = opening_expr {
+        if validated.has_opening
+            && let Some(expr) = opening_balance_expression
+                .as_deref()
+                .map(str::trim)
+                .filter(|s| !s.is_empty())
+        {
             post_opening_balance(
                 &tx,
                 &OpeningBalanceParams {
                     account_id: &account_id,
-                    account_path: &parsed_path,
-                    account_currency: resolved_ccy.as_deref(),
+                    account_path: &validated.parsed_path,
+                    account_currency: validated.resolved_ccy.as_deref(),
                     expr,
                     opening_balance_date: opening_balance_date.as_deref(),
                     opening_balance_currency: opening_balance_currency.as_deref(),
@@ -489,14 +561,127 @@ pub fn create_account(
     load_account_item(conn, &account_id)
 }
 
-/// Renames a user account and/or updates its description while preserving its root classification.
+fn collect_descendant_renames(
+    tx: &Transaction<'_>,
+    account_id: &str,
+    existing: &AccountIdentity,
+    new_path: &AccountPath,
+) -> Result<Vec<(String, String, String)>, FinncaError> {
+    let child_like = format!("{}:%", escape_like_pattern(&existing.canonical_path));
+    let old_len = existing.path.len();
+    let mut stmt = tx
+        .prepare(
+            "SELECT id, path
+             FROM accounts
+             WHERE canonical_path LIKE ?1 ESCAPE '\\' AND id != ?2",
+        )
+        .map_err(|err| map_sqlite_error("failed to query descendant accounts for rename", &err))?;
+    let rows = stmt
+        .query_map(params![child_like, account_id], |row| {
+            Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?))
+        })
+        .map_err(|err| map_sqlite_error("failed to map descendant accounts for rename", &err))?;
+
+    let mut updates = Vec::new();
+    for item in rows {
+        let (child_id, child_path) =
+            item.map_err(|err| map_sqlite_error("failed to read descendant account row", &err))?;
+        let Some(suffix) = child_path.get(old_len..) else {
+            continue;
+        };
+        let parsed_child = AccountPath::parse(&format!("{}{}", new_path.as_str(), suffix))?;
+        updates.push((
+            child_id,
+            parsed_child.as_str().to_string(),
+            parsed_child.canonical_key(),
+        ));
+    }
+    Ok(updates)
+}
+
+fn validate_account_state_transition(
+    tx: &Transaction<'_>,
+    account_id: &str,
+    existing: &AccountIdentity,
+    parsed_path: &AccountPath,
+    next_placeholder: bool,
+    next_currency: Option<&str>,
+) -> Result<(), FinncaError> {
+    let placeholder_enabling = !existing.is_placeholder && next_placeholder;
+    let currency_changing = next_currency != existing.currency_code.as_deref();
+
+    if placeholder_enabling || currency_changing {
+        let posting_count = count_rows_referencing_account(
+            tx,
+            "SELECT COUNT(*) FROM postings WHERE account_id = ?1",
+            account_id,
+            "postings",
+        )?;
+        let reconciliation_count = count_rows_referencing_account(
+            tx,
+            "SELECT COUNT(*) FROM reconciliations WHERE account_id = ?1",
+            account_id,
+            "reconciliations",
+        )?;
+        if posting_count > 0 || reconciliation_count > 0 {
+            return Err(FinncaError::AccountInUse {
+                message: if placeholder_enabling {
+                    format!(
+                        "Account '{}' has {} posting(s) and cannot be converted into a placeholder group.",
+                        existing.path, posting_count
+                    )
+                } else {
+                    format!(
+                        "Account '{}' currency cannot be changed after postings or reconciliations exist.",
+                        existing.path
+                    )
+                },
+            });
+        }
+    }
+
+    if placeholder_enabling {
+        let scheduled_count = count_scheduled_entries_referencing_account(tx, account_id)?;
+        let rule_count = count_rows_referencing_account(
+            tx,
+            "SELECT COUNT(*) FROM automation_rules WHERE target_account_id = ?1",
+            account_id,
+            "automation rules",
+        )?;
+        if scheduled_count > 0 || rule_count > 0 {
+            return Err(FinncaError::AccountInUse {
+                message: format!(
+                    "Account '{}' is referenced by scheduled entries or automation rules and cannot become a placeholder group.",
+                    existing.path
+                ),
+            });
+        }
+    }
+
+    if existing.account_type.is_single_currency_required()
+        && !next_placeholder
+        && next_currency.is_none()
+    {
+        return Err(FinncaError::CurrencyMismatch {
+            account_path: parsed_path.as_str().to_string(),
+            expected: "configured single currency".to_string(),
+            actual: "none".to_string(),
+        });
+    }
+
+    Ok(())
+}
+
+/// Renames a user account (cascading descendant subaccounts and budget prefixes when enabled),
+/// updates its description, or adjusts placeholder/currency settings on unused accounts.
 ///
 /// # Errors
 ///
 /// Returns [`FinncaError::AccountNotFound`] if `input.id` does not exist,
 /// [`FinncaError::InvalidAccountPath`] if the account is system-managed, the new path is invalid,
-/// or its root segment changes `account_type`, [`FinncaError::DuplicateAccountPath`] if the new
-/// canonical path collides with another account, or [`FinncaError::StorageError`] on DB failure.
+/// or its root segment changes `account_type`, [`FinncaError::AccountInUse`] if currency or
+/// placeholder state is changed on a referenced account, [`FinncaError::DuplicateAccountPath`] if
+/// any target canonical path collides with another account, or [`FinncaError::StorageError`] on DB failure.
 pub fn update_account(
     conn: &mut Connection,
     input: UpdateAccountInput,
@@ -505,6 +690,9 @@ pub fn update_account(
         id,
         path,
         description,
+        is_placeholder,
+        currency_code,
+        cascade_children,
     } = input;
 
     {
@@ -533,27 +721,71 @@ pub fn update_account(
         }
 
         let canonical_path = parsed_path.canonical_key();
-        let collision: bool = tx
-            .query_row(
-                "SELECT EXISTS(SELECT 1 FROM accounts WHERE canonical_path = ?1 AND id != ?2)",
-                params![canonical_path, id],
-                |row| row.get(0),
-            )
-            .map_err(|err| map_sqlite_error("failed to check account path collision", &err))?;
-
-        if collision {
-            return Err(FinncaError::DuplicateAccountPath {
-                path: parsed_path.as_str().to_string(),
-            });
+        if existing.canonical_path != canonical_path && !existing.is_archived {
+            ensure_ancestors_not_archived(&tx, &canonical_path)?;
         }
+
+        let descendant_updates = if existing.path != parsed_path.as_str() && cascade_children {
+            collect_descendant_renames(&tx, &id, &existing, &parsed_path)?
+        } else {
+            Vec::new()
+        };
+
+        let mut subtree_ids: HashSet<String> = HashSet::with_capacity(descendant_updates.len() + 1);
+        subtree_ids.insert(id.clone());
+        for (child_id, _, _) in &descendant_updates {
+            subtree_ids.insert(child_id.clone());
+        }
+
+        ensure_no_path_collision(&tx, &canonical_path, parsed_path.as_str(), &subtree_ids)?;
+        for (_, child_path, child_canonical) in &descendant_updates {
+            ensure_no_path_collision(&tx, child_canonical, child_path, &subtree_ids)?;
+        }
+
+        let next_placeholder = is_placeholder.unwrap_or(existing.is_placeholder);
+        let next_currency = match currency_code.as_deref().map(str::trim) {
+            None => existing.currency_code.clone(),
+            Some("") => None,
+            Some(code) => Some(lookup_currency(&tx, code)?.code),
+        };
+
+        validate_account_state_transition(
+            &tx,
+            &id,
+            &existing,
+            &parsed_path,
+            next_placeholder,
+            next_currency.as_deref(),
+        )?;
 
         tx.execute(
             "UPDATE accounts
-             SET path = ?1, canonical_path = ?2, description = ?3
-             WHERE id = ?4",
-            params![parsed_path.as_str(), canonical_path, description.trim(), id,],
+             SET path = ?1, canonical_path = ?2, description = ?3, is_placeholder = ?4, currency_code = ?5
+             WHERE id = ?6",
+            params![
+                parsed_path.as_str(),
+                canonical_path,
+                description.trim(),
+                i64::from(next_placeholder),
+                next_currency.as_deref(),
+                id,
+            ],
         )
         .map_err(|err| map_sqlite_error("failed to update account", &err))?;
+
+        for (child_id, child_path, child_canonical) in descendant_updates {
+            tx.execute(
+                "UPDATE accounts
+                 SET path = ?1, canonical_path = ?2
+                 WHERE id = ?3",
+                params![child_path, child_canonical, child_id],
+            )
+            .map_err(|err| map_sqlite_error("failed to cascade descendant account rename", &err))?;
+        }
+
+        if existing.path != parsed_path.as_str() {
+            cascade_budget_prefix_rename(&tx, &existing.path, parsed_path.as_str())?;
+        }
 
         tx.commit()
             .map_err(|err| map_sqlite_error("failed to commit update_account transaction", &err))?;
@@ -567,12 +799,30 @@ pub fn update_account(
 /// # Errors
 ///
 /// Returns [`FinncaError::AccountNotFound`] if `account_id` does not exist,
-/// [`FinncaError::InvalidAccountPath`] if the account is system-managed, or
+/// [`FinncaError::InvalidAccountPath`] if the account is system-managed,
+/// [`FinncaError::AccountArchived`] if restoring a subaccount beneath an archived parent, or
 /// [`FinncaError::StorageError`] if database operations fail.
 pub fn archive_account(
     conn: &mut Connection,
     account_id: &str,
     archived: bool,
+) -> Result<AccountListItem, FinncaError> {
+    archive_account_with_options(conn, account_id, archived, false)
+}
+
+/// Archives or unarchives a non-system account with optional cascading to descendant subaccounts.
+///
+/// # Errors
+///
+/// Returns [`FinncaError::AccountNotFound`] if `account_id` does not exist,
+/// [`FinncaError::InvalidAccountPath`] if the account is system-managed,
+/// [`FinncaError::AccountArchived`] if restoring a subaccount beneath an archived parent, or
+/// [`FinncaError::StorageError`] if database operations fail.
+pub fn archive_account_with_options(
+    conn: &mut Connection,
+    account_id: &str,
+    archived: bool,
+    cascade_children: bool,
 ) -> Result<AccountListItem, FinncaError> {
     {
         let tx = conn
@@ -587,11 +837,31 @@ pub fn archive_account(
             });
         }
 
+        if !archived {
+            ensure_ancestors_not_archived(&tx, &existing.canonical_path)?;
+        }
+
         tx.execute(
             "UPDATE accounts SET is_archived = ?1 WHERE id = ?2",
             params![i64::from(archived), account_id],
         )
         .map_err(|err| map_sqlite_error("failed to update account archive state", &err))?;
+
+        if cascade_children {
+            let child_like = format!("{}:%", escape_like_pattern(&existing.canonical_path));
+            tx.execute(
+                "UPDATE accounts
+                 SET is_archived = ?1
+                 WHERE canonical_path LIKE ?2 ESCAPE '\\' AND is_system = 0",
+                params![i64::from(archived), child_like],
+            )
+            .map_err(|err| {
+                map_sqlite_error(
+                    "failed to cascade account archive state to subaccounts",
+                    &err,
+                )
+            })?;
+        }
 
         tx.commit().map_err(|err| {
             map_sqlite_error("failed to commit archive_account transaction", &err)
@@ -645,6 +915,19 @@ pub fn delete_account(conn: &mut Connection, account_id: &str) -> Result<(), Fin
         account_id,
         "automation rules",
     )?;
+    let child_like = format!("{}:%", escape_like_pattern(&existing.canonical_path));
+    let subaccount_count = count_rows_with_param(
+        &tx,
+        "SELECT COUNT(*) FROM accounts WHERE canonical_path LIKE ?1 ESCAPE '\\' AND id != ?2",
+        params![child_like, account_id],
+        "subaccounts",
+    )?;
+    let budget_count = count_rows_referencing_account(
+        &tx,
+        "SELECT COUNT(*) FROM budgets WHERE LOWER(account_path_prefix) = ?1",
+        &existing.canonical_path,
+        "budgets",
+    )?;
 
     let mut blocking_parts = Vec::new();
     if posting_count > 0 {
@@ -658,6 +941,12 @@ pub fn delete_account(conn: &mut Connection, account_id: &str) -> Result<(), Fin
     }
     if rule_count > 0 {
         blocking_parts.push(format!("{rule_count} automation rule(s)"));
+    }
+    if subaccount_count > 0 {
+        blocking_parts.push(format!("{subaccount_count} subaccount(s)"));
+    }
+    if budget_count > 0 {
+        blocking_parts.push(format!("{budget_count} budget rule(s)"));
     }
 
     if !blocking_parts.is_empty() {
@@ -692,23 +981,87 @@ struct ScheduledTemplateAccountRefs {
     to_account_id: String,
 }
 
+fn count_rows_with_param<P: rusqlite::Params>(
+    tx: &Transaction<'_>,
+    sql: &str,
+    params: P,
+    label: &str,
+) -> Result<u64, FinncaError> {
+    let raw: i64 = tx.query_row(sql, params, |row| row.get(0)).map_err(|err| {
+        map_sqlite_error(
+            &format!("failed to check {label} referencing account"),
+            &err,
+        )
+    })?;
+    u64::try_from(raw).map_err(|err| FinncaError::StorageError {
+        message: format!("{label} reference count out of range ({raw}): {err}"),
+    })
+}
+
 fn count_rows_referencing_account(
     tx: &Transaction<'_>,
     sql: &str,
     account_id: &str,
     label: &str,
 ) -> Result<u64, FinncaError> {
-    let raw: i64 = tx
-        .query_row(sql, params![account_id], |row| row.get(0))
-        .map_err(|err| {
-            map_sqlite_error(
-                &format!("failed to check {label} referencing account"),
-                &err,
+    count_rows_with_param(tx, sql, params![account_id], label)
+}
+
+fn ancestor_canonical_prefixes(canonical_path: &str) -> Vec<String> {
+    let segments: Vec<&str> = canonical_path.split(':').collect();
+    if segments.len() <= 2 {
+        return Vec::new();
+    }
+    let mut out = Vec::with_capacity(segments.len() - 2);
+    for len in 2..segments.len() {
+        out.push(segments[..len].join(":"));
+    }
+    out
+}
+
+fn ensure_ancestors_not_archived(
+    conn: &Connection,
+    canonical_path: &str,
+) -> Result<(), FinncaError> {
+    for prefix in ancestor_canonical_prefixes(canonical_path) {
+        let archived_parent: Option<String> = conn
+            .query_row(
+                "SELECT path FROM accounts WHERE canonical_path = ?1 AND is_archived = 1",
+                params![prefix],
+                |row| row.get(0),
             )
-        })?;
-    u64::try_from(raw).map_err(|err| FinncaError::StorageError {
-        message: format!("{label} reference count out of range ({raw}): {err}"),
-    })
+            .optional()
+            .map_err(|err| map_sqlite_error("failed to check archived ancestor account", &err))?;
+        if let Some(parent_path) = archived_parent {
+            return Err(FinncaError::AccountArchived { path: parent_path });
+        }
+    }
+    Ok(())
+}
+
+fn ensure_no_path_collision(
+    tx: &Transaction<'_>,
+    canonical_path: &str,
+    display_path: &str,
+    ignored_ids: &HashSet<String>,
+) -> Result<(), FinncaError> {
+    let existing_id: Option<String> = tx
+        .query_row(
+            "SELECT id FROM accounts WHERE canonical_path = ?1",
+            params![canonical_path],
+            |row| row.get(0),
+        )
+        .optional()
+        .map_err(|err| map_sqlite_error("failed to check account path collision", &err))?;
+
+    if let Some(found_id) = existing_id
+        && !ignored_ids.contains(&found_id)
+    {
+        return Err(FinncaError::DuplicateAccountPath {
+            path: display_path.to_string(),
+        });
+    }
+    Ok(())
 }
 
 fn count_scheduled_entries_referencing_account(
@@ -889,24 +1242,50 @@ fn resolve_opening_currency(
 
 struct AccountIdentity {
     path: String,
+    canonical_path: String,
     account_type: AccountType,
+    currency_code: Option<String>,
     is_system: bool,
+    is_placeholder: bool,
+    is_archived: bool,
 }
+
+type RawIdentityTuple = (String, String, String, Option<String>, i64, i64, i64);
 
 fn load_account_identity(
     conn: &Connection,
     account_id: &str,
 ) -> Result<AccountIdentity, FinncaError> {
-    let row_opt: Option<(String, String, i64)> = conn
+    let row_opt: Option<RawIdentityTuple> = conn
         .query_row(
-            "SELECT path, account_type, is_system FROM accounts WHERE id = ?1",
+            "SELECT path, canonical_path, account_type, currency_code, is_system, is_placeholder, is_archived
+             FROM accounts WHERE id = ?1",
             params![account_id],
-            |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
+            |row| {
+                Ok((
+                    row.get(0)?,
+                    row.get(1)?,
+                    row.get(2)?,
+                    row.get(3)?,
+                    row.get(4)?,
+                    row.get(5)?,
+                    row.get(6)?,
+                ))
+            },
         )
         .optional()
         .map_err(|err| map_sqlite_error("failed to load account metadata", &err))?;
 
-    let Some((path, type_str, is_system_i64)) = row_opt else {
+    let Some((
+        path,
+        canonical_path,
+        type_str,
+        currency_code,
+        is_system_i64,
+        is_placeholder_i64,
+        is_archived_i64,
+    )) = row_opt
+    else {
         return Err(FinncaError::AccountNotFound {
             id: account_id.to_string(),
         });
@@ -914,15 +1293,22 @@ fn load_account_identity(
 
     Ok(AccountIdentity {
         path,
+        canonical_path,
         account_type: account_type_from_str(&type_str)?,
+        currency_code,
         is_system: is_system_i64 != 0,
+        is_placeholder: is_placeholder_i64 != 0,
+        is_archived: is_archived_i64 != 0,
     })
 }
 
-fn load_account_item(conn: &Connection, account_id: &str) -> Result<AccountListItem, FinncaError> {
+pub(super) fn load_account_item(
+    conn: &Connection,
+    account_id: &str,
+) -> Result<AccountListItem, FinncaError> {
     let raw_opt = conn
         .query_row(
-            "SELECT id, path, account_type, currency_code, description, is_system, is_archived, created_at
+            "SELECT id, path, canonical_path, account_type, currency_code, description, is_system, is_placeholder, is_archived, created_at
              FROM accounts
              WHERE id = ?1",
             params![account_id],
@@ -953,32 +1339,11 @@ fn load_account_item(conn: &Connection, account_id: &str) -> Result<AccountListI
         message: format!("posting count out of u32 range ({count_i64}): {err}"),
     })?;
 
-    let mut stmt = conn
-        .prepare(
-            "SELECT p.currency_code, SUM(p.amount_minor)
-             FROM postings p
-             JOIN journal_entries je ON je.id = p.entry_id
-             WHERE p.account_id = ?1 AND je.status != 'Draft'
-             GROUP BY p.currency_code
-             ORDER BY p.currency_code ASC",
-        )
-        .map_err(|err| map_sqlite_error("failed to prepare account balance query", &err))?;
-
-    let balance_rows = stmt
-        .query_map(params![account_id], |row| {
-            Ok((row.get::<_, String>(0)?, row.get::<_, i64>(1)?))
-        })
-        .map_err(|err| map_sqlite_error("failed to execute account balance query", &err))?;
-
-    let mut raw_balances = Vec::new();
-    for item in balance_rows {
-        raw_balances.push(
-            item.map_err(|err| map_sqlite_error("failed to read account balance row", &err))?,
-        );
-    }
-
+    let hierarchy = query_all_account_hierarchy(conn)?;
+    let balances_by_account = query_all_native_balances(conn)?;
     let settings = load_settings(conn)?;
     let base_meta = lookup_currency(conn, &settings.base_currency)?;
+    let fx_graph = load_active_fx_graph(conn)?;
     let mut currency_cache = HashMap::new();
     currency_cache.insert(base_meta.code.clone(), base_meta.clone());
 
@@ -987,18 +1352,69 @@ fn load_account_item(conn: &Connection, account_id: &str) -> Result<AccountListI
         account_row,
         posting_count,
         last_activity_date,
-        raw_balances,
+        &hierarchy,
+        &balances_by_account,
         &base_meta,
+        &fx_graph,
         &mut currency_cache,
     )
+}
+
+fn cascade_budget_prefix_rename(
+    tx: &Transaction<'_>,
+    old_path: &str,
+    new_path: &str,
+) -> Result<(), FinncaError> {
+    let old_lower = old_path.to_ascii_lowercase();
+    let child_like = format!("{}:%", escape_like_pattern(&old_lower));
+    let affected_budgets = {
+        let mut stmt = tx
+            .prepare(
+                "SELECT id, account_path_prefix
+                 FROM budgets
+                 WHERE LOWER(account_path_prefix) = ?1
+                    OR LOWER(account_path_prefix) LIKE ?2 ESCAPE '\\'",
+            )
+            .map_err(|err| map_sqlite_error("failed to query budgets for path rename", &err))?;
+        let rows = stmt
+            .query_map(params![old_lower, child_like], |row| {
+                Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?))
+            })
+            .map_err(|err| map_sqlite_error("failed to map budget path rename rows", &err))?;
+        let mut out = Vec::new();
+        for item in rows {
+            out.push(
+                item.map_err(|err| map_sqlite_error("failed to read budget rename row", &err))?,
+            );
+        }
+        out
+    };
+
+    for (budget_id, old_prefix) in affected_budgets {
+        let updated_prefix = if old_prefix.eq_ignore_ascii_case(old_path) {
+            new_path.to_string()
+        } else if let Some(suffix) = old_prefix.get(old_path.len()..) {
+            format!("{new_path}{suffix}")
+        } else {
+            continue;
+        };
+        tx.execute(
+            "UPDATE budgets SET account_path_prefix = ?1 WHERE id = ?2",
+            params![updated_prefix, budget_id],
+        )
+        .map_err(|err| map_sqlite_error("failed to cascade account rename to budget", &err))?;
+    }
+    Ok(())
 }
 
 type RawAccountTuple = (
     String,
     String,
     String,
+    String,
     Option<String>,
     String,
+    i64,
     i64,
     i64,
     String,
@@ -1014,21 +1430,61 @@ fn map_account_row(row: &rusqlite::Row<'_>) -> rusqlite::Result<RawAccountTuple>
         row.get(5)?,
         row.get(6)?,
         row.get(7)?,
+        row.get(8)?,
+        row.get(9)?,
     ))
 }
 
 fn parse_account_row(raw: RawAccountTuple) -> Result<AccountRow, FinncaError> {
-    let (id, path, type_str, currency_code, description, is_system, is_archived, created_at) = raw;
+    let (
+        id,
+        path,
+        canonical_path,
+        type_str,
+        currency_code,
+        description,
+        is_system,
+        is_placeholder,
+        is_archived,
+        created_at,
+    ) = raw;
     Ok(AccountRow {
         id,
         path,
+        canonical_path,
         account_type: account_type_from_str(&type_str)?,
         currency_code,
         description,
         is_system: is_system != 0,
+        is_placeholder: is_placeholder != 0,
         is_archived: is_archived != 0,
         created_at,
     })
+}
+
+struct HierarchyNode {
+    id: String,
+    canonical_path: String,
+}
+
+fn query_all_account_hierarchy(conn: &Connection) -> Result<Vec<HierarchyNode>, FinncaError> {
+    let mut stmt = conn
+        .prepare("SELECT id, canonical_path FROM accounts")
+        .map_err(|err| map_sqlite_error("failed to prepare account hierarchy query", &err))?;
+
+    let rows = stmt
+        .query_map([], |row| {
+            Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?))
+        })
+        .map_err(|err| map_sqlite_error("failed to execute account hierarchy query", &err))?;
+
+    let mut out = Vec::new();
+    for row_res in rows {
+        let (id, canonical_path) =
+            row_res.map_err(|err| map_sqlite_error("failed to read hierarchy row", &err))?;
+        out.push(HierarchyNode { id, canonical_path });
+    }
+    Ok(out)
 }
 
 fn query_all_posting_stats(
@@ -1104,25 +1560,26 @@ fn query_all_native_balances(
     Ok(by_account)
 }
 
-fn build_account_list_item(
+#[allow(clippy::too_many_arguments)]
+fn convert_currency_balances(
     conn: &Connection,
-    row: AccountRow,
-    posting_count: u32,
-    last_activity_date: Option<String>,
     raw_balances: Vec<(String, i64)>,
+    explicit_ccy: Option<&str>,
     base_meta: &CurrencyMeta,
+    fx_graph: &FxGraph,
     currency_cache: &mut HashMap<String, CurrencyMeta>,
-) -> Result<AccountListItem, FinncaError> {
+) -> Result<Vec<CurrencyBalance>, FinncaError> {
     let mut balances = Vec::with_capacity(raw_balances.len());
     for (currency_code, amount_minor) in raw_balances {
         let meta = lookup_currency_cached(conn, currency_cache, &currency_code)?;
-        let base_equivalent_minor = convert_minor_using_latest_fx(
-            conn,
+        let base_equivalent_minor = convert_to_base_with_graph(
+            fx_graph,
             amount_minor,
             &meta.code,
             meta.exponent,
-            &base_meta.code,
-            base_meta.exponent,
+            base_meta,
+            "9999-12-31",
+            FxRatePreference::Spot,
         )?;
         balances.push(CurrencyBalance {
             currency_code: meta.code,
@@ -1133,19 +1590,18 @@ fn build_account_list_item(
         });
     }
 
-    if let Some(ref explicit_ccy) = row.currency_code
-        && !balances
-            .iter()
-            .any(|balance| balance.currency_code == *explicit_ccy)
+    if let Some(code) = explicit_ccy
+        && !balances.iter().any(|balance| balance.currency_code == code)
     {
-        let meta = lookup_currency_cached(conn, currency_cache, explicit_ccy)?;
-        let base_equivalent_minor = convert_minor_using_latest_fx(
-            conn,
+        let meta = lookup_currency_cached(conn, currency_cache, code)?;
+        let base_equivalent_minor = convert_to_base_with_graph(
+            fx_graph,
             0,
             &meta.code,
             meta.exponent,
-            &base_meta.code,
-            base_meta.exponent,
+            base_meta,
+            "9999-12-31",
+            FxRatePreference::Spot,
         )?;
         balances.push(CurrencyBalance {
             currency_code: meta.code,
@@ -1157,6 +1613,85 @@ fn build_account_list_item(
         balances.sort_by(|a, b| a.currency_code.cmp(&b.currency_code));
     }
 
+    Ok(balances)
+}
+
+fn compute_base_total_minor(balances: &[CurrencyBalance]) -> Option<i64> {
+    if balances.is_empty() {
+        return None;
+    }
+    let mut total = 0_i64;
+    for b in balances {
+        let eq = b.base_equivalent_minor?;
+        total = total.checked_add(eq)?;
+    }
+    Some(total)
+}
+
+#[allow(clippy::too_many_arguments)]
+fn build_account_list_item(
+    conn: &Connection,
+    row: AccountRow,
+    posting_count: u32,
+    last_activity_date: Option<String>,
+    hierarchy: &[HierarchyNode],
+    balances_by_account: &HashMap<String, Vec<(String, i64)>>,
+    base_meta: &CurrencyMeta,
+    fx_graph: &FxGraph,
+    currency_cache: &mut HashMap<String, CurrencyMeta>,
+) -> Result<AccountListItem, FinncaError> {
+    let raw_direct = balances_by_account
+        .get(&row.id)
+        .cloned()
+        .unwrap_or_default();
+    let balances = convert_currency_balances(
+        conn,
+        raw_direct,
+        row.currency_code.as_deref(),
+        base_meta,
+        fx_graph,
+        currency_cache,
+    )?;
+
+    let prefix = format!("{}:", row.canonical_path);
+    let mut child_count = 0_u32;
+    let mut rollup_totals: BTreeMap<String, i64> = BTreeMap::new();
+
+    if let Some(direct) = balances_by_account.get(&row.id) {
+        for (ccy, amount) in direct {
+            *rollup_totals.entry(ccy.clone()).or_insert(0) += amount;
+        }
+    }
+
+    for node in hierarchy {
+        if node.id != row.id && node.canonical_path.starts_with(&prefix) {
+            child_count = child_count.saturating_add(1);
+            if let Some(child_bals) = balances_by_account.get(&node.id) {
+                for (ccy, amount) in child_bals {
+                    *rollup_totals.entry(ccy.clone()).or_insert(0) += amount;
+                }
+            }
+        }
+    }
+
+    let rollup_balances = if child_count == 0 {
+        balances.clone()
+    } else {
+        let non_zero_rollup: Vec<(String, i64)> = rollup_totals
+            .into_iter()
+            .filter(|(_, amt)| *amt != 0)
+            .collect();
+        convert_currency_balances(
+            conn,
+            non_zero_rollup,
+            row.currency_code.as_deref(),
+            base_meta,
+            fx_graph,
+            currency_cache,
+        )?
+    };
+    let rollup_base_total_minor = compute_base_total_minor(&rollup_balances);
+
     Ok(AccountListItem {
         id: row.id,
         path: row.path,
@@ -1164,9 +1699,13 @@ fn build_account_list_item(
         currency_code: row.currency_code,
         description: row.description,
         is_system: row.is_system,
+        is_placeholder: row.is_placeholder,
         is_archived: row.is_archived,
+        child_count,
         created_at: row.created_at,
         balances,
+        rollup_balances,
+        rollup_base_total_minor,
         posting_count,
         last_activity_date,
     })

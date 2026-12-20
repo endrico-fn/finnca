@@ -26,7 +26,7 @@ rust_decimal = { version = "1.43", features = ["serde-with-str"] }
 chrono = { version = "0.4", features = ["serde"] }
 uuid = { version = "1", features = ["v7", "serde"] }
 specta = { version = "=2.0.0-rc.29", features = ["derive", "chrono04", "rust_decimal1", "uuid1"] }
-rusqlite = { version = "0.43", features = ["bundled-sqlcipher-vendored-openssl", "backup"] }
+rusqlite = { version = "0.43", features = ["bundled-sqlcipher-vendored-openssl"] }
 argon2 = "0.5"
 zeroize = { version = "1.8", features = ["derive"] }
 rand = "0.8"

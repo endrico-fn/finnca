@@ -1,13 +1,13 @@
 //! Adaptive monitor/DPI window geometry calculation and atomic state persistence.
 
-use std::fs::{self, OpenOptions};
-use std::io::Write;
+use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::Duration;
 
 use finnca_core::FinncaError;
+use finnca_vault::fs_perms::atomic_write_owner_only;
 use serde::{Deserialize, Serialize};
 use tauri::{LogicalPosition, LogicalSize, Monitor, Position, Size, WebviewWindow};
 
@@ -84,7 +84,12 @@ impl WindowStateTracker {
             if generation.load(Ordering::SeqCst) != next_gen {
                 return;
             }
-            save_window_state(&window, &state_file);
+            if let Some(snapshot) = snapshot_window_state(&window, &state_file) {
+                let _ = tokio::task::spawn_blocking(move || {
+                    let _ = persist_window_state(&state_file, &snapshot);
+                })
+                .await;
+            }
         });
     }
 
@@ -211,67 +216,11 @@ pub fn persist_window_state(
     state_file: &Path,
     state: &PersistedWindowState,
 ) -> Result<(), FinncaError> {
-    if let Some(parent) = state_file.parent() {
-        fs::create_dir_all(parent).map_err(|err| FinncaError::StorageError {
-            message: format!(
-                "failed to create window state directory {}: {err}",
-                parent.display()
-            ),
-        })?;
-    }
-
     let payload = serde_json::to_vec_pretty(state).map_err(|err| FinncaError::StorageError {
         message: format!("failed to serialize window state: {err}"),
     })?;
 
-    let tmp_path = state_file.with_file_name(WINDOW_STATE_TEMP_NAME);
-    let write_result = (|| -> Result<(), FinncaError> {
-        let mut file = OpenOptions::new()
-            .create(true)
-            .write(true)
-            .truncate(true)
-            .open(&tmp_path)
-            .map_err(|err| FinncaError::StorageError {
-                message: format!(
-                    "failed to open temporary window state {}: {err}",
-                    tmp_path.display()
-                ),
-            })?;
-
-        file.write_all(&payload)
-            .map_err(|err| FinncaError::StorageError {
-                message: format!(
-                    "failed to write temporary window state {}: {err}",
-                    tmp_path.display()
-                ),
-            })?;
-
-        file.sync_all().map_err(|err| FinncaError::StorageError {
-            message: format!(
-                "failed to sync temporary window state {}: {err}",
-                tmp_path.display()
-            ),
-        })?;
-
-        Ok(())
-    })();
-
-    if let Err(err) = write_result {
-        let _ = fs::remove_file(&tmp_path);
-        return Err(err);
-    }
-
-    if let Err(err) = fs::rename(&tmp_path, state_file) {
-        let _ = fs::remove_file(&tmp_path);
-        return Err(FinncaError::StorageError {
-            message: format!(
-                "failed to replace window state {}: {err}",
-                state_file.display()
-            ),
-        });
-    }
-
-    Ok(())
+    atomic_write_owner_only(state_file, WINDOW_STATE_TEMP_NAME, &payload)
 }
 
 /// Computes and applies startup logical geometry (and maximize state) onto `window` before showing it.
@@ -314,12 +263,12 @@ pub fn apply_startup_window_geometry(window: &WebviewWindow, state_file: &Path) 
     }
 }
 
-/// Persists `window`'s current logical geometry and maximized state to `state_file`.
-///
-/// Minimized or zero-sized windows are ignored so degenerate geometry is never persisted.
-pub fn save_window_state(window: &WebviewWindow, state_file: &Path) {
+fn snapshot_window_state(
+    window: &WebviewWindow,
+    state_file: &Path,
+) -> Option<PersistedWindowState> {
     if matches!(window.is_minimized(), Ok(true)) {
-        return;
+        return None;
     }
 
     let maximized = window.is_maximized().unwrap_or(false);
@@ -329,35 +278,38 @@ pub fn save_window_state(window: &WebviewWindow, state_file: &Path) {
         && previous.height > 0
     {
         previous.maximized = true;
-        let _ = persist_window_state(state_file, &previous);
-        return;
+        return Some(previous);
     }
 
-    let Ok(phys_pos) = window.outer_position() else {
-        return;
-    };
-    let Ok(phys_size) = window.inner_size() else {
-        return;
-    };
+    let phys_pos = window.outer_position().ok()?;
+    let phys_size = window.inner_size().ok()?;
     if phys_size.width == 0 || phys_size.height == 0 {
-        return;
+        return None;
     }
 
     let scale = sanitize_scale_factor(window.scale_factor().unwrap_or(1.0));
     let width = round_f64_to_u32(f64::from(phys_size.width) / scale);
     let height = round_f64_to_u32(f64::from(phys_size.height) / scale);
     if width == 0 || height == 0 {
-        return;
+        return None;
     }
 
-    let state = PersistedWindowState {
+    Some(PersistedWindowState {
         x: round_f64_to_i32(f64::from(phys_pos.x) / scale),
         y: round_f64_to_i32(f64::from(phys_pos.y) / scale),
         width,
         height,
         maximized,
-    };
-    let _ = persist_window_state(state_file, &state);
+    })
+}
+
+/// Persists `window`'s current logical geometry and maximized state to `state_file`.
+///
+/// Minimized or zero-sized windows are ignored so degenerate geometry is never persisted.
+pub fn save_window_state(window: &WebviewWindow, state_file: &Path) {
+    if let Some(snapshot) = snapshot_window_state(window, state_file) {
+        let _ = persist_window_state(state_file, &snapshot);
+    }
 }
 
 fn monitor_to_rect(monitor: &Monitor) -> MonitorRect {

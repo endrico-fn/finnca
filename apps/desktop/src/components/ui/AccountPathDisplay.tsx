@@ -8,10 +8,6 @@ export interface AccountPathDisplayProps {
   compact?: boolean;
 }
 
-/**
- * Renders a flat colon-delimited account path as muted slash-separated
- * typographic segments with a high-contrast final leaf segment.
- */
 export function AccountPathDisplay({
   path,
   className,

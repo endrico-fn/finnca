@@ -1,5 +1,7 @@
 import type { LedgerQueryFilter_Serialize } from "@/lib/bindings";
 
+export { TAGS_QUERY_KEY, tagsQueryKey, vaultSettingsQueryKey } from "@/lib/queryKeys";
+
 export const LEDGER_QUERY_KEY = ["ledger"] as const;
 
 export const ledgerPageQueryKey = (
@@ -9,11 +11,3 @@ export const ledgerPageQueryKey = (
 
 export const ledgerEntryQueryKey = (vaultId: string | null | undefined, entryId: string) =>
   ["ledger", "entry", vaultId ?? null, entryId] as const;
-
-export const TAGS_QUERY_KEY = ["tags"] as const;
-
-export const tagsQueryKey = (vaultId: string | null | undefined) =>
-  ["tags", vaultId ?? null] as const;
-
-export const vaultSettingsQueryKey = (vaultId: string | null | undefined) =>
-  ["vault-settings", vaultId ?? null] as const;

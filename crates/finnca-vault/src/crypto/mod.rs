@@ -1,8 +1,12 @@
 //! Cryptographic key derivation and self-contained 64-byte vault header encoding.
 
 use std::fmt::{self, Write as _};
-use std::fs::{File, OpenOptions};
-use std::io::{Read, Seek, SeekFrom, Write};
+use std::fs::File;
+#[cfg(test)]
+use std::fs::OpenOptions;
+use std::io::Read;
+#[cfg(test)]
+use std::io::{Seek, SeekFrom, Write};
 use std::path::Path;
 
 use argon2::{Algorithm, Argon2, Params, Version};
@@ -45,6 +49,7 @@ impl KdfParams {
     }
 
     /// Returns fast Argon2id parameters validated against Argon2 bounds for automated tests.
+    #[cfg(any(test, feature = "test-utils"))]
     #[must_use]
     pub const fn fast_for_tests() -> Self {
         Self {
@@ -148,6 +153,7 @@ impl VaultHeader {
     /// # Errors
     ///
     /// Returns [`FinncaError::StorageError`] if opening, seeking, writing, or syncing fails.
+    #[cfg(test)]
     pub fn write_to_file(path: &Path, header: &Self) -> Result<(), FinncaError> {
         let mut file = OpenOptions::new()
             .read(true)
@@ -179,6 +185,7 @@ pub struct DerivedKey(Zeroizing<[u8; KEY_LEN]>);
 
 impl DerivedKey {
     /// Returns the raw 32-byte key slice.
+    #[cfg(test)]
     #[must_use]
     pub fn as_bytes(&self) -> &[u8; KEY_LEN] {
         &self.0

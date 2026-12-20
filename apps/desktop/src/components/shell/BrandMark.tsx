@@ -5,10 +5,6 @@ export interface BrandMarkProps extends SVGProps<SVGSVGElement> {
   size?: number;
 }
 
-/**
- * Razor-sharp geometric Finnca monogram pairing a tilted neutral silver `F`
- * with a cyan-green verification checkmark rendered strictly via CSS tokens.
- */
 export function BrandMark({ size = 18, className, ...props }: BrandMarkProps) {
   return (
     <svg

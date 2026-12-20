@@ -1,6 +1,8 @@
 import { QueryClientProvider } from "@tanstack/react-query";
+import { MotionConfig } from "motion/react";
 import { useEffect } from "react";
 import { AppShell } from "@/components/shell";
+import { ToastViewport, TooltipProvider } from "@/components/ui";
 import { UnlockVault } from "@/features/auth/UnlockVault";
 import { VaultGate } from "@/features/auth/VaultGate";
 import { VaultManagerModal } from "@/features/auth/VaultManagerModal";
@@ -9,12 +11,12 @@ import { useSessionBridge } from "@/hooks/useSessionBridge";
 import { commands } from "@/lib/bindings";
 import { queryClient } from "@/lib/queryClient";
 import { useSessionStore } from "@/stores/sessionStore";
+import { useUiStore } from "@/stores/uiStore";
 
 function FinncaApplication() {
   const status = useSessionStore((state) => state.status);
+  const animationLevel = useUiStore((state) => state.animationLevel);
 
-  // Mounted at the root (not inside the unlocked workspace) so session events
-  // emitted during vault activation are received before the workspace mounts.
   useSessionBridge();
 
   useEffect(() => {
@@ -44,24 +46,23 @@ function FinncaApplication() {
     };
   }, []);
 
-  if (status !== "unlocked") {
-    return <VaultGate />;
-  }
-
   return (
-    <>
-      <AppShell lockedContent={<UnlockVault />}>
-        <WorkspaceRouter />
-      </AppShell>
-      <VaultManagerModal />
-    </>
+    <MotionConfig reducedMotion={animationLevel === "Reduced" ? "always" : "user"}>
+      <TooltipProvider>
+        {status !== "unlocked" ? (
+          <VaultGate hideToastViewport hideVaultManager />
+        ) : (
+          <AppShell hideToastViewport lockedContent={<UnlockVault />}>
+            <WorkspaceRouter />
+          </AppShell>
+        )}
+        <VaultManagerModal />
+        <ToastViewport />
+      </TooltipProvider>
+    </MotionConfig>
   );
 }
 
-/**
- * Root Finnca desktop application wiring TanStack Query, Tauri boot registry
- * resolution, the security gate, and the utilitarian workbench shell.
- */
 export function App() {
   return (
     <QueryClientProvider client={queryClient}>

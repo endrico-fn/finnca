@@ -6,9 +6,6 @@ export interface PanelProps extends HTMLAttributes<HTMLDivElement> {
   ref?: Ref<HTMLDivElement>;
 }
 
-/**
- * Flat structural surface container bounded by a 1px hairline border.
- */
 export function Panel({ elevated = false, className, ref, ...props }: PanelProps) {
   return (
     <div
@@ -30,9 +27,6 @@ export interface PanelHeaderProps extends Omit<HTMLAttributes<HTMLDivElement>, "
   ref?: Ref<HTMLDivElement>;
 }
 
-/**
- * Top section of a `Panel` supporting structured title/description/actions or custom content.
- */
 export function PanelHeader({
   title,
   description,
@@ -46,7 +40,7 @@ export function PanelHeader({
     <div
       ref={ref}
       className={cn(
-        "flex items-center justify-between gap-3 border-b border-hairline px-4 py-2.5",
+        "flex items-center justify-between gap-3 border-b border-hairline px-3.5 py-2.5",
         className,
       )}
       {...props}
@@ -73,9 +67,12 @@ export interface PanelBodyProps extends HTMLAttributes<HTMLDivElement> {
   ref?: Ref<HTMLDivElement>;
 }
 
-/**
- * Inner padded body region of a `Panel`.
- */
 export function PanelBody({ compact = false, className, ref, ...props }: PanelBodyProps) {
-  return <div ref={ref} className={cn(compact ? "p-3" : "p-4", className)} {...props} />;
+  return (
+    <div
+      ref={ref}
+      className={cn(compact ? "p-[var(--space-cell-x)]" : "p-4", className)}
+      {...props}
+    />
+  );
 }

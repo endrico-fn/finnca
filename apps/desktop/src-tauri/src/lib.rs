@@ -4,6 +4,7 @@ pub mod commands;
 pub mod events;
 pub mod linux;
 pub mod state;
+pub mod suspend;
 pub mod window_state;
 
 use std::path::Path;
@@ -29,8 +30,11 @@ pub fn specta_builder() -> Builder<tauri::Wry> {
             commands::vault::switch_vault,
             commands::vault::delete_vault,
             commands::vault::rekey_vault,
+            commands::vault::rename_vault,
             commands::vault::heartbeat_activity,
             commands::vault::audit_vault_integrity,
+            commands::vault::list_audit_logs,
+            commands::vault::get_vault_telemetry,
             commands::currencies::list_currencies,
             commands::currencies::list_all_currencies,
             commands::currencies::set_currency_active,
@@ -43,6 +47,7 @@ pub fn specta_builder() -> Builder<tauri::Wry> {
             commands::settings::update_settings,
             commands::accounts::list_accounts,
             commands::accounts::get_account_detail,
+            commands::accounts::get_account_register,
             commands::accounts::create_account,
             commands::accounts::update_account,
             commands::accounts::archive_account,
@@ -59,15 +64,26 @@ pub fn specta_builder() -> Builder<tauri::Wry> {
             commands::ledger::update_posting_reconcile_state,
             commands::ledger::delete_entry,
             commands::ledger::list_tags,
+            commands::ledger::update_tag,
+            commands::ledger::merge_tags,
+            commands::ledger::delete_tag,
+            commands::ledger::list_payees,
+            commands::ledger::bulk_post_drafts,
+            commands::ledger::bulk_tag_entries,
             commands::ledger::evaluate_amount_expression,
             commands::reports::get_overview_metrics,
+            commands::reports::get_overview_metrics_for_range,
             commands::reports::get_net_worth_series,
             commands::reports::get_cashflow_series,
             commands::reports::get_income_statement,
+            commands::reports::get_income_statement_filtered,
             commands::reports::get_balance_sheet,
             commands::reports::get_cash_flow_statement,
+            commands::reports::get_cash_flow_statement_filtered,
             commands::reports::get_trial_balance,
             commands::reports::get_visual_analytics,
+            commands::reports::get_visual_analytics_filtered,
+            commands::reports::get_multi_period_income_statement,
             commands::planning::list_budgets,
             commands::planning::upsert_budget,
             commands::planning::delete_budget,
@@ -76,17 +92,19 @@ pub fn specta_builder() -> Builder<tauri::Wry> {
             commands::planning::delete_scheduled,
             commands::planning::post_scheduled_now,
             commands::planning::skip_scheduled,
-            commands::planning::count_due_scheduled,
             commands::reconciliation::get_reconciliation_session,
             commands::reconciliation::complete_reconciliation,
             commands::reconciliation::list_reconciliations,
+            commands::reconciliation::undo_reconciliation,
             commands::rules::list_rules,
             commands::rules::upsert_rule,
             commands::rules::delete_rule,
             commands::portability::preview_import,
             commands::portability::execute_import,
             commands::portability::export_ledger,
+            commands::portability::export_ledger_range,
             commands::portability::export_encrypted_backup,
+            commands::portability::export_text_file,
         ])
         .events(collect_events![
             events::VaultLocked,
@@ -136,6 +154,7 @@ pub fn run() {
             app.manage(state);
             app.manage(window_tracker);
             builder.mount_events(app)?;
+            suspend::start_power_monitor(app.handle().clone());
 
             if let Some(main_window) = app.get_webview_window("main") {
                 window_state::apply_startup_window_geometry(
@@ -176,6 +195,9 @@ pub fn run() {
                     && let Some(webview) = window.app_handle().get_webview_window(window.label())
                 {
                     tracker.flush_now(&webview);
+                }
+                if let Some(state) = window.try_state::<AppState>() {
+                    state.lock_on_close();
                 }
             }
             _ => {}
@@ -249,7 +271,6 @@ mod tests {
         "deleteScheduled",
         "postScheduledNow",
         "skipScheduled",
-        "countDueScheduled",
         "getReconciliationSession",
         "completeReconciliation",
         "listReconciliations",
@@ -260,6 +281,7 @@ mod tests {
         "executeImport",
         "exportLedger",
         "exportEncryptedBackup",
+        "exportTextFile",
         "VaultCurrencyItem",
         "FxRateRecord",
         "FxExposureReport",
@@ -286,6 +308,8 @@ mod tests {
         "FileFilterSpec",
         "FileDialogOptions",
         "AccountInUse",
+        "getAccountRegister",
+        "AccountRegisterResponse",
         "trialBalanceOk",
         "driftCurrencies",
         "vaultLocked",

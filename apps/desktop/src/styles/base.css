@@ -49,7 +49,6 @@
     outline-offset: 2px;
   }
 
-  /* Crisp 6px dark scrollbars */
   * {
     scrollbar-width: thin;
     scrollbar-color: var(--color-hairline-strong) transparent;
@@ -100,4 +99,26 @@ html:root[data-motion="reduced"] *::after {
   animation-duration: 0.01ms;
   animation-iteration-count: 1;
   transition-duration: 0.01ms;
+}
+
+@media print {
+  html:root,
+  html:root body,
+  html:root #root {
+    height: auto;
+    overflow: visible;
+    background: #ffffff;
+    color: #090a0b;
+  }
+
+  html:root aside,
+  html:root footer,
+  html:root header[data-tauri-drag-region],
+  html:root .no-print {
+    display: none;
+  }
+
+  html:root * {
+    overflow: visible;
+  }
 }

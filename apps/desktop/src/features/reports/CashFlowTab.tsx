@@ -44,8 +44,9 @@ function BreakdownPanel({
   onDrilldownPath,
 }: BreakdownPanelProps) {
   return (
-    <Panel className="overflow-hidden">
+    <Panel className="flex min-h-0 flex-1 flex-col overflow-hidden">
       <PanelHeader
+        className="shrink-0"
         title={
           <span className="inline-flex items-center gap-2">
             <span>{title}</span>
@@ -60,7 +61,7 @@ function BreakdownPanel({
           </span>
         }
       />
-      <PanelBody compact>
+      <PanelBody compact className="min-h-0 flex-1 overflow-y-auto">
         {items.length > 0 ? (
           <div className="space-y-2">
             {items.map((item) => {
@@ -106,10 +107,6 @@ function BreakdownPanel({
   );
 }
 
-/**
- * Direct Cash Flow Statement showing cash account net movements, retention ratio,
- * and categorized inflow/outflow breakdowns.
- */
 export function CashFlowTab({
   report,
   isLoading,
@@ -124,7 +121,7 @@ export function CashFlowTab({
     : null;
 
   return (
-    <div className="space-y-3.5">
+    <div className="flex min-h-0 flex-1 flex-col gap-3">
       {isError && (
         <ReportErrorAlert
           message={errorMessage ?? "Failed to compute Cash Flow Statement."}
@@ -134,7 +131,7 @@ export function CashFlowTab({
 
       {report && (
         <>
-          <div className="grid grid-cols-2 gap-2.5 lg:grid-cols-4">
+          <div className="grid shrink-0 grid-cols-2 gap-2.5 lg:grid-cols-4">
             <ReportKpiCard
               label="Total Cash Inflows"
               value={formatMinorMoney(
@@ -191,20 +188,232 @@ export function CashFlowTab({
             />
           </div>
 
-          <Panel className="overflow-hidden">
-            <PanelHeader
-              title={
-                <span className="inline-flex items-center gap-2">
-                  <span>Cash & Asset Accounts Net Movement</span>
-                  <Badge tone="neutral" mono size="xs">
-                    {report.cashAccountLines.length}
-                  </Badge>
-                </span>
-              }
-              actions={
+          <Panel className="shrink-0">
+            <PanelBody compact className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-6">
+              <div>
+                <div className="font-mono text-[10px] uppercase tracking-wider text-ink-muted">
+                  Beginning Cash
+                </div>
+                <div className="mt-0.5 font-mono text-xs font-medium text-ink tabular-nums">
+                  {formatMinorMoney(
+                    report.beginningCashMinor,
+                    report.baseExponent,
+                    report.baseSymbol,
+                    { privacyBlur: privacyMode },
+                  )}
+                </div>
+              </div>
+              <div>
+                <div className="font-mono text-[10px] uppercase tracking-wider text-ink-muted">
+                  Operating Net
+                </div>
+                <div
+                  className={cn(
+                    "mt-0.5 font-mono text-xs font-medium tabular-nums",
+                    privacyMode
+                      ? "text-ink"
+                      : report.operatingNetMinor >= 0
+                        ? "text-positive"
+                        : "text-negative",
+                  )}
+                >
+                  {formatMinorMoney(
+                    report.operatingNetMinor,
+                    report.baseExponent,
+                    report.baseSymbol,
+                    { showSign: true, privacyBlur: privacyMode },
+                  )}
+                </div>
+              </div>
+              <div>
+                <div className="font-mono text-[10px] uppercase tracking-wider text-ink-muted">
+                  Investing Net
+                </div>
+                <div
+                  className={cn(
+                    "mt-0.5 font-mono text-xs font-medium tabular-nums",
+                    privacyMode
+                      ? "text-ink"
+                      : report.investingNetMinor >= 0
+                        ? "text-positive"
+                        : "text-negative",
+                  )}
+                >
+                  {formatMinorMoney(
+                    report.investingNetMinor,
+                    report.baseExponent,
+                    report.baseSymbol,
+                    { showSign: true, privacyBlur: privacyMode },
+                  )}
+                </div>
+              </div>
+              <div>
+                <div className="font-mono text-[10px] uppercase tracking-wider text-ink-muted">
+                  Financing Net
+                </div>
+                <div
+                  className={cn(
+                    "mt-0.5 font-mono text-xs font-medium tabular-nums",
+                    privacyMode
+                      ? "text-ink"
+                      : report.financingNetMinor >= 0
+                        ? "text-positive"
+                        : "text-negative",
+                  )}
+                >
+                  {formatMinorMoney(
+                    report.financingNetMinor,
+                    report.baseExponent,
+                    report.baseSymbol,
+                    { showSign: true, privacyBlur: privacyMode },
+                  )}
+                </div>
+              </div>
+              <div>
+                <div className="font-mono text-[10px] uppercase tracking-wider text-ink-muted">
+                  FX Effect
+                </div>
+                <div className="mt-0.5 font-mono text-xs font-medium text-ink-secondary tabular-nums">
+                  {formatMinorMoney(report.fxEffectMinor, report.baseExponent, report.baseSymbol, {
+                    showSign: true,
+                    privacyBlur: privacyMode,
+                  })}
+                </div>
+              </div>
+              <div>
+                <div className="font-mono text-[10px] uppercase tracking-wider text-ink-muted">
+                  Ending Cash
+                </div>
+                <div className="mt-0.5 font-mono text-xs font-semibold text-accent tabular-nums">
+                  {formatMinorMoney(
+                    report.endingCashMinor,
+                    report.baseExponent,
+                    report.baseSymbol,
+                    { privacyBlur: privacyMode },
+                  )}
+                </div>
+              </div>
+            </PanelBody>
+          </Panel>
+
+          <div className="grid min-h-0 flex-1 grid-cols-1 gap-3 lg:grid-cols-[minmax(0,1.2fr)_minmax(0,1fr)]">
+            <Panel className="flex h-full min-h-0 flex-col overflow-hidden">
+              <PanelHeader
+                className="shrink-0"
+                title={
+                  <span className="inline-flex items-center gap-2">
+                    <span>Cash & Asset Accounts Net Movement</span>
+                    <Badge tone="neutral" mono size="xs">
+                      {report.cashAccountLines.length}
+                    </Badge>
+                  </span>
+                }
+                actions={
+                  <span
+                    className={cn(
+                      "font-mono text-xs font-semibold tabular-nums",
+                      privacyMode
+                        ? "text-ink"
+                        : report.netCashChangeMinor >= 0
+                          ? "text-positive"
+                          : "text-negative",
+                    )}
+                  >
+                    {formatMinorMoney(
+                      report.netCashChangeMinor,
+                      report.baseExponent,
+                      report.baseSymbol,
+                      { showSign: true, privacyBlur: privacyMode },
+                    )}
+                  </span>
+                }
+              />
+
+              <div className="min-h-0 flex-1 overflow-auto">
+                <table className="w-full border-collapse text-left text-xs">
+                  <thead className="sticky top-0 z-10 bg-elevated">
+                    <tr className="border-b border-hairline font-mono text-[10px] uppercase tracking-wider text-ink-muted">
+                      <th className="px-[var(--space-cell-x)] py-[var(--space-cell-y)] font-medium">
+                        Account Path
+                      </th>
+                      <th className="w-36 px-[var(--space-cell-x)] py-[var(--space-cell-y)] text-right font-medium">
+                        Native Movement
+                      </th>
+                      <th className="w-40 px-[var(--space-cell-x)] py-[var(--space-cell-y)] text-right font-medium">
+                        Base ({report.baseCurrency})
+                      </th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-hairline">
+                    {report.cashAccountLines.map((line) => {
+                      const showNative =
+                        line.nativeCurrency &&
+                        line.nativeCurrency !== report.baseCurrency &&
+                        line.nativeMinor !== null &&
+                        line.nativeExponent !== null &&
+                        line.nativeSymbol !== null;
+
+                      return (
+                        <tr
+                          key={line.path}
+                          onClick={() => onDrilldownPath(line.path)}
+                          className="cursor-pointer transition-colors hover:bg-hover/60"
+                        >
+                          <td className="px-[var(--space-cell-x)] py-[var(--space-cell-y)]">
+                            <AccountPathDisplay path={line.path} />
+                          </td>
+                          <td className="px-[var(--space-cell-x)] py-[var(--space-cell-y)] text-right font-mono text-[11px] text-ink-muted tabular-nums">
+                            {showNative &&
+                            line.nativeMinor !== null &&
+                            line.nativeExponent !== null &&
+                            line.nativeSymbol !== null
+                              ? formatMinorMoney(
+                                  line.nativeMinor,
+                                  line.nativeExponent,
+                                  line.nativeSymbol,
+                                  { showSign: true, privacyBlur: privacyMode },
+                                )
+                              : "—"}
+                          </td>
+                          <td
+                            className={cn(
+                              "px-[var(--space-cell-x)] py-[var(--space-cell-y)] text-right font-mono font-medium tabular-nums",
+                              privacyMode
+                                ? "text-ink-muted"
+                                : line.baseMinor >= 0
+                                  ? "text-positive"
+                                  : "text-negative",
+                            )}
+                          >
+                            {formatMinorMoney(
+                              line.baseMinor,
+                              report.baseExponent,
+                              report.baseSymbol,
+                              {
+                                showSign: true,
+                                privacyBlur: privacyMode,
+                              },
+                            )}
+                          </td>
+                        </tr>
+                      );
+                    })}
+                    {report.cashAccountLines.length === 0 && (
+                      <tr>
+                        <td colSpan={3} className="px-4 py-10 text-center text-xs text-ink-muted">
+                          No Asset account cash movements recorded in this period.
+                        </td>
+                      </tr>
+                    )}
+                  </tbody>
+                </table>
+              </div>
+
+              <div className="flex shrink-0 items-center justify-between border-t border-hairline-strong bg-canvas/70 px-4 py-2 text-xs font-medium">
+                <span className="text-ink">Total Net Cash Change</span>
                 <span
                   className={cn(
-                    "font-mono text-xs font-semibold tabular-nums",
+                    "font-mono tabular-nums",
                     privacyMode
                       ? "text-ink"
                       : report.netCashChangeMinor >= 0
@@ -219,134 +428,34 @@ export function CashFlowTab({
                     { showSign: true, privacyBlur: privacyMode },
                   )}
                 </span>
-              }
-            />
+              </div>
+            </Panel>
 
-            <div className="overflow-x-auto">
-              <table className="w-full border-collapse text-left text-xs">
-                <thead>
-                  <tr className="border-b border-hairline bg-elevated/45 font-mono text-[10px] uppercase tracking-wider text-ink-muted">
-                    <th className="px-4 py-2 font-medium">Account Path</th>
-                    <th className="w-36 px-3 py-2 text-right font-medium">Native Movement</th>
-                    <th className="w-40 px-4 py-2 text-right font-medium">
-                      Base ({report.baseCurrency})
-                    </th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-hairline">
-                  {report.cashAccountLines.map((line) => {
-                    const showNative =
-                      line.nativeCurrency &&
-                      line.nativeCurrency !== report.baseCurrency &&
-                      line.nativeMinor !== null &&
-                      line.nativeExponent !== null &&
-                      line.nativeSymbol !== null;
+            <div className="flex min-h-0 flex-col gap-3">
+              <BreakdownPanel
+                title="Inflow Category Breakdown"
+                emptyText="No external cash inflows in this period."
+                items={report.inflowCategories}
+                totalMinor={report.totalInflowMinor}
+                barToneClass="bg-positive"
+                baseExponent={report.baseExponent}
+                baseSymbol={report.baseSymbol}
+                privacyMode={privacyMode}
+                onDrilldownPath={onDrilldownPath}
+              />
 
-                    return (
-                      <tr
-                        key={line.path}
-                        onClick={() => onDrilldownPath(line.path)}
-                        className="cursor-pointer transition-colors hover:bg-hover/60"
-                      >
-                        <td className="px-4 py-2">
-                          <AccountPathDisplay path={line.path} />
-                        </td>
-                        <td className="px-3 py-2 text-right font-mono text-[11px] text-ink-muted tabular-nums">
-                          {showNative &&
-                          line.nativeMinor !== null &&
-                          line.nativeExponent !== null &&
-                          line.nativeSymbol !== null
-                            ? formatMinorMoney(
-                                line.nativeMinor,
-                                line.nativeExponent,
-                                line.nativeSymbol,
-                                { showSign: true, privacyBlur: privacyMode },
-                              )
-                            : "—"}
-                        </td>
-                        <td
-                          className={cn(
-                            "px-4 py-2 text-right font-mono font-medium tabular-nums",
-                            privacyMode
-                              ? "text-ink-muted"
-                              : line.baseMinor >= 0
-                                ? "text-positive"
-                                : "text-negative",
-                          )}
-                        >
-                          {formatMinorMoney(
-                            line.baseMinor,
-                            report.baseExponent,
-                            report.baseSymbol,
-                            {
-                              showSign: true,
-                              privacyBlur: privacyMode,
-                            },
-                          )}
-                        </td>
-                      </tr>
-                    );
-                  })}
-                  {report.cashAccountLines.length === 0 && (
-                    <tr>
-                      <td colSpan={3} className="px-4 py-5 text-center text-xs text-ink-muted">
-                        No Asset account cash movements recorded in this period.
-                      </td>
-                    </tr>
-                  )}
-                </tbody>
-                <tfoot>
-                  <tr className="border-t border-hairline-strong bg-canvas/55 font-medium">
-                    <td colSpan={2} className="px-4 py-2 text-ink">
-                      Total Net Cash Change
-                    </td>
-                    <td
-                      className={cn(
-                        "px-4 py-2 text-right font-mono tabular-nums",
-                        privacyMode
-                          ? "text-ink"
-                          : report.netCashChangeMinor >= 0
-                            ? "text-positive"
-                            : "text-negative",
-                      )}
-                    >
-                      {formatMinorMoney(
-                        report.netCashChangeMinor,
-                        report.baseExponent,
-                        report.baseSymbol,
-                        { showSign: true, privacyBlur: privacyMode },
-                      )}
-                    </td>
-                  </tr>
-                </tfoot>
-              </table>
+              <BreakdownPanel
+                title="Outflow Category Breakdown"
+                emptyText="No external cash outflows in this period."
+                items={report.outflowCategories}
+                totalMinor={report.totalOutflowMinor}
+                barToneClass="bg-negative"
+                baseExponent={report.baseExponent}
+                baseSymbol={report.baseSymbol}
+                privacyMode={privacyMode}
+                onDrilldownPath={onDrilldownPath}
+              />
             </div>
-          </Panel>
-
-          <div className="grid grid-cols-1 gap-3.5 lg:grid-cols-2">
-            <BreakdownPanel
-              title="Inflow Category Breakdown"
-              emptyText="No external cash inflows in this period."
-              items={report.inflowCategories}
-              totalMinor={report.totalInflowMinor}
-              barToneClass="bg-positive"
-              baseExponent={report.baseExponent}
-              baseSymbol={report.baseSymbol}
-              privacyMode={privacyMode}
-              onDrilldownPath={onDrilldownPath}
-            />
-
-            <BreakdownPanel
-              title="Outflow Category Breakdown"
-              emptyText="No external cash outflows in this period."
-              items={report.outflowCategories}
-              totalMinor={report.totalOutflowMinor}
-              barToneClass="bg-negative"
-              baseExponent={report.baseExponent}
-              baseSymbol={report.baseSymbol}
-              privacyMode={privacyMode}
-              onDrilldownPath={onDrilldownPath}
-            />
           </div>
         </>
       )}

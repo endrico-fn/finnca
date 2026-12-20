@@ -14,6 +14,9 @@ use crate::crypto::{
     DerivedKey, KdfParams, VAULT_HEADER_SIZE, VaultHeader, derive_key, generate_salt,
 };
 use crate::db::vfs;
+use crate::fs_perms::{
+    configure_private_open_options, set_owner_only_file, set_vault_and_sidecar_perms,
+};
 
 const HEADER_SIZE_U64: u64 = VAULT_HEADER_SIZE as u64;
 
@@ -40,6 +43,7 @@ pub struct IntegrityReport {
 pub struct VaultConnection {
     conn: Connection,
     path: PathBuf,
+    #[cfg(any(test, feature = "test-utils"))]
     header: VaultHeader,
 }
 
@@ -134,14 +138,20 @@ impl VaultConnection {
 
         conn.execute_batch(
             "PRAGMA foreign_keys = ON;\n\
+             PRAGMA secure_delete = ON;\n\
+             PRAGMA temp_store = MEMORY;\n\
+             PRAGMA busy_timeout = 5000;\n\
              PRAGMA journal_mode = WAL;\n\
              PRAGMA synchronous = NORMAL;",
         )
         .map_err(|err| map_rusqlite_error("failed to configure WAL mode on vault", &err))?;
 
+        set_vault_and_sidecar_perms(path);
+
         Ok(Self {
             conn,
             path: path.to_path_buf(),
+            #[cfg(any(test, feature = "test-utils"))]
             header,
         })
     }
@@ -165,9 +175,23 @@ impl VaultConnection {
     }
 
     /// Returns the parsed 64-byte [`VaultHeader`] embedded in this vault.
+    #[cfg(any(test, feature = "test-utils"))]
     #[must_use]
     pub const fn header(&self) -> &VaultHeader {
         &self.header
+    }
+
+    /// Flushes and truncates the active `WAL` journal and re-enforces owner-only sidecar permissions.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`FinncaError::StorageError`] if `PRAGMA wal_checkpoint(TRUNCATE)` fails.
+    pub fn checkpoint_wal_truncate(&self) -> Result<(), FinncaError> {
+        self.conn
+            .execute_batch("PRAGMA wal_checkpoint(TRUNCATE);")
+            .map_err(|err| map_rusqlite_error("failed to checkpoint vault WAL", &err))?;
+        set_vault_and_sidecar_perms(&self.path);
+        Ok(())
     }
 
     /// Verifies `SQLCipher` HMAC page integrity, `SQLite` B-tree structural integrity, and
@@ -287,6 +311,7 @@ impl VaultConnection {
         }
 
         cleanup.disarm();
+        set_vault_and_sidecar_perms(dest_path);
         Ok(new_header)
     }
 
@@ -323,23 +348,28 @@ impl VaultConnection {
     }
 }
 
+impl Drop for VaultConnection {
+    fn drop(&mut self) {
+        let _ = self.conn.execute_batch("PRAGMA wal_checkpoint(TRUNCATE);");
+        set_vault_and_sidecar_perms(&self.path);
+    }
+}
+
 fn create_header_file(path: &Path, header: &VaultHeader) -> Result<(), FinncaError> {
-    let mut file = OpenOptions::new()
-        .read(true)
-        .write(true)
-        .create_new(true)
-        .open(path)
-        .map_err(|err| {
-            if err.kind() == std::io::ErrorKind::AlreadyExists {
-                FinncaError::VaultAlreadyExists {
-                    name: path.display().to_string(),
-                }
-            } else {
-                FinncaError::StorageError {
-                    message: format!("failed to create vault file {}: {err}", path.display()),
-                }
+    let mut opts = OpenOptions::new();
+    configure_private_open_options(opts.read(true).write(true).create_new(true));
+    let mut file = opts.open(path).map_err(|err| {
+        if err.kind() == std::io::ErrorKind::AlreadyExists {
+            FinncaError::VaultAlreadyExists {
+                name: path.display().to_string(),
             }
-        })?;
+        } else {
+            FinncaError::StorageError {
+                message: format!("failed to create vault file {}: {err}", path.display()),
+            }
+        }
+    })?;
+    set_owner_only_file(path)?;
     file.write_all(&header.encode())
         .map_err(|err| FinncaError::StorageError {
             message: format!("failed to write vault header to {}: {err}", path.display()),
@@ -355,6 +385,7 @@ fn open_sqlcipher_connection(
     derived_key: &DerivedKey,
     salt: &[u8; 16],
 ) -> Result<Connection, FinncaError> {
+    set_vault_and_sidecar_perms(path);
     vfs::ensure_registered()?;
     let flags = OpenFlags::SQLITE_OPEN_READ_WRITE | OpenFlags::SQLITE_OPEN_NO_MUTEX;
     let conn = Connection::open_with_flags_and_vfs(path, flags, vfs::VFS_NAME)
@@ -365,7 +396,10 @@ fn open_sqlcipher_connection(
     let pragma_batch = Zeroizing::new(format!(
         "PRAGMA key = \"x'{}'\";\n\
          PRAGMA cipher_salt = \"x'{salt_hex}'\";\n\
-         PRAGMA cipher_use_hmac = ON;",
+         PRAGMA cipher_use_hmac = ON;\n\
+         PRAGMA cipher_memory_security = ON;\n\
+         PRAGMA temp_store = MEMORY;\n\
+         PRAGMA busy_timeout = 5000;",
         key_hex.as_str()
     ));
 
@@ -529,6 +563,38 @@ mod tests {
         assert!(report.trial_balance_ok);
         assert_eq!(report.drift_currencies, Vec::<String>::new());
         assert_eq!(report.details, Vec::<String>::new());
+        Ok(())
+    }
+
+    #[test]
+    fn connection_enforces_security_pragmas_and_wal_checkpoint()
+    -> Result<(), Box<dyn std::error::Error>> {
+        let dir = tempfile::tempdir()?;
+        let path = dir.path().join("pragmas.finnca");
+        let conn = super::VaultConnection::create_new(
+            &path,
+            "pragma-pass-99",
+            crate::crypto::KdfParams::fast_for_tests(),
+        )?;
+        let temp_store: i64 = conn
+            .conn()
+            .query_row("PRAGMA temp_store;", [], |row| row.get(0))?;
+        let secure_delete: i64 = conn
+            .conn()
+            .query_row("PRAGMA secure_delete;", [], |row| row.get(0))?;
+        assert_eq!(temp_store, 2);
+        assert_eq!(secure_delete, 1);
+
+        conn.conn().execute_batch(
+            "CREATE TABLE IF NOT EXISTS _wal_test (val TEXT); INSERT INTO _wal_test (val) VALUES ('secret');",
+        )?;
+        conn.checkpoint_wal_truncate()?;
+        drop(conn);
+
+        let wal_path = std::ffi::OsString::from(format!("{}-wal", path.display()));
+        if let Ok(meta) = std::fs::metadata(wal_path) {
+            assert_eq!(meta.len(), 0);
+        }
         Ok(())
     }
 }

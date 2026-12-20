@@ -10,14 +10,30 @@ import {
 } from "@/features/planning";
 import {
   type AccountListItem_Serialize,
-  type BudgetProgressItem,
+  type BudgetProgressItem_Serialize,
   type CurrencyDef,
   commands,
   type ScheduledEntryItem_Serialize,
+  type VaultSettings_Serialize,
 } from "@/lib/bindings";
 import { queryClient } from "@/lib/queryClient";
 import { useSessionStore } from "@/stores/sessionStore";
 import { useUiStore } from "@/stores/uiStore";
+
+const TEST_SETTINGS: VaultSettings_Serialize = {
+  baseCurrency: "USD",
+  fiscalYearStartMonth: 1,
+  dateFormat: "YYYY-MM-DD",
+  timeoutSeconds: 900,
+  lockOnMinimize: false,
+  lockOnSuspend: false,
+  accountingPolicy: "FlexiblePersonal",
+  lockBeforeDate: null,
+  defaultEntryMode: "Quick",
+  density: "Compact",
+  animationLevel: "Full",
+  privacyModeDefault: false,
+};
 
 const TEST_CURRENCIES: CurrencyDef[] = [
   { code: "USD", name: "US Dollar", symbol: "$", exponent: 2, isCustom: false },
@@ -32,9 +48,13 @@ const TEST_ACCOUNTS: AccountListItem_Serialize[] = [
     currencyCode: "USD",
     description: "Operating checking",
     isSystem: false,
+    isPlaceholder: false,
     isArchived: false,
+    childCount: 0,
     createdAt: "2026-01-01T00:00:00Z",
     balances: [],
+    rollupBalances: [],
+    rollupBaseTotalMinor: null,
     postingCount: 4,
     lastActivityDate: "2026-03-10",
   },
@@ -45,9 +65,13 @@ const TEST_ACCOUNTS: AccountListItem_Serialize[] = [
     currencyCode: "EUR",
     description: "Euro operating account",
     isSystem: false,
+    isPlaceholder: false,
     isArchived: false,
+    childCount: 0,
     createdAt: "2026-01-01T00:00:00Z",
     balances: [],
+    rollupBalances: [],
+    rollupBaseTotalMinor: null,
     postingCount: 2,
     lastActivityDate: "2026-03-10",
   },
@@ -58,9 +82,13 @@ const TEST_ACCOUNTS: AccountListItem_Serialize[] = [
     currencyCode: null,
     description: "Primary salary",
     isSystem: false,
+    isPlaceholder: false,
     isArchived: false,
+    childCount: 0,
     createdAt: "2026-01-01T00:00:00Z",
     balances: [],
+    rollupBalances: [],
+    rollupBaseTotalMinor: null,
     postingCount: 1,
     lastActivityDate: "2026-03-10",
   },
@@ -71,9 +99,13 @@ const TEST_ACCOUNTS: AccountListItem_Serialize[] = [
     currencyCode: null,
     description: "Cloud hosting",
     isSystem: false,
+    isPlaceholder: false,
     isArchived: false,
+    childCount: 0,
     createdAt: "2026-01-01T00:00:00Z",
     balances: [],
+    rollupBalances: [],
+    rollupBaseTotalMinor: null,
     postingCount: 2,
     lastActivityDate: "2026-03-10",
   },
@@ -84,15 +116,19 @@ const TEST_ACCOUNTS: AccountListItem_Serialize[] = [
     currencyCode: null,
     description: "Dining & groceries",
     isSystem: false,
+    isPlaceholder: false,
     isArchived: false,
+    childCount: 0,
     createdAt: "2026-01-01T00:00:00Z",
     balances: [],
+    rollupBalances: [],
+    rollupBaseTotalMinor: null,
     postingCount: 3,
     lastActivityDate: "2026-03-10",
   },
 ];
 
-const FIRST_BUDGET: BudgetProgressItem = {
+const FIRST_BUDGET: BudgetProgressItem_Serialize = {
   id: "bud-food",
   accountPathPrefix: "Expenses:Living",
   currencyCode: "USD",
@@ -111,9 +147,11 @@ const FIRST_BUDGET: BudgetProgressItem = {
   usedPct: "80.0",
   status: "NearLimit",
   isActive: true,
+  startDate: null,
+  missingFxCurrencies: [],
 };
 
-const SAMPLE_BUDGETS: BudgetProgressItem[] = [
+const SAMPLE_BUDGETS: BudgetProgressItem_Serialize[] = [
   FIRST_BUDGET,
   {
     id: "bud-cloud",
@@ -134,6 +172,8 @@ const SAMPLE_BUDGETS: BudgetProgressItem[] = [
     usedPct: "125.0",
     status: "Exceeded",
     isActive: true,
+    startDate: null,
+    missingFxCurrencies: [],
   },
 ];
 
@@ -159,6 +199,8 @@ const FIRST_SCHEDULED: ScheduledEntryItem_Serialize = {
   toAccountPath: "Expenses:Operations:Cloud",
   autoPost: true,
   isActive: true,
+  anchorDay: null,
+  endDate: null,
 };
 
 const SAMPLE_SCHEDULED: ScheduledEntryItem_Serialize[] = [
@@ -185,6 +227,8 @@ const SAMPLE_SCHEDULED: ScheduledEntryItem_Serialize[] = [
     toAccountPath: "Expenses:Living:Food",
     autoPost: false,
     isActive: true,
+    anchorDay: null,
+    endDate: null,
   },
 ];
 
@@ -218,6 +262,7 @@ describe("PlanningPage Budgets & Scheduled Workbench", () => {
         baseCurrency: "USD",
         timeoutSeconds: 900,
         accountCount: 3,
+        settings: TEST_SETTINGS,
       },
       vaults: [],
       activeVaultId: "vault-1",
@@ -328,6 +373,7 @@ describe("PlanningPage Budgets & Scheduled Workbench", () => {
         periodType: "Quarterly",
         rollover: true,
         isActive: true,
+        startDate: null,
       });
     });
   });
@@ -416,7 +462,6 @@ describe("PlanningPage Budgets & Scheduled Workbench", () => {
     await user.click(screen.getByRole("button", { name: /New Schedule/i }));
     const dialog = await screen.findByRole("dialog");
 
-    // Income mode: selecting EUR destination locks currency to EUR.
     await user.click(within(dialog).getByRole("tab", { name: "Income" }));
     await user.click(within(dialog).getByRole("combobox", { name: /Scheduled From Account/i }));
     await user.click(await screen.findByRole("option", { name: /Income.*Salary.*Primary/i }));
@@ -427,7 +472,6 @@ describe("PlanningPage Budgets & Scheduled Workbench", () => {
     expect(currencyCombo).toBeDisabled();
     expect(currencyCombo).toHaveTextContent("EUR");
 
-    // Transfer mode: mismatched USD -> EUR shows inline alert and blocks submit.
     await user.click(within(dialog).getByRole("tab", { name: "Transfer" }));
     await user.click(within(dialog).getByRole("combobox", { name: /Scheduled From Account/i }));
     await user.click(await screen.findByRole("option", { name: /Assets.*Bank.*Mercury/i }));
@@ -439,5 +483,75 @@ describe("PlanningPage Budgets & Scheduled Workbench", () => {
     ).toBeInTheDocument();
     expect(within(dialog).getByRole("button", { name: /Create Schedule/i })).toBeDisabled();
     expect(upsertSpy).not.toHaveBeenCalled();
+  });
+
+  it("navigates_budget_periods_and_supports_scheduled_calendar_and_post_all_due", async () => {
+    const user = userEvent.setup();
+    const listBudgetsSpy = vi.spyOn(commands, "listBudgets").mockResolvedValue({
+      status: "ok",
+      data: SAMPLE_BUDGETS,
+    });
+    const now = new Date();
+    const thisMonth = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}`;
+    const calendarDueItem: ScheduledEntryItem_Serialize = {
+      ...FIRST_SCHEDULED,
+      id: "sched-cal-1",
+      title: "Studio Hosting",
+      nextDueDate: `${thisMonth}-10`,
+      isOverdue: true,
+      isDueToday: false,
+    };
+    vi.spyOn(commands, "listScheduled").mockResolvedValue({
+      status: "ok",
+      data: [calendarDueItem],
+    });
+    const postSpy = vi.spyOn(commands, "postScheduledNow").mockResolvedValue({
+      status: "ok",
+      data: {
+        id: "je-cal-1",
+        entryDate: `${thisMonth}-10`,
+        description: "Hosting",
+        payee: "Hetzner",
+        status: "Posted",
+        entryMode: "Quick",
+        referenceNo: "",
+        reversalOfId: null,
+        reversedById: null,
+        createdAt: `${thisMonth}-10T00:00:00Z`,
+        updatedAt: `${thisMonth}-10T00:00:00Z`,
+        tags: [],
+        postings: [],
+      },
+    });
+
+    renderPlanningPage();
+
+    await screen.findByText("Evaluation Date");
+    await user.click(screen.getByRole("button", { name: /^Next$/i }));
+    await waitFor(() => {
+      expect(listBudgetsSpy).toHaveBeenCalledWith(expect.stringMatching(/^\d{4}-\d{2}-\d{2}$/));
+    });
+    await user.click(screen.getByRole("button", { name: /^Current$/i }));
+    await waitFor(() => {
+      expect(screen.getByRole("button", { name: /^Current$/i })).toBeDisabled();
+    });
+
+    await user.click(screen.getByRole("tab", { name: /Scheduled/i }));
+    await user.click(await screen.findByRole("button", { name: "Calendar" }));
+    expect(await screen.findByText("Projected Outflow")).toBeInTheDocument();
+
+    await user.click(screen.getByRole("button", { name: `${thisMonth}-10` }));
+
+    await user.click(screen.getByRole("button", { name: /Schedule Here/i }));
+    const modal = await screen.findByRole("dialog", { name: "New Scheduled Entry" });
+    expect(within(modal).getByLabelText(/Next Due Date/i)).toHaveValue(`${thisMonth}-10`);
+    await user.click(within(modal).getByRole("button", { name: "Cancel" }));
+
+    await user.click(
+      screen.getAllByRole("button", { name: /Post All Due \(1\)/i })[0] as HTMLElement,
+    );
+    await waitFor(() => {
+      expect(postSpy).toHaveBeenCalledWith("sched-cal-1", null);
+    });
   });
 });

@@ -187,8 +187,9 @@ impl FromStr for AccountPath {
 /// Optional chart-of-accounts template chosen during vault initialization.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, specta::Type)]
 pub enum StarterTemplate {
-    /// Balanced six-account starter chart (`Cash`, `Bank`, `Payable`, `Opening-Balances`, `Income`, `Expenses`).
-    MinimalStarter,
+    /// Universal 29-account double-entry chart suited for personal, freelance, investment, and business books.
+    #[serde(alias = "MinimalStarter")]
+    StandardUniversal,
     /// Blank ledger with zero user accounts.
     EmptyLedger,
 }
@@ -207,51 +208,177 @@ pub struct StarterAccountSpec {
     pub description: String,
 }
 
+const UNIVERSAL_STARTER_CATALOG: &[(&str, AccountType, &str)] = &[
+    // Assets (6)
+    (
+        "Assets:Cash",
+        AccountType::Asset,
+        "Cash on hand and petty cash",
+    ),
+    (
+        "Assets:Bank:Checking",
+        AccountType::Asset,
+        "Primary operational checking and daily bank account",
+    ),
+    (
+        "Assets:Bank:Savings",
+        AccountType::Asset,
+        "Savings, emergency fund, and cash reserves",
+    ),
+    (
+        "Assets:Wallet:Digital",
+        AccountType::Asset,
+        "E-wallets, payment processors, and online balances",
+    ),
+    (
+        "Assets:Receivable",
+        AccountType::Asset,
+        "Money owed to you, reimbursements, and client invoices (A/R)",
+    ),
+    (
+        "Assets:Investments",
+        AccountType::Asset,
+        "Stocks, funds, bonds, precious metals, and long-term assets",
+    ),
+    // Liabilities (4)
+    (
+        "Liabilities:Credit-Card",
+        AccountType::Liability,
+        "Credit card balances and revolving credit lines",
+    ),
+    (
+        "Liabilities:Payable",
+        AccountType::Liability,
+        "Unpaid bills, vendor invoices, and short-term obligations (A/P)",
+    ),
+    (
+        "Liabilities:Tax-Payable",
+        AccountType::Liability,
+        "Tax reserves, VAT/sales tax collected, and taxes owed",
+    ),
+    (
+        "Liabilities:Loans",
+        AccountType::Liability,
+        "Personal loans, mortgages, and business financing",
+    ),
+    // Equity (3)
+    (
+        "Equity:Opening-Balances",
+        AccountType::Equity,
+        "Opening balance equity offset",
+    ),
+    (
+        "Equity:Capital",
+        AccountType::Equity,
+        "Owner contributions and paid-in capital",
+    ),
+    (
+        "Equity:Drawings",
+        AccountType::Equity,
+        "Owner withdrawals and personal distributions",
+    ),
+    // Income (5)
+    (
+        "Income:Salary",
+        AccountType::Income,
+        "Employment wages, salary, and bonuses",
+    ),
+    (
+        "Income:Business",
+        AccountType::Income,
+        "Freelance services, client retainers, and product sales",
+    ),
+    (
+        "Income:Investments",
+        AccountType::Income,
+        "Interest, dividends, and realized capital gains",
+    ),
+    (
+        "Income:Reimbursements",
+        AccountType::Income,
+        "Expense repayments, refunds, and rebates",
+    ),
+    (
+        "Income:Other",
+        AccountType::Income,
+        "Gifts, grants, and miscellaneous income",
+    ),
+    // Expenses (11)
+    (
+        "Expenses:Housing",
+        AccountType::Expense,
+        "Rent, workspace, mortgage interest, and property upkeep",
+    ),
+    (
+        "Expenses:Utilities",
+        AccountType::Expense,
+        "Electricity, water, internet, phone, and telecom",
+    ),
+    (
+        "Expenses:Food",
+        AccountType::Expense,
+        "Groceries, dining, and team or client meals",
+    ),
+    (
+        "Expenses:Transport",
+        AccountType::Expense,
+        "Fuel, transit, ride-share, and travel",
+    ),
+    (
+        "Expenses:Health",
+        AccountType::Expense,
+        "Medical care, pharmacy, and insurance",
+    ),
+    (
+        "Expenses:Software",
+        AccountType::Expense,
+        "Subscriptions, SaaS tools, domains, and cloud services",
+    ),
+    (
+        "Expenses:Operations",
+        AccountType::Expense,
+        "Supplies, equipment, COGS/materials, and contractors",
+    ),
+    (
+        "Expenses:Marketing",
+        AccountType::Expense,
+        "Advertising, promotion, and growth spend",
+    ),
+    (
+        "Expenses:Finance",
+        AccountType::Expense,
+        "Bank fees, interest charges, and transfer or FX fees",
+    ),
+    (
+        "Expenses:Tax",
+        AccountType::Expense,
+        "Income tax, business tax, and government levies",
+    ),
+    (
+        "Expenses:General",
+        AccountType::Expense,
+        "Lifestyle, education, and miscellaneous expenses",
+    ),
+];
+
 /// Generates starter account specifications for the chosen template and base currency.
 #[must_use]
 pub fn starter_accounts(template: StarterTemplate, base_currency: &str) -> Vec<StarterAccountSpec> {
     match template {
         StarterTemplate::EmptyLedger => Vec::new(),
-        StarterTemplate::MinimalStarter => {
+        StarterTemplate::StandardUniversal => {
             let currency = base_currency.trim().to_ascii_uppercase();
-            vec![
-                StarterAccountSpec {
-                    path: "Assets:Cash".to_string(),
-                    account_type: AccountType::Asset,
-                    currency_code: Some(currency.clone()),
-                    description: "Cash on hand".to_string(),
-                },
-                StarterAccountSpec {
-                    path: "Assets:Bank".to_string(),
-                    account_type: AccountType::Asset,
-                    currency_code: Some(currency.clone()),
-                    description: "Primary bank account".to_string(),
-                },
-                StarterAccountSpec {
-                    path: "Liabilities:Payable".to_string(),
-                    account_type: AccountType::Liability,
-                    currency_code: Some(currency),
-                    description: "Accounts payable and short-term obligations".to_string(),
-                },
-                StarterAccountSpec {
-                    path: "Equity:Opening-Balances".to_string(),
-                    account_type: AccountType::Equity,
-                    currency_code: None,
-                    description: "Opening balance equity offset".to_string(),
-                },
-                StarterAccountSpec {
-                    path: "Income:General".to_string(),
-                    account_type: AccountType::Income,
-                    currency_code: None,
-                    description: "General revenue and income".to_string(),
-                },
-                StarterAccountSpec {
-                    path: "Expenses:General".to_string(),
-                    account_type: AccountType::Expense,
-                    currency_code: None,
-                    description: "General operating and personal expenses".to_string(),
-                },
-            ]
+            UNIVERSAL_STARTER_CATALOG
+                .iter()
+                .map(|&(path, account_type, description)| StarterAccountSpec {
+                    path: path.to_string(),
+                    account_type,
+                    currency_code: account_type
+                        .is_single_currency_required()
+                        .then(|| currency.clone()),
+                    description: description.to_string(),
+                })
+                .collect()
         }
     }
 }
@@ -313,30 +440,50 @@ mod tests {
 
     #[test]
     fn starter_accounts_respects_template_choice() {
+        use std::collections::HashSet;
+
         assert_specta_type::<StarterTemplate>();
         assert_specta_type::<StarterAccountSpec>();
 
-        let minimal = starter_accounts(StarterTemplate::MinimalStarter, "IDR");
-        assert_eq!(minimal.len(), 6);
+        let universal = starter_accounts(StarterTemplate::StandardUniversal, "idr");
+        assert_eq!(universal.len(), 29);
 
-        let expected = [
-            ("Assets:Cash", AccountType::Asset, Some("IDR")),
-            ("Assets:Bank", AccountType::Asset, Some("IDR")),
-            ("Liabilities:Payable", AccountType::Liability, Some("IDR")),
-            ("Equity:Opening-Balances", AccountType::Equity, None),
-            ("Income:General", AccountType::Income, None),
-            ("Expenses:General", AccountType::Expense, None),
-        ];
-
-        for (spec, (exp_path, exp_type, exp_curr)) in minimal.iter().zip(expected.iter()) {
-            assert_eq!(spec.path, *exp_path);
-            assert_eq!(spec.account_type, *exp_type);
-            assert_eq!(spec.currency_code.as_deref(), *exp_curr);
+        let mut seen = HashSet::new();
+        for spec in &universal {
             assert_ne!(spec.description, "");
             let Ok(parsed) = AccountPath::parse(&spec.path) else {
                 panic!("starter account path '{}' failed validation", spec.path);
             };
-            assert_eq!(parsed.account_type(), *exp_type);
+            assert_eq!(parsed.account_type(), spec.account_type);
+            assert!(
+                seen.insert(parsed.canonical_key()),
+                "duplicate starter account path '{}'",
+                spec.path
+            );
+            if spec.account_type.is_single_currency_required() {
+                assert_eq!(spec.currency_code.as_deref(), Some("IDR"));
+            } else {
+                assert_eq!(spec.currency_code, None);
+            }
+        }
+
+        for required in [
+            "Assets:Cash",
+            "Assets:Bank:Checking",
+            "Assets:Receivable",
+            "Liabilities:Credit-Card",
+            "Liabilities:Payable",
+            "Equity:Opening-Balances",
+            "Equity:Capital",
+            "Income:Salary",
+            "Income:Business",
+            "Expenses:Operations",
+            "Expenses:General",
+        ] {
+            assert!(
+                universal.iter().any(|spec| spec.path == required),
+                "missing expected universal starter account '{required}'"
+            );
         }
 
         let empty = starter_accounts(StarterTemplate::EmptyLedger, "IDR");

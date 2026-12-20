@@ -22,10 +22,26 @@ import {
   type LedgerMutated,
   type SessionTimeoutWarning,
   type VaultLocked,
+  type VaultSettings_Serialize,
 } from "@/lib/bindings";
 import { queryClient } from "@/lib/queryClient";
 import { useSessionStore } from "@/stores/sessionStore";
 import { useUiStore } from "@/stores/uiStore";
+
+const TEST_SETTINGS: VaultSettings_Serialize = {
+  baseCurrency: "IDR",
+  fiscalYearStartMonth: 1,
+  dateFormat: "YYYY-MM-DD",
+  timeoutSeconds: 900,
+  lockOnMinimize: false,
+  lockOnSuspend: false,
+  accountingPolicy: "FlexiblePersonal",
+  lockBeforeDate: null,
+  defaultEntryMode: "Quick",
+  density: "Compact",
+  animationLevel: "Full",
+  privacyModeDefault: false,
+};
 
 const UNLOCKED_SESSION = {
   vaultId: "vault-1",
@@ -34,12 +50,9 @@ const UNLOCKED_SESSION = {
   baseCurrency: "IDR",
   timeoutSeconds: 900,
   accountCount: 6,
+  settings: TEST_SETTINGS,
 };
 
-/**
- * Mounts the root-level session bridge together with the shell, mirroring the
- * production composition in `App.tsx` where the bridge lives above `AppShell`.
- */
 function SessionBridgeShell({ children }: { children: ReactNode }) {
   useSessionBridge();
   return <AppShell>{children}</AppShell>;
@@ -166,12 +179,10 @@ describe("Utilitarian App Shell", () => {
     fireEvent.keyDown(window, { key: "k", ctrlKey: true });
     expect(useUiStore.getState().commandPaletteOpen).toBe(true);
 
-    // G chord is suppressed while Command Palette is open
     fireEvent.keyDown(window, { key: "g" });
     fireEvent.keyDown(window, { key: "a" });
     expect(useUiStore.getState().activeRoute).toBe("overview");
 
-    // Closing Command Palette re-enables G navigation chords
     fireEvent.keyDown(window, { key: "k", ctrlKey: true });
     expect(useUiStore.getState().commandPaletteOpen).toBe(false);
 
@@ -203,7 +214,6 @@ describe("Utilitarian App Shell", () => {
       expect(searchInput).toHaveFocus();
     });
 
-    // Tab stays trapped on the combobox input and option buttons carry tabIndex={-1}
     const firstOption = screen.getAllByRole("option")[0];
     expect(firstOption).toHaveAttribute("tabindex", "-1");
     await user.tab();
@@ -401,24 +411,23 @@ describe("Utilitarian App Shell", () => {
     act(() => {
       mutatedCallback?.({ payload: { affectedAccounts: ["Assets:Cash"], mutationKind: "post" } });
     });
-    expect(invalidateSpy).toHaveBeenCalledTimes(1);
+    expect(invalidateSpy).toHaveBeenCalledWith({ queryKey: ["ledger"] });
+    expect(invalidateSpy).toHaveBeenCalledWith({ queryKey: ["accounts"] });
+    expect(invalidateSpy).toHaveBeenCalledWith({ queryKey: ["reports"] });
+    expect(invalidateSpy).not.toHaveBeenCalledWith({ queryKey: ["currencies"] });
 
-    // First pointer activity sends heartbeat & clears timeout warning
     fireEvent.pointerDown(window);
     expect(heartbeatSpy).toHaveBeenCalledTimes(1);
     expect(useSessionStore.getState().warningSeconds).toBeNull();
 
-    // Activity within 5s throttle window does not fire another IPC call
     nowSpy.mockReturnValue(12_000);
     fireEvent.keyDown(window, { key: "Enter" });
     expect(heartbeatSpy).toHaveBeenCalledTimes(1);
 
-    // Activity after 5s throttle window fires next heartbeat
     nowSpy.mockReturnValue(16_000);
     fireEvent.keyDown(window, { key: "Enter" });
     expect(heartbeatSpy).toHaveBeenCalledTimes(2);
 
-    // Locking and re-unlocking within 5s resets throttle so first activity fires immediately
     act(() => {
       useSessionStore.getState().clearSensitiveState("Manual");
     });
@@ -518,32 +527,27 @@ describe("Utilitarian App Shell", () => {
     expect(useUiStore.getState().entryComposerOpen).toBe(true);
     expect(useUiStore.getState().entryComposerNonce).toBe(1);
 
-    // Pressing N or G while entryComposerOpen is true is suppressed
     fireEvent.keyDown(window, { key: "N" });
     expect(useUiStore.getState().entryComposerNonce).toBe(1);
     fireEvent.keyDown(window, { key: "g" });
     fireEvent.keyDown(window, { key: "a" });
     expect(useUiStore.getState().activeRoute).toBe("overview");
 
-    // Closing composer re-enables N
     useUiStore.getState().closeEntryComposer();
     fireEvent.keyDown(window, { key: "N" });
     expect(useUiStore.getState().entryComposerOpen).toBe(true);
     expect(useUiStore.getState().entryComposerNonce).toBe(2);
     useUiStore.getState().closeEntryComposer();
 
-    // Modifiers do not trigger entry composer
     fireEvent.keyDown(window, { key: "n", ctrlKey: true });
     fireEvent.keyDown(window, { key: "n", altKey: true });
     fireEvent.keyDown(window, { key: "n", metaKey: true });
     expect(useUiStore.getState().entryComposerNonce).toBe(2);
 
-    // Completing/cancelling a G chord with N does not trigger entry composer
     fireEvent.keyDown(window, { key: "g" });
     fireEvent.keyDown(window, { key: "n" });
     expect(useUiStore.getState().entryComposerNonce).toBe(2);
 
-    // Suppressed when Command Palette or Vault Manager is open
     useUiStore.getState().setCommandPaletteOpen(true);
     fireEvent.keyDown(window, { key: "n" });
     expect(useUiStore.getState().entryComposerNonce).toBe(2);
@@ -554,7 +558,6 @@ describe("Utilitarian App Shell", () => {
     expect(useUiStore.getState().entryComposerNonce).toBe(2);
     useUiStore.getState().setVaultManagerOpen(false);
 
-    // Suppressed inside input and contenteditable targets
     const input = screen.getByLabelText("Ledger filter");
     input.focus();
     fireEvent.keyDown(input, { key: "n" });
@@ -565,7 +568,6 @@ describe("Utilitarian App Shell", () => {
     fireEvent.keyDown(editable, { key: "n" });
     expect(useUiStore.getState().entryComposerNonce).toBe(2);
 
-    // Suppressed when any modal dialog is open
     const modal = document.createElement("div");
     modal.setAttribute("role", "dialog");
     document.body.appendChild(modal);
@@ -578,8 +580,7 @@ describe("Utilitarian App Shell", () => {
     }
   });
 
-  it("topbar_new_entry_button_and_statusline_live_telemetry", async () => {
-    const user = userEvent.setup();
+  it("topbar_omits_new_entry_button_and_statusline_live_telemetry", async () => {
     const liveAccounts: AccountListItem_Serialize[] = Array.from({ length: 9 }, (_, index) => ({
       id: `acc-${index}`,
       path: `Assets:Bank:Acct${index}`,
@@ -587,23 +588,25 @@ describe("Utilitarian App Shell", () => {
       currencyCode: "IDR",
       description: "",
       isSystem: false,
+      isPlaceholder: false,
       isArchived: false,
+      childCount: 0,
       createdAt: "2026-01-01T00:00:00Z",
       balances: [],
+      rollupBalances: [],
+      rollupBaseTotalMinor: null,
       postingCount: 0,
       lastActivityDate: null,
     }));
 
-    vi.spyOn(commands, "listAccounts").mockResolvedValue({
-      status: "ok",
-      data: liveAccounts,
-    });
-    const queryEntriesSpy = vi.spyOn(commands, "queryEntries").mockResolvedValue({
+    const telemetrySpy = vi.spyOn(commands, "getVaultTelemetry").mockResolvedValue({
       status: "ok",
       data: {
-        items: [],
-        totalCount: 0,
         booksBalanced: false,
+        driftCurrencies: ["USD"],
+        accountCount: liveAccounts.length,
+        dueScheduledCount: 0,
+        entryCount: 0,
       },
     });
 
@@ -614,22 +617,19 @@ describe("Utilitarian App Shell", () => {
       </QueryClientProvider>,
     );
 
-    const newEntryButton = screen.getByRole("button", { name: "New Journal Entry" });
-    await user.click(newEntryButton);
-
-    expect(useUiStore.getState().activeRoute).toBe("overview");
-    expect(useUiStore.getState().entryComposerOpen).toBe(true);
-    expect(useUiStore.getState().entryComposerNonce).toBe(1);
+    expect(screen.queryByRole("button", { name: "New Journal Entry" })).not.toBeInTheDocument();
 
     expect(await screen.findByText("ACCOUNTS: 9")).toBeInTheDocument();
     expect(await screen.findByText("BOOKS: DRIFT DETECTED")).toBeInTheDocument();
 
-    queryEntriesSpy.mockResolvedValue({
+    telemetrySpy.mockResolvedValue({
       status: "ok",
       data: {
-        items: [],
-        totalCount: 0,
         booksBalanced: true,
+        driftCurrencies: [],
+        accountCount: liveAccounts.length,
+        dueScheduledCount: 0,
+        entryCount: 0,
       },
     });
 
@@ -666,5 +666,67 @@ describe("Utilitarian App Shell", () => {
     expect(useUiStore.getState().activeRoute).toBe("accounts");
     expect(useUiStore.getState().createAccountRequestNonce).toBe(1);
     expect(useUiStore.getState().commandPaletteOpen).toBe(false);
+  });
+
+  it("sidebar_collapse_preserves_mounted_nav_buttons_without_remounting", async () => {
+    const user = userEvent.setup();
+    render(<Sidebar />);
+
+    const overviewButtonBefore = screen.getByRole("button", { name: "Overview" });
+    const collapseButton = screen.getByRole("button", { name: "Collapse sidebar" });
+
+    await user.click(collapseButton);
+    expect(useUiStore.getState().sidebarCollapsed).toBe(true);
+
+    const overviewButtonAfter = screen.getByRole("button", { name: "Overview" });
+    expect(overviewButtonAfter).toBe(overviewButtonBefore);
+  });
+
+  it("session_bridge_locks_ui_on_vault_locked_heartbeat_or_query_error", async () => {
+    vi.spyOn(events.vaultLocked, "listen").mockResolvedValue(() => {});
+    vi.spyOn(events.sessionTimeoutWarning, "listen").mockResolvedValue(() => {});
+    vi.spyOn(events.ledgerMutated, "listen").mockResolvedValue(() => {});
+
+    const heartbeatSpy = vi
+      .spyOn(commands, "heartbeatActivity")
+      .mockResolvedValueOnce({ status: "ok", data: null })
+      .mockResolvedValueOnce({ status: "error", error: { code: "VaultLocked" } });
+    const nowSpy = vi.spyOn(Date, "now");
+    nowSpy.mockReturnValue(20_000);
+
+    render(
+      <SessionBridgeShell>
+        <div data-testid="active-workspace">Active</div>
+      </SessionBridgeShell>,
+    );
+
+    // Wheel scrolling registers user activity.
+    fireEvent.wheel(window);
+    expect(heartbeatSpy).toHaveBeenCalledTimes(1);
+    expect(useSessionStore.getState().status).toBe("unlocked");
+
+    // When backend heartbeat reports VaultLocked, frontend immediately locks and clears cache.
+    nowSpy.mockReturnValue(26_000);
+    fireEvent.pointerMove(window);
+    await waitFor(() => {
+      expect(useSessionStore.getState().status).toBe("locked");
+    });
+    expect(useSessionStore.getState().lockReason).toBe("Timeout");
+
+    // Re-unlock and verify any QueryCache VaultLocked error also immediately locks UI.
+    act(() => {
+      useSessionStore.getState().setUnlocked(UNLOCKED_SESSION);
+    });
+    await queryClient
+      .fetchQuery({
+        queryKey: ["reports", "lock-sync-test"],
+        queryFn: async () => {
+          throw new Error("Vault is locked. Unlock the vault to continue.");
+        },
+      })
+      .catch(() => {});
+
+    expect(useSessionStore.getState().status).toBe("locked");
+    expect(useSessionStore.getState().lockReason).toBe("Timeout");
   });
 });

@@ -11,10 +11,6 @@ export interface PasswordStrengthResult {
   meetsMinimum: boolean;
 }
 
-/**
- * Evaluates vault master passphrase strength (0..4) using length, unique-character
- * diversity, and character-class entropy without sending secrets off-device.
- */
 export function evaluatePasswordStrength(password: string): PasswordStrengthResult {
   const length = Array.from(password).length;
   if (length < MIN_VAULT_PASSWORD_LENGTH) {

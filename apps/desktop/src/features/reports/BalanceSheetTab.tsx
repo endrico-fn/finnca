@@ -1,14 +1,17 @@
 import { CheckCircle2, XCircle } from "lucide-react";
 import { AccountPathDisplay, Badge, Panel, PanelHeader } from "@/components/ui";
-import type { BalanceSheetReport_Serialize, StatementLine_Serialize } from "@/lib/bindings";
+import type { BalanceSheetReport_Serialize } from "@/lib/bindings";
 import { cn } from "@/lib/cn";
+import { formatDisplayDate } from "@/lib/dates";
 import { formatMinorMoney } from "@/lib/format";
+import { useUiStore } from "@/stores/uiStore";
 import {
   computeShareRatio,
   ReportErrorAlert,
   ReportKpiCard,
   ReportLoadingState,
 } from "./ReportPrimitives";
+import { StatementSectionTable } from "./StatementSectionTable";
 
 export interface BalanceSheetTabProps {
   report?: BalanceSheetReport_Serialize;
@@ -17,137 +20,12 @@ export interface BalanceSheetTabProps {
   errorMessage?: string;
   onRetry: () => void;
   privacyMode: boolean;
+  searchQuery?: string;
+  groupByParent?: boolean;
+  hideZeroBalances?: boolean;
   onDrilldownPath: (accountPath: string) => void;
 }
 
-interface BalanceSectionProps {
-  title: string;
-  lines: readonly StatementLine_Serialize[];
-  emptyText: string;
-  totalLabel: string;
-  totalMinor: number;
-  baseCurrency: string;
-  baseSymbol: string;
-  baseExponent: number;
-  privacyMode: boolean;
-  onDrilldownPath: (accountPath: string) => void;
-}
-
-function BalanceSection({
-  title,
-  lines,
-  emptyText,
-  totalLabel,
-  totalMinor,
-  baseCurrency,
-  baseSymbol,
-  baseExponent,
-  privacyMode,
-  onDrilldownPath,
-}: BalanceSectionProps) {
-  return (
-    <Panel className="overflow-hidden">
-      <PanelHeader
-        title={
-          <span className="inline-flex items-center gap-2">
-            <span>{title}</span>
-            <Badge tone="neutral" mono size="xs">
-              {lines.length}
-            </Badge>
-          </span>
-        }
-        actions={
-          <span className="font-mono text-xs font-semibold text-ink tabular-nums">
-            {formatMinorMoney(totalMinor, baseExponent, baseSymbol, { privacyBlur: privacyMode })}
-          </span>
-        }
-      />
-
-      <div className="overflow-x-auto">
-        <table className="w-full border-collapse text-left text-xs">
-          <thead>
-            <tr className="border-b border-hairline bg-elevated/45 font-mono text-[10px] uppercase tracking-wider text-ink-muted">
-              <th className="px-4 py-2 font-medium">Account Path</th>
-              <th className="w-20 px-2.5 py-2 text-right font-medium">Share</th>
-              <th className="w-28 px-2.5 py-2 text-right font-medium">Native</th>
-              <th className="w-32 px-4 py-2 text-right font-medium">Base ({baseCurrency})</th>
-            </tr>
-          </thead>
-          <tbody className="divide-y divide-hairline">
-            {lines.map((line) => {
-              const showNative =
-                line.nativeCurrency &&
-                line.nativeCurrency !== baseCurrency &&
-                line.nativeMinor !== null &&
-                line.nativeExponent !== null &&
-                line.nativeSymbol !== null;
-              const share = computeShareRatio(
-                Math.abs(line.baseMinor),
-                Math.abs(totalMinor),
-                privacyMode,
-              );
-
-              return (
-                <tr
-                  key={line.path}
-                  onClick={() => onDrilldownPath(line.path)}
-                  className="cursor-pointer transition-colors hover:bg-hover/60"
-                >
-                  <td className="px-4 py-2">
-                    <AccountPathDisplay path={line.path} compact />
-                  </td>
-                  <td className="px-2.5 py-2 text-right font-mono text-[11px] text-ink-muted tabular-nums">
-                    {share.label}
-                  </td>
-                  <td className="px-2.5 py-2 text-right font-mono text-[11px] text-ink-muted tabular-nums">
-                    {showNative &&
-                    line.nativeMinor !== null &&
-                    line.nativeExponent !== null &&
-                    line.nativeSymbol !== null
-                      ? formatMinorMoney(line.nativeMinor, line.nativeExponent, line.nativeSymbol, {
-                          privacyBlur: privacyMode,
-                        })
-                      : "—"}
-                  </td>
-                  <td className="px-4 py-2 text-right font-mono font-medium text-ink tabular-nums">
-                    {formatMinorMoney(line.baseMinor, baseExponent, baseSymbol, {
-                      privacyBlur: privacyMode,
-                    })}
-                  </td>
-                </tr>
-              );
-            })}
-            {lines.length === 0 && (
-              <tr>
-                <td colSpan={4} className="px-4 py-5 text-center text-xs text-ink-muted">
-                  {emptyText}
-                </td>
-              </tr>
-            )}
-          </tbody>
-          <tfoot>
-            <tr className="border-t border-hairline-strong bg-canvas/55 font-medium">
-              <td colSpan={3} className="px-4 py-2 text-ink">
-                {totalLabel}
-              </td>
-              <td className="px-4 py-2 text-right font-mono text-ink tabular-nums">
-                {formatMinorMoney(totalMinor, baseExponent, baseSymbol, {
-                  privacyBlur: privacyMode,
-                })}
-              </td>
-            </tr>
-          </tfoot>
-        </table>
-      </div>
-    </Panel>
-  );
-}
-
-/**
- * Multi-currency point-in-time Balance Sheet laid out side-by-side
- * (`Assets | Liabilities & Equity`) with virtual retained earnings,
- * current-year net income, currency translation adjustment, and `A = L + E` verification.
- */
 export function BalanceSheetTab({
   report,
   isLoading,
@@ -155,8 +33,25 @@ export function BalanceSheetTab({
   errorMessage,
   onRetry,
   privacyMode,
+  searchQuery = "",
+  groupByParent = false,
+  hideZeroBalances = false,
   onDrilldownPath,
 }: BalanceSheetTabProps) {
+  const dateFormat = useUiStore((state) => state.dateFormat);
+  const normalizedSearch = searchQuery.trim().toLowerCase();
+  const filteredEquityLines = report
+    ? report.equityLines.filter((line) => {
+        if (hideZeroBalances && line.baseMinor === 0) {
+          return false;
+        }
+        if (normalizedSearch.length > 0 && !line.path.toLowerCase().includes(normalizedSearch)) {
+          return false;
+        }
+        return true;
+      })
+    : [];
+
   const totalEquityAllMinor = report
     ? report.totalLiabilitiesAndEquityMinor - report.totalLiabilitiesMinor
     : 0;
@@ -165,7 +60,7 @@ export function BalanceSheetTab({
     : null;
 
   return (
-    <div className="space-y-3.5">
+    <div className="flex min-h-0 flex-1 flex-col gap-[var(--space-section-gap)]">
       {isError && (
         <ReportErrorAlert
           message={errorMessage ?? "Failed to compute Balance Sheet."}
@@ -175,7 +70,7 @@ export function BalanceSheetTab({
 
       {report && (
         <>
-          <div className="grid grid-cols-2 gap-2.5 lg:grid-cols-4">
+          <div className="grid shrink-0 grid-cols-2 gap-[var(--space-section-gap)] lg:grid-cols-4">
             <ReportKpiCard
               label="Total Assets"
               value={formatMinorMoney(
@@ -210,7 +105,7 @@ export function BalanceSheetTab({
                 showSign: true,
                 privacyBlur: privacyMode,
               })}
-              subtitle={`FY Start: ${report.fiscalYearStart}`}
+              subtitle={`FY Start: ${formatDisplayDate(report.fiscalYearStart, dateFormat)}`}
             />
 
             <ReportKpiCard
@@ -236,13 +131,12 @@ export function BalanceSheetTab({
                   )}
                 </Badge>
               }
-              subtitle={`As of ${report.asOfDate}`}
+              subtitle={`As of ${formatDisplayDate(report.asOfDate, dateFormat)}`}
             />
           </div>
 
-          {/* Classic Side-by-Side Accounting Layout: Assets | Liabilities + Equity */}
-          <div className="grid grid-cols-1 items-start gap-3.5 lg:grid-cols-2">
-            <BalanceSection
+          <div className="grid min-h-0 flex-1 grid-cols-1 gap-[var(--space-section-gap)] lg:grid-cols-2">
+            <StatementSectionTable
               title="Assets"
               lines={report.assetLines}
               emptyText="No posted Asset balances as of this date."
@@ -251,26 +145,37 @@ export function BalanceSheetTab({
               baseCurrency={report.baseCurrency}
               baseSymbol={report.baseSymbol}
               baseExponent={report.baseExponent}
+              compactPaths
               privacyMode={privacyMode}
+              searchQuery={searchQuery}
+              groupByParent={groupByParent}
+              hideZeroBalances={hideZeroBalances}
               onDrilldownPath={onDrilldownPath}
             />
 
-            <div className="space-y-3.5">
-              <BalanceSection
-                title="Liabilities"
-                lines={report.liabilityLines}
-                emptyText="No posted Liability balances as of this date."
-                totalLabel="Total Liabilities"
-                totalMinor={report.totalLiabilitiesMinor}
-                baseCurrency={report.baseCurrency}
-                baseSymbol={report.baseSymbol}
-                baseExponent={report.baseExponent}
-                privacyMode={privacyMode}
-                onDrilldownPath={onDrilldownPath}
-              />
+            <div className="flex min-h-0 flex-col gap-[var(--space-section-gap)]">
+              <div className="flex min-h-0 flex-1 flex-col">
+                <StatementSectionTable
+                  title="Liabilities"
+                  lines={report.liabilityLines}
+                  emptyText="No posted Liability balances as of this date."
+                  totalLabel="Total Liabilities"
+                  totalMinor={report.totalLiabilitiesMinor}
+                  baseCurrency={report.baseCurrency}
+                  baseSymbol={report.baseSymbol}
+                  baseExponent={report.baseExponent}
+                  compactPaths
+                  privacyMode={privacyMode}
+                  searchQuery={searchQuery}
+                  groupByParent={groupByParent}
+                  hideZeroBalances={hideZeroBalances}
+                  onDrilldownPath={onDrilldownPath}
+                />
+              </div>
 
-              <Panel className="overflow-hidden">
+              <Panel className="flex min-h-0 flex-1 flex-col overflow-hidden">
                 <PanelHeader
+                  className="shrink-0"
                   title="Equity, Retained Earnings & FX Translation"
                   actions={
                     <span className="font-mono text-xs font-semibold text-ink tabular-nums">
@@ -283,27 +188,29 @@ export function BalanceSheetTab({
                     </span>
                   }
                 />
-                <div className="overflow-x-auto">
+                <div className="min-h-0 flex-1 overflow-auto">
                   <table className="w-full border-collapse text-left text-xs">
-                    <thead>
-                      <tr className="border-b border-hairline bg-elevated/45 font-mono text-[10px] uppercase tracking-wider text-ink-muted">
-                        <th className="px-4 py-2 font-medium">Line Item / Account</th>
-                        <th className="w-36 px-4 py-2 text-right font-medium">
+                    <thead className="sticky top-0 z-10 bg-elevated">
+                      <tr className="border-b border-hairline font-mono text-[10px] uppercase tracking-wider text-ink-muted">
+                        <th className="px-[var(--space-cell-x)] py-[var(--space-cell-y)] font-medium">
+                          Line Item / Account
+                        </th>
+                        <th className="w-36 px-[var(--space-cell-x)] py-[var(--space-cell-y)] text-right font-medium">
                           Amount ({report.baseCurrency})
                         </th>
                       </tr>
                     </thead>
                     <tbody className="divide-y divide-hairline">
-                      {report.equityLines.map((line) => (
+                      {filteredEquityLines.map((line) => (
                         <tr
                           key={line.path}
                           onClick={() => onDrilldownPath(line.path)}
                           className="cursor-pointer transition-colors hover:bg-hover/60"
                         >
-                          <td className="px-4 py-2">
+                          <td className="px-[var(--space-cell-x)] py-[var(--space-cell-y)]">
                             <AccountPathDisplay path={line.path} compact />
                           </td>
-                          <td className="px-4 py-2 text-right font-mono font-medium text-ink tabular-nums">
+                          <td className="px-[var(--space-cell-x)] py-[var(--space-cell-y)] text-right font-mono font-medium text-ink tabular-nums">
                             {formatMinorMoney(
                               line.baseMinor,
                               report.baseExponent,
@@ -313,69 +220,89 @@ export function BalanceSheetTab({
                           </td>
                         </tr>
                       ))}
-                      <tr className="bg-canvas/25">
-                        <td className="px-4 py-2 text-ink-secondary">
-                          Virtual Retained Earnings (Prior Fiscal Years)
-                        </td>
-                        <td className="px-4 py-2 text-right font-mono text-ink tabular-nums">
-                          {formatMinorMoney(
-                            report.retainedEarningsMinor,
-                            report.baseExponent,
-                            report.baseSymbol,
-                            { showSign: true, privacyBlur: privacyMode },
-                          )}
-                        </td>
-                      </tr>
-                      <tr className="bg-canvas/25">
-                        <td className="px-4 py-2 text-ink-secondary">
-                          Current Period Net Income ({report.fiscalYearStart} .. {report.asOfDate})
-                        </td>
-                        <td
-                          className={cn(
-                            "px-4 py-2 text-right font-mono tabular-nums",
-                            privacyMode
-                              ? "text-ink-muted"
-                              : report.currentPeriodNetIncomeMinor >= 0
-                                ? "text-positive"
-                                : "text-negative",
-                          )}
-                        >
-                          {formatMinorMoney(
-                            report.currentPeriodNetIncomeMinor,
-                            report.baseExponent,
-                            report.baseSymbol,
-                            { showSign: true, privacyBlur: privacyMode },
-                          )}
-                        </td>
-                      </tr>
-                      <tr className="bg-canvas/25">
-                        <td className="px-4 py-2 text-ink-secondary">
-                          Currency Translation Adjustment (Unrealized FX)
-                        </td>
-                        <td className="px-4 py-2 text-right font-mono text-ink-secondary tabular-nums">
-                          {formatMinorMoney(
-                            report.translationAdjustmentMinor,
-                            report.baseExponent,
-                            report.baseSymbol,
-                            { showSign: true, privacyBlur: privacyMode },
-                          )}
-                        </td>
-                      </tr>
+                      {filteredEquityLines.length === 0 &&
+                        normalizedSearch.length > 0 &&
+                        !"retained earnings translation".includes(normalizedSearch) && (
+                          <tr>
+                            <td colSpan={2} className="px-4 py-4 text-center text-ink-muted">
+                              No equity lines match your filter.
+                            </td>
+                          </tr>
+                        )}
+                      {(!normalizedSearch ||
+                        "retained earnings virtual".includes(normalizedSearch)) && (
+                        <tr className="bg-canvas/25">
+                          <td className="px-[var(--space-cell-x)] py-[var(--space-cell-y)] text-ink-secondary">
+                            Virtual Retained Earnings (Prior Fiscal Years)
+                          </td>
+                          <td className="px-[var(--space-cell-x)] py-[var(--space-cell-y)] text-right font-mono text-ink tabular-nums">
+                            {formatMinorMoney(
+                              report.retainedEarningsMinor,
+                              report.baseExponent,
+                              report.baseSymbol,
+                              { showSign: true, privacyBlur: privacyMode },
+                            )}
+                          </td>
+                        </tr>
+                      )}
+                      {(!normalizedSearch ||
+                        "current period net income".includes(normalizedSearch)) && (
+                        <tr className="bg-canvas/25">
+                          <td className="px-[var(--space-cell-x)] py-[var(--space-cell-y)] text-ink-secondary">
+                            Current Period Net Income (
+                            {formatDisplayDate(report.fiscalYearStart, dateFormat)} ..{" "}
+                            {formatDisplayDate(report.asOfDate, dateFormat)})
+                          </td>
+                          <td
+                            className={cn(
+                              "px-[var(--space-cell-x)] py-[var(--space-cell-y)] text-right font-mono tabular-nums",
+                              privacyMode
+                                ? "text-ink-muted"
+                                : report.currentPeriodNetIncomeMinor >= 0
+                                  ? "text-positive"
+                                  : "text-negative",
+                            )}
+                          >
+                            {formatMinorMoney(
+                              report.currentPeriodNetIncomeMinor,
+                              report.baseExponent,
+                              report.baseSymbol,
+                              { showSign: true, privacyBlur: privacyMode },
+                            )}
+                          </td>
+                        </tr>
+                      )}
+                      {(!normalizedSearch ||
+                        "currency translation adjustment unrealized fx".includes(
+                          normalizedSearch,
+                        )) && (
+                        <tr className="bg-canvas/25">
+                          <td className="px-[var(--space-cell-x)] py-[var(--space-cell-y)] text-ink-secondary">
+                            Currency Translation Adjustment (Unrealized FX)
+                          </td>
+                          <td className="px-[var(--space-cell-x)] py-[var(--space-cell-y)] text-right font-mono text-ink-secondary tabular-nums">
+                            {formatMinorMoney(
+                              report.translationAdjustmentMinor,
+                              report.baseExponent,
+                              report.baseSymbol,
+                              { showSign: true, privacyBlur: privacyMode },
+                            )}
+                          </td>
+                        </tr>
+                      )}
                     </tbody>
-                    <tfoot>
-                      <tr className="border-t border-hairline-strong bg-canvas/55 font-medium">
-                        <td className="px-4 py-2 text-ink">Total Liabilities & Equity</td>
-                        <td className="px-4 py-2 text-right font-mono text-ink tabular-nums">
-                          {formatMinorMoney(
-                            report.totalLiabilitiesAndEquityMinor,
-                            report.baseExponent,
-                            report.baseSymbol,
-                            { privacyBlur: privacyMode },
-                          )}
-                        </td>
-                      </tr>
-                    </tfoot>
                   </table>
+                </div>
+                <div className="flex shrink-0 items-center justify-between border-t border-hairline-strong bg-canvas/70 px-4 py-2 text-xs font-medium">
+                  <span className="text-ink">Total Liabilities & Equity</span>
+                  <span className="font-mono text-ink tabular-nums">
+                    {formatMinorMoney(
+                      report.totalLiabilitiesAndEquityMinor,
+                      report.baseExponent,
+                      report.baseSymbol,
+                      { privacyBlur: privacyMode },
+                    )}
+                  </span>
                 </div>
               </Panel>
             </div>

@@ -318,16 +318,16 @@ pub(crate) fn compile_rule_regex(pattern: &str) -> Result<Regex, FinncaError> {
 }
 
 fn ensure_target_account_valid(conn: &Connection, account_id: &str) -> Result<(), FinncaError> {
-    let row_opt: Option<(String, i64, i64)> = conn
+    let row_opt: Option<(String, i64, i64, i64)> = conn
         .query_row(
-            "SELECT path, is_system, is_archived FROM accounts WHERE id = ?1",
+            "SELECT path, is_system, is_archived, is_placeholder FROM accounts WHERE id = ?1",
             params![account_id],
-            |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
+            |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?)),
         )
         .optional()
         .map_err(|err| map_sqlite_error("failed to validate rule target account", &err))?;
 
-    let Some((path, is_system, is_archived)) = row_opt else {
+    let Some((path, is_system, is_archived, is_placeholder)) = row_opt else {
         return Err(FinncaError::AccountNotFound {
             id: account_id.to_string(),
         });
@@ -336,6 +336,12 @@ fn ensure_target_account_valid(conn: &Connection, account_id: &str) -> Result<()
         return Err(FinncaError::InvalidAccountPath {
             path,
             reason: "system accounts cannot be rule targets".to_string(),
+        });
+    }
+    if is_placeholder != 0 {
+        return Err(FinncaError::InvalidAccountPath {
+            path,
+            reason: "placeholder group accounts cannot be rule targets".to_string(),
         });
     }
     if is_archived != 0 {

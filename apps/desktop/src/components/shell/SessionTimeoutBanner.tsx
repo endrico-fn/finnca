@@ -5,16 +5,13 @@ import { performManualLock } from "@/hooks/useSessionBridge";
 import { commands } from "@/lib/bindings";
 import { formatCountdown } from "@/lib/format";
 import { DURATION_FAST, EASE_IN_EXPO, EASE_OUT_EXPO } from "@/lib/motion";
+import { clearSessionOnLock } from "@/lib/queryClient";
 import { useSessionStore } from "@/stores/sessionStore";
 
 export interface SessionTimeoutBannerProps {
   onLock?: () => void | Promise<void>;
 }
 
-/**
- * Smooth amber countdown banner warning the user before idle auto-lock wipes
- * the active decrypted vault session.
- */
 export function SessionTimeoutBanner({ onLock }: SessionTimeoutBannerProps) {
   const status = useSessionStore((state) => state.status);
   const warningSeconds = useSessionStore((state) => state.warningSeconds);
@@ -25,10 +22,13 @@ export function SessionTimeoutBanner({ onLock }: SessionTimeoutBannerProps) {
   const handleStayUnlocked = async () => {
     setWarningSeconds(null);
     try {
-      await commands.heartbeatActivity();
-    } catch {
-      // Safe no-op outside Tauri host.
-    }
+      const result = await commands.heartbeatActivity();
+      if (result?.status === "error" && result.error.code === "VaultLocked") {
+        clearSessionOnLock("Timeout");
+        return;
+      }
+      useSessionStore.getState().touchActivity();
+    } catch {}
   };
 
   const handleLockNow = () => {

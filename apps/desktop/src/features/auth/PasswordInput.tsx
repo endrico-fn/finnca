@@ -6,9 +6,6 @@ import { evaluatePasswordStrength, type PasswordStrengthScore } from "./password
 
 export type PasswordInputProps = Omit<InputProps, "type" | "trailingSlot">;
 
-/**
- * Masked passphrase input with an inline reveal/hide toggle button.
- */
 export function PasswordInput({ ref, ...props }: PasswordInputProps) {
   const [visible, setVisible] = useState(false);
 
@@ -59,9 +56,6 @@ export interface PasswordStrengthMeterProps {
   className?: string;
 }
 
-/**
- * Segmented four-bar passphrase strength meter rendered strictly with centered semantic tokens.
- */
 export function PasswordStrengthMeter({ password, className }: PasswordStrengthMeterProps) {
   const strength = evaluatePasswordStrength(password);
 

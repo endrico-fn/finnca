@@ -3,22 +3,37 @@ import { act, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
-  AccountInspectorDrawer,
+  AccountRegisterView,
   RECONCILIATION_QUERY_KEY,
   ReconcileStatementModal,
   reconciliationHistoryQueryKey,
   reconciliationSessionQueryKey,
 } from "@/features/accounts";
 import {
-  type AccountDetail_Serialize,
-  type CurrencyDef,
+  type AccountRegisterResponse_Serialize,
   commands,
   type ReconciliationRecord,
   type ReconciliationSession_Serialize,
+  type VaultSettings_Serialize,
 } from "@/lib/bindings";
 import { queryClient } from "@/lib/queryClient";
 import { useSessionStore } from "@/stores/sessionStore";
 import { useUiStore } from "@/stores/uiStore";
+
+const TEST_SETTINGS: VaultSettings_Serialize = {
+  baseCurrency: "USD",
+  fiscalYearStartMonth: 1,
+  dateFormat: "YYYY-MM-DD",
+  timeoutSeconds: 900,
+  lockOnMinimize: false,
+  lockOnSuspend: false,
+  accountingPolicy: "FlexiblePersonal",
+  lockBeforeDate: null,
+  defaultEntryMode: "Quick",
+  density: "Compact",
+  animationLevel: "Full",
+  privacyModeDefault: false,
+};
 
 const SAMPLE_SESSION: ReconciliationSession_Serialize = {
   accountId: "acc-checking",
@@ -70,10 +85,6 @@ const SAMPLE_HISTORY: ReconciliationRecord[] = [
   },
 ];
 
-const CURRENCIES_MAP = new Map<string, CurrencyDef>([
-  ["USD", { code: "USD", name: "US Dollar", symbol: "$", exponent: 2, isCustom: false }],
-]);
-
 describe("ReconcileStatementModal & Inspector Wiring", () => {
   beforeEach(() => {
     queryClient.clear();
@@ -87,6 +98,7 @@ describe("ReconcileStatementModal & Inspector Wiring", () => {
         baseCurrency: "USD",
         timeoutSeconds: 900,
         accountCount: 4,
+        settings: TEST_SETTINGS,
       },
       vaults: [],
       activeVaultId: "vault-1",
@@ -160,7 +172,7 @@ describe("ReconcileStatementModal & Inspector Wiring", () => {
 
     expect(await screen.findByText("Client retainer")).toBeInTheDocument();
     expect(screen.getByText("$1,000.00")).toBeInTheDocument();
-    // Cleared posting ($500.00) is pre-selected -> Selected Total = $1,500.00
+
     expect(screen.getByText("$1,500.00")).toBeInTheDocument();
 
     const submitBtn = screen.getByRole("button", { name: /Complete Reconciliation/i });
@@ -173,11 +185,9 @@ describe("ReconcileStatementModal & Inspector Wiring", () => {
     const balanceInput = screen.getByLabelText(/Statement Ending Balance/i);
     await user.type(balanceInput, "1374.50");
 
-    // Difference = 1500.00 - 1374.50 = +$125.50 (disabled)
     expect(screen.getByText("Δ +$125.50")).toBeInTheDocument();
     expect(submitBtn).toBeDisabled();
 
-    // Check the Uncleared -$125.50 posting -> Selected Total becomes $1,374.50 -> Δ 0.00 ✓
     await user.click(screen.getByLabelText(/Select posting 2026-03-10 Cloud server bill/i));
     expect(screen.getByText("Δ 0.00 ✓")).toBeInTheDocument();
     expect(submitBtn).toBeEnabled();
@@ -217,8 +227,8 @@ describe("ReconcileStatementModal & Inspector Wiring", () => {
     expect(screen.queryByText("$1,000.00")).not.toBeInTheDocument();
   });
 
-  it("shows_reconcile_button_only_for_single_currency_asset_or_liability_in_inspector", async () => {
-    const assetDetail: AccountDetail_Serialize = {
+  it("shows_reconcile_button_only_for_single_currency_asset_or_liability_in_register", async () => {
+    const assetRegister: AccountRegisterResponse_Serialize = {
       account: {
         id: "acc-checking",
         path: "Assets:Bank:Mercury",
@@ -226,15 +236,21 @@ describe("ReconcileStatementModal & Inspector Wiring", () => {
         currencyCode: "USD",
         description: "",
         isSystem: false,
+        isPlaceholder: false,
         isArchived: false,
+        childCount: 0,
         createdAt: "2026-01-01T00:00:00Z",
         balances: [],
+        rollupBalances: [],
+        rollupBaseTotalMinor: null,
         postingCount: 2,
         lastActivityDate: "2026-03-10",
       },
-      recentPostings: [],
+      summaries: [],
+      rows: [],
+      totalCount: 0,
     };
-    const expenseDetail: AccountDetail_Serialize = {
+    const expenseRegister: AccountRegisterResponse_Serialize = {
       account: {
         id: "acc-exp",
         path: "Expenses:Living:Food",
@@ -242,44 +258,38 @@ describe("ReconcileStatementModal & Inspector Wiring", () => {
         currencyCode: null,
         description: "",
         isSystem: false,
+        isPlaceholder: false,
         isArchived: false,
+        childCount: 0,
         createdAt: "2026-01-01T00:00:00Z",
         balances: [],
+        rollupBalances: [],
+        rollupBaseTotalMinor: null,
         postingCount: 0,
         lastActivityDate: null,
       },
-      recentPostings: [],
+      summaries: [],
+      rows: [],
+      totalCount: 0,
     };
 
-    const getDetailSpy = vi.spyOn(commands, "getAccountDetail").mockResolvedValue({
+    const getRegisterSpy = vi.spyOn(commands, "getAccountRegister").mockResolvedValue({
       status: "ok",
-      data: assetDetail,
+      data: assetRegister,
     });
 
     const { rerender } = render(
       <QueryClientProvider client={queryClient}>
-        <AccountInspectorDrawer
-          accountId="acc-checking"
-          initialAccount={assetDetail.account}
-          baseCurrency="USD"
-          currenciesByCode={CURRENCIES_MAP}
-          onClose={vi.fn()}
-        />
+        <AccountRegisterView accountId="acc-checking" onBack={vi.fn()} />
       </QueryClientProvider>,
     );
 
     expect(await screen.findByRole("button", { name: /Reconcile Statement/i })).toBeInTheDocument();
 
-    getDetailSpy.mockResolvedValue({ status: "ok", data: expenseDetail });
+    getRegisterSpy.mockResolvedValue({ status: "ok", data: expenseRegister });
     rerender(
       <QueryClientProvider client={queryClient}>
-        <AccountInspectorDrawer
-          accountId="acc-exp"
-          initialAccount={expenseDetail.account}
-          baseCurrency="USD"
-          currenciesByCode={CURRENCIES_MAP}
-          onClose={vi.fn()}
-        />
+        <AccountRegisterView accountId="acc-exp" onBack={vi.fn()} />
       </QueryClientProvider>,
     );
 
@@ -287,6 +297,59 @@ describe("ReconcileStatementModal & Inspector Wiring", () => {
       expect(
         screen.queryByRole("button", { name: /Reconcile Statement/i }),
       ).not.toBeInTheDocument();
+    });
+  });
+
+  it("exposes_unreconcile_in_history_only_under_flexible_personal_policy", async () => {
+    const user = userEvent.setup();
+    vi.spyOn(commands, "getReconciliationSession").mockResolvedValue({
+      status: "ok",
+      data: SAMPLE_SESSION,
+    });
+    vi.spyOn(commands, "listReconciliations").mockResolvedValue({
+      status: "ok",
+      data: SAMPLE_HISTORY,
+    });
+    const undoSpy = vi.spyOn(commands, "undoReconciliation").mockResolvedValue({
+      status: "ok",
+      data: 8,
+    });
+
+    const { rerender } = render(
+      <QueryClientProvider client={queryClient}>
+        <ReconcileStatementModal open accountId="acc-checking" onOpenChange={vi.fn()} />
+      </QueryClientProvider>,
+    );
+
+    await user.click(await screen.findByRole("tab", { name: /History/i }));
+    const undoBtn = await screen.findByRole("button", { name: "Unreconcile" });
+    await user.click(undoBtn);
+
+    await waitFor(() => {
+      expect(undoSpy).toHaveBeenCalledWith("rec-1", "acc-checking");
+    });
+
+    useSessionStore.setState((state) => ({
+      ...state,
+      session: state.session
+        ? {
+            ...state.session,
+            settings: {
+              ...state.session.settings,
+              accountingPolicy: "StrictAudit",
+            },
+          }
+        : null,
+    }));
+
+    rerender(
+      <QueryClientProvider client={queryClient}>
+        <ReconcileStatementModal open accountId="acc-checking" onOpenChange={vi.fn()} />
+      </QueryClientProvider>,
+    );
+
+    await waitFor(() => {
+      expect(screen.queryByRole("button", { name: "Unreconcile" })).not.toBeInTheDocument();
     });
   });
 });

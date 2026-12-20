@@ -1,8 +1,10 @@
-import { useQuery } from "@tanstack/react-query";
+import { keepPreviousData, useQuery } from "@tanstack/react-query";
+import { Plus } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { PageBody, PageFrame, PageHeader, PageToolbar } from "@/components/shell";
-import { Badge } from "@/components/ui";
+import { Badge, Button } from "@/components/ui";
 import { ACCOUNTS_QUERY_KEY, accountListQueryKey } from "@/features/accounts/queryKeys";
+import { useDebouncedValue } from "@/hooks/useDebouncedValue";
 import { type AccountingPolicy, commands, type LedgerEntryDetail_Serialize } from "@/lib/bindings";
 import { currenciesCatalogQueryKey, fetchCurrenciesFromIpc } from "@/lib/currencies";
 import { formatFinncaError } from "@/lib/format";
@@ -21,6 +23,7 @@ import { LedgerTable } from "./LedgerTable";
 import {
   LEDGER_QUERY_KEY,
   ledgerPageQueryKey,
+  TAGS_QUERY_KEY,
   tagsQueryKey,
   vaultSettingsQueryKey,
 } from "./queryKeys";
@@ -33,24 +36,27 @@ export interface LedgerPageProps {
 
 const PAGE_SIZE = 50;
 
-/**
- * Primary high-density Double-Entry Ledger Workbench featuring a pinned header,
- * pinned multi-facet filter toolbar, full-viewport virtualized table with bulk
- * statement clearing, and 380px Entry Inspector Drawer with Storno Reversal.
- */
 export function LedgerPage({ initialEntryId = null, onInitialEntryConsumed }: LedgerPageProps) {
   const session = useSessionStore((state) => state.session);
   const pushToast = useUiStore((state) => state.pushToast);
   const openEntryComposer = useUiStore((state) => state.openEntryComposer);
+  const requestQuickEntry = useUiStore((state) => state.requestQuickEntry);
   const ledgerAccountPrefixFilter = useUiStore((state) => state.ledgerAccountPrefixFilter);
   const clearLedgerAccountPrefixFilter = useUiStore(
     (state) => state.clearLedgerAccountPrefixFilter,
   );
+  const drilldownDateRange = useUiStore((state) => state.drilldownDateRange);
+  const consumeDrilldownDateRange = useUiStore((state) => state.consumeDrilldownDateRange);
 
   const [filterState, setFilterState] = useState<LedgerFilterState>(() => {
-    const initialPrefix = useUiStore.getState().ledgerAccountPrefixFilter;
-    return initialPrefix
-      ? { ...DEFAULT_LEDGER_FILTER, accountPathPrefix: initialPrefix }
+    const { ledgerAccountPrefixFilter: initialPrefix, drilldownDateRange: initialRange } =
+      useUiStore.getState();
+    return initialPrefix || initialRange
+      ? {
+          ...DEFAULT_LEDGER_FILTER,
+          ...(initialPrefix ? { accountPathPrefix: initialPrefix } : {}),
+          ...(initialRange ? { dateFrom: initialRange.dateFrom, dateTo: initialRange.dateTo } : {}),
+        }
       : DEFAULT_LEDGER_FILTER;
   });
   const [offset, setOffset] = useState(0);
@@ -61,21 +67,30 @@ export function LedgerPage({ initialEntryId = null, onInitialEntryConsumed }: Le
   const consumedInitialEntryIdRef = useRef<string | null>(null);
 
   useEffect(() => {
-    if (!ledgerAccountPrefixFilter) {
+    if (!ledgerAccountPrefixFilter && !drilldownDateRange) {
       return;
     }
-    setFilterState((prev) =>
-      prev.accountPathPrefix === ledgerAccountPrefixFilter
-        ? prev
-        : {
-            ...DEFAULT_LEDGER_FILTER,
-            accountPathPrefix: ledgerAccountPrefixFilter,
-          },
-    );
+    setFilterState((prev) => ({
+      ...DEFAULT_LEDGER_FILTER,
+      accountPathPrefix: ledgerAccountPrefixFilter ?? prev.accountPathPrefix,
+      ...(drilldownDateRange
+        ? { dateFrom: drilldownDateRange.dateFrom, dateTo: drilldownDateRange.dateTo }
+        : {}),
+    }));
     setOffset(0);
     setSelectedEntryIds([]);
-    clearLedgerAccountPrefixFilter();
-  }, [ledgerAccountPrefixFilter, clearLedgerAccountPrefixFilter]);
+    if (ledgerAccountPrefixFilter) {
+      clearLedgerAccountPrefixFilter();
+    }
+    if (drilldownDateRange) {
+      consumeDrilldownDateRange();
+    }
+  }, [
+    ledgerAccountPrefixFilter,
+    clearLedgerAccountPrefixFilter,
+    drilldownDateRange,
+    consumeDrilldownDateRange,
+  ]);
 
   useEffect(() => {
     if (!initialEntryId) {
@@ -134,13 +149,15 @@ export function LedgerPage({ initialEntryId = null, onInitialEntryConsumed }: Le
     },
   });
 
+  const debouncedSearch = useDebouncedValue(filterState.search, 150);
   const queryFilter = useMemo(
-    () => toLedgerQueryFilter(filterState, PAGE_SIZE, offset),
-    [filterState, offset],
+    () => toLedgerQueryFilter({ ...filterState, search: debouncedSearch }, PAGE_SIZE, offset),
+    [debouncedSearch, filterState, offset],
   );
 
   const ledgerQuery = useQuery({
     queryKey: ledgerPageQueryKey(session?.vaultId, queryFilter),
+    placeholderData: keepPreviousData,
     queryFn: async () => {
       const result = await commands.queryEntries(queryFilter);
       if (result.status === "error") {
@@ -215,7 +232,7 @@ export function LedgerPage({ initialEntryId = null, onInitialEntryConsumed }: Le
 
       for (const id of selectedEntryIds) {
         const row = rowsById.get(id);
-        if (!row) {
+        if (!row || row.status === "Draft") {
           continue;
         }
         if (!row.hasReconciledPostings) {
@@ -236,7 +253,7 @@ export function LedgerPage({ initialEntryId = null, onInitialEntryConsumed }: Le
         pushToast({
           tone: "warning",
           title: "No editable postings selected",
-          description: "Selected entries only contain locked Reconciled postings.",
+          description: "Draft and locked Reconciled entries cannot be marked Cleared/Uncleared.",
         });
         return;
       }
@@ -267,6 +284,91 @@ export function LedgerPage({ initialEntryId = null, onInitialEntryConsumed }: Le
         tone: "negative",
         title: "Bulk update failed",
         description: err instanceof Error ? err.message : "Failed to update reconcile state.",
+      });
+    } finally {
+      setIsBulkMutating(false);
+    }
+  };
+
+  const handleBulkPostDrafts = async () => {
+    const rowsById = new Map(items.map((row) => [row.id, row]));
+    const draftIds = selectedEntryIds.filter((id) => rowsById.get(id)?.status === "Draft");
+    if (draftIds.length === 0) {
+      pushToast({
+        tone: "warning",
+        title: "No Draft entries selected",
+        description: "Select one or more Draft entries to post in bulk.",
+      });
+      return;
+    }
+
+    setIsBulkMutating(true);
+    try {
+      const result = await commands.bulkPostDrafts(draftIds);
+      if (result.status === "error") {
+        pushToast({
+          tone: "negative",
+          title: "Bulk post failed",
+          description: formatFinncaError(result.error),
+        });
+        return;
+      }
+
+      await Promise.all([
+        queryClient.invalidateQueries({ queryKey: LEDGER_QUERY_KEY }),
+        queryClient.invalidateQueries({ queryKey: ACCOUNTS_QUERY_KEY }),
+        queryClient.invalidateQueries({ queryKey: ["reports"] }),
+      ]);
+
+      pushToast({
+        tone: "positive",
+        title: `Posted ${result.data.length} draft ${result.data.length === 1 ? "entry" : "entries"}`,
+        description: "Draft entries are now finalized in the general ledger.",
+      });
+      setSelectedEntryIds([]);
+    } catch (err) {
+      pushToast({
+        tone: "negative",
+        title: "Bulk post failed",
+        description: err instanceof Error ? err.message : "Failed to post selected drafts.",
+      });
+    } finally {
+      setIsBulkMutating(false);
+    }
+  };
+
+  const handleBulkTagEntries = async (tagNames: string[], replaceExisting: boolean) => {
+    if (selectedEntryIds.length === 0) {
+      return;
+    }
+    setIsBulkMutating(true);
+    try {
+      const result = await commands.bulkTagEntries(selectedEntryIds, tagNames, replaceExisting);
+      if (result.status === "error") {
+        pushToast({
+          tone: "negative",
+          title: "Bulk tag failed",
+          description: formatFinncaError(result.error),
+        });
+        return;
+      }
+
+      await Promise.all([
+        queryClient.invalidateQueries({ queryKey: LEDGER_QUERY_KEY }),
+        queryClient.invalidateQueries({ queryKey: TAGS_QUERY_KEY }),
+      ]);
+
+      pushToast({
+        tone: "positive",
+        title: replaceExisting ? "Updated tags on entries" : "Added tags to entries",
+        description: `Updated ${result.data.length} journal ${result.data.length === 1 ? "entry" : "entries"}.`,
+      });
+      setSelectedEntryIds([]);
+    } catch (err) {
+      pushToast({
+        tone: "negative",
+        title: "Bulk tag failed",
+        description: err instanceof Error ? err.message : "Failed to update tags.",
       });
     } finally {
       setIsBulkMutating(false);
@@ -305,11 +407,23 @@ export function LedgerPage({ initialEntryId = null, onInitialEntryConsumed }: Le
             trails.
           </p>
         </div>
+
+        <Button
+          type="button"
+          variant="primary"
+          size="xs"
+          leftIcon={<Plus className="h-3.5 w-3.5" />}
+          onClick={requestQuickEntry}
+        >
+          <span>New Entry</span>
+          <kbd className="ml-1 inline-flex h-4 min-w-4 items-center justify-center rounded-xs border border-ink-inverse/25 bg-ink-inverse/15 px-1 font-mono text-[10px] leading-none text-ink-inverse">
+            N
+          </kbd>
+        </Button>
       </PageHeader>
 
-      <PageToolbar className="py-2">
+      <PageToolbar>
         <LedgerFilterBar
-          embedded
           value={filterState}
           onChange={handleFilterChange}
           accounts={accounts}
@@ -334,6 +448,9 @@ export function LedgerPage({ initialEntryId = null, onInitialEntryConsumed }: Le
           onToggleSelectAllPage={handleToggleSelectAllPage}
           onClearSelection={() => setSelectedEntryIds([])}
           onBulkReconcile={handleBulkReconcile}
+          onBulkPostDrafts={handleBulkPostDrafts}
+          onBulkTagEntries={handleBulkTagEntries}
+          tagSuggestions={tags}
           isBulkMutating={isBulkMutating}
           onSelectEntry={(id) => setActiveEntryId(id)}
           onPageChange={handlePageChange}

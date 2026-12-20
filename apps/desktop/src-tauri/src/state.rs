@@ -1,12 +1,14 @@
 //! Shared Tauri desktop application state coordinating the vault manager and idle watchdog.
 
 use std::path::PathBuf;
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
 
 use finnca_core::FinncaError;
-use finnca_vault::{SessionWatchdog, VaultManager, VaultPaths, VaultSessionInfo};
+use finnca_vault::{
+    SessionWatchdog, VaultManager, VaultPaths, VaultSessionInfo, VaultSettings, WatchdogLockCause,
+};
 use tauri::{AppHandle, Runtime};
 use tauri_specta::Event;
 
@@ -21,6 +23,9 @@ pub struct AppState {
     manager: Arc<Mutex<VaultManager>>,
     watchdog: Arc<Mutex<SessionWatchdog>>,
     session_generation: Arc<AtomicU64>,
+    unlocked_flag: Arc<AtomicBool>,
+    lock_on_minimize: Arc<AtomicBool>,
+    lock_on_suspend: Arc<AtomicBool>,
 }
 
 impl AppState {
@@ -50,12 +55,29 @@ impl AppState {
     #[must_use]
     pub fn from_manager(manager: VaultManager) -> Self {
         let paths = manager.paths().clone();
+        let unlocked = manager.is_unlocked();
         Self {
             paths,
             manager: Arc::new(Mutex::new(manager)),
             watchdog: Arc::new(Mutex::new(SessionWatchdog::new())),
             session_generation: Arc::new(AtomicU64::new(0)),
+            unlocked_flag: Arc::new(AtomicBool::new(unlocked)),
+            lock_on_minimize: Arc::new(AtomicBool::new(false)),
+            lock_on_suspend: Arc::new(AtomicBool::new(true)),
         }
+    }
+
+    /// Synchronizes security behavior flags for lock-on-minimize and lock-on-suspend checks.
+    pub fn sync_security_preferences(&self, settings: &VaultSettings) {
+        self.lock_on_minimize
+            .store(settings.lock_on_minimize, Ordering::Release);
+        self.lock_on_suspend
+            .store(settings.lock_on_suspend, Ordering::Release);
+    }
+
+    /// Updates the lock-free unlocked indicator after switch or delete transitions.
+    pub fn mark_locked(&self) {
+        self.unlocked_flag.store(false, Ordering::Release);
     }
 
     /// Returns the resolved [`VaultPaths`] used by this application instance.
@@ -76,16 +98,25 @@ impl AppState {
         T: Send + 'static,
     {
         let manager = Arc::clone(&self.manager);
-        tokio::task::spawn_blocking(move || {
+        let unlocked_flag = Arc::clone(&self.unlocked_flag);
+        let outcome = tokio::task::spawn_blocking(move || {
             let mut guard = manager.lock().map_err(|_| FinncaError::StorageError {
                 message: "Vault manager mutex poisoned".to_string(),
             })?;
-            operation(&mut guard)
+            let result = operation(&mut guard);
+            let is_unlocked = guard.is_unlocked();
+            unlocked_flag.store(is_unlocked, Ordering::Release);
+            Ok::<(Result<T, FinncaError>, bool), FinncaError>((result, is_unlocked))
         })
         .await
         .map_err(|err| FinncaError::StorageError {
             message: format!("Vault worker task failed: {err}"),
-        })?
+        })??;
+
+        if outcome.1 && outcome.0.is_ok() {
+            self.heartbeat();
+        }
+        outcome.0
     }
 
     /// Runs a vault activation operation (`create`, `register`, or `unlock`), invalidates any
@@ -110,6 +141,7 @@ impl AppState {
                 message: "Vault manager mutex poisoned".to_string(),
             })?;
             let info = operation(&mut guard)?;
+            let _ = guard.run_auto_post_due_scheduled(None);
             let due_count = guard.count_due_scheduled(None).unwrap_or(0);
             generation.fetch_add(1, Ordering::SeqCst);
             Ok::<(VaultSessionInfo, u32), FinncaError>((info, due_count))
@@ -119,7 +151,13 @@ impl AppState {
             message: format!("Vault worker task failed: {err}"),
         })??;
 
-        self.start_watchdog_for_session(app.clone(), session.timeout_seconds);
+        self.unlocked_flag.store(true, Ordering::Release);
+        self.sync_security_preferences(&session.settings);
+        self.start_watchdog_for_session(
+            app.clone(),
+            session.timeout_seconds,
+            session.settings.lock_on_suspend,
+        );
         if due_scheduled_count > 0 {
             let _ = ScheduledDueNotice {
                 count: due_scheduled_count,
@@ -129,11 +167,16 @@ impl AppState {
         Ok(session)
     }
 
-    /// Stops any previous watchdog and starts a new idle timeout timer for `timeout_seconds`.
+    /// Stops any previous watchdog and starts a new idle + suspend timer for `timeout_seconds`.
     ///
     /// Emits [`SessionTimeoutWarning`] with a 30-second lead and locks the active vault while
-    /// emitting [`VaultLocked`] (`LockReason::Timeout`) upon expiration.
-    pub fn start_watchdog_for_session<R: Runtime>(&self, app: AppHandle<R>, timeout_seconds: u32) {
+    /// emitting [`VaultLocked`] upon expiration or OS sleep drift.
+    pub fn start_watchdog_for_session<R: Runtime>(
+        &self,
+        app: AppHandle<R>,
+        timeout_seconds: u32,
+        lock_on_suspend: bool,
+    ) {
         let generation = self.session_generation.fetch_add(1, Ordering::SeqCst) + 1;
         let timeout = Duration::from_secs(u64::from(timeout_seconds));
 
@@ -143,28 +186,38 @@ impl AppState {
         let lock_app = app;
         let lock_manager = Arc::clone(&self.manager);
         let lock_generation = Arc::clone(&self.session_generation);
+        let lock_unlocked_flag = Arc::clone(&self.unlocked_flag);
 
         let mut watchdog = self.watchdog.lock().unwrap_or_else(PoisonError::into_inner);
         watchdog.start(
             timeout,
             WATCHDOG_WARNING_LEAD,
+            lock_on_suspend,
             move |seconds_remaining| {
                 if warning_generation.load(Ordering::SeqCst) != generation {
                     return;
                 }
                 let _ = SessionTimeoutWarning { seconds_remaining }.emit(&warning_app);
             },
-            move || {
-                let mut guard = lock_manager.lock().unwrap_or_else(PoisonError::into_inner);
-                if lock_generation.load(Ordering::SeqCst) != generation || !guard.is_unlocked() {
-                    return;
-                }
-                guard.lock_vault();
-                drop(guard);
-                let _ = VaultLocked {
-                    reason: LockReason::Timeout,
-                }
-                .emit(&lock_app);
+            move |cause| {
+                let manager = Arc::clone(&lock_manager);
+                let generation_ref = Arc::clone(&lock_generation);
+                let unlocked_ref = Arc::clone(&lock_unlocked_flag);
+                let app_ref = lock_app.clone();
+                let reason = match cause {
+                    WatchdogLockCause::Timeout => LockReason::Timeout,
+                    WatchdogLockCause::SystemSuspend => LockReason::SystemSuspend,
+                };
+                tokio::task::spawn_blocking(move || {
+                    let mut guard = manager.lock().unwrap_or_else(PoisonError::into_inner);
+                    if generation_ref.load(Ordering::SeqCst) != generation || !guard.is_unlocked() {
+                        return;
+                    }
+                    guard.lock_vault();
+                    unlocked_ref.store(false, Ordering::Release);
+                    drop(guard);
+                    let _ = VaultLocked { reason }.emit(&app_ref);
+                });
             },
         );
     }
@@ -176,9 +229,10 @@ impl AppState {
         watchdog.stop();
     }
 
-    /// Stops the watchdog, locks the vault immediately, and emits [`VaultLocked`].
+    /// Stops the watchdog, locks the vault immediately on the current thread, and emits [`VaultLocked`].
     pub fn lock_with_reason<R: Runtime>(&self, app: &AppHandle<R>, reason: LockReason) {
         self.stop_watchdog();
+        self.unlocked_flag.store(false, Ordering::Release);
         {
             let mut manager = self.manager.lock().unwrap_or_else(PoisonError::into_inner);
             manager.lock_vault();
@@ -186,18 +240,62 @@ impl AppState {
         let _ = VaultLocked { reason }.emit(app);
     }
 
-    /// Locks the active vault when a session is unlocked and `lock_on_minimize` is enabled.
+    /// Stops the watchdog, locks and checkpoints the vault on the blocking thread pool, and emits [`VaultLocked`].
+    pub async fn lock_with_reason_async<R: Runtime>(&self, app: &AppHandle<R>, reason: LockReason) {
+        self.stop_watchdog();
+        self.unlocked_flag.store(false, Ordering::Release);
+        let manager = Arc::clone(&self.manager);
+        let _ = tokio::task::spawn_blocking(move || {
+            let mut guard = manager.lock().unwrap_or_else(PoisonError::into_inner);
+            guard.lock_vault();
+        })
+        .await;
+        let _ = VaultLocked { reason }.emit(app);
+    }
+
+    /// Locks the active vault off the GUI thread when a session is unlocked and `lock_on_minimize` is enabled.
     pub fn lock_if_minimize_enabled<R: Runtime>(&self, app: &AppHandle<R>) {
-        let should_lock = {
-            let manager = self.manager.lock().unwrap_or_else(PoisonError::into_inner);
-            manager.is_unlocked()
-                && manager
-                    .get_settings()
-                    .is_ok_and(|settings| settings.lock_on_minimize)
-        };
-        if should_lock {
-            self.lock_with_reason(app, LockReason::Manual);
+        if !self.unlocked_flag.load(Ordering::Acquire)
+            || !self.lock_on_minimize.load(Ordering::Acquire)
+        {
+            return;
         }
+        self.stop_watchdog();
+        self.unlocked_flag.store(false, Ordering::Release);
+        let app_handle = app.clone();
+        let manager = Arc::clone(&self.manager);
+        std::mem::drop(tauri::async_runtime::spawn(async move {
+            let _ = tokio::task::spawn_blocking(move || {
+                let mut guard = manager.lock().unwrap_or_else(PoisonError::into_inner);
+                guard.lock_vault();
+            })
+            .await;
+            let _ = VaultLocked {
+                reason: LockReason::Manual,
+            }
+            .emit(&app_handle);
+        }));
+    }
+
+    /// Locks the active vault immediately before host OS suspend when `lock_on_suspend` is enabled.
+    pub fn lock_if_suspend_enabled<R: Runtime>(&self, app: &AppHandle<R>) {
+        if !self.unlocked_flag.load(Ordering::Acquire)
+            || !self.lock_on_suspend.load(Ordering::Acquire)
+        {
+            return;
+        }
+        self.lock_with_reason(app, LockReason::SystemSuspend);
+    }
+
+    /// Checkpoints and locks any unlocked vault cleanly when the application window closes.
+    pub fn lock_on_close(&self) {
+        if !self.unlocked_flag.load(Ordering::Acquire) {
+            return;
+        }
+        self.stop_watchdog();
+        self.unlocked_flag.store(false, Ordering::Release);
+        let mut manager = self.manager.lock().unwrap_or_else(PoisonError::into_inner);
+        manager.lock_vault();
     }
 
     /// Resets the idle timeout countdown on user or IPC activity.
@@ -209,8 +307,7 @@ impl AppState {
     /// Returns `true` when a vault session is currently unlocked.
     #[must_use]
     pub fn is_unlocked(&self) -> bool {
-        let manager = self.manager.lock().unwrap_or_else(PoisonError::into_inner);
-        manager.is_unlocked()
+        self.unlocked_flag.load(Ordering::Acquire)
     }
 }
 
@@ -266,7 +363,7 @@ mod tests {
                     password: "correct-horse-battery".to_string(),
                     confirm_password: "correct-horse-battery".to_string(),
                     base_currency: "USD".to_string(),
-                    template: StarterTemplate::MinimalStarter,
+                    template: StarterTemplate::StandardUniversal,
                     custom_dir: None,
                 })
             })
@@ -278,15 +375,24 @@ mod tests {
         state.lock_if_minimize_enabled(app.handle());
         assert!(state.is_unlocked());
 
-        state
+        let updated = state
             .run_vault(|mgr| {
                 let mut settings = mgr.get_settings()?;
                 settings.lock_on_minimize = true;
                 mgr.update_settings(settings)
             })
             .await?;
+        state.sync_security_preferences(&updated);
 
         state.lock_if_minimize_enabled(app.handle());
+        let lock_deadline = tokio::time::Instant::now() + Duration::from_secs(2);
+        while state.is_unlocked() || reasons.lock().is_ok_and(|g| g.is_empty()) {
+            assert!(
+                tokio::time::Instant::now() < lock_deadline,
+                "timed out waiting for async minimize lock"
+            );
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
         assert!(!state.is_unlocked());
 
         // Locking when already locked should not panic; explicit manual lock emits Manual.
@@ -331,14 +437,14 @@ mod tests {
                     password: "correct-horse-battery".to_string(),
                     confirm_password: "correct-horse-battery".to_string(),
                     base_currency: "USD".to_string(),
-                    template: StarterTemplate::MinimalStarter,
+                    template: StarterTemplate::StandardUniversal,
                     custom_dir: None,
                 })
             })
             .await?;
         assert!(state.is_unlocked());
 
-        state.start_watchdog_for_session(app.handle().clone(), 1);
+        state.start_watchdog_for_session(app.handle().clone(), 1, true);
 
         let deadline = tokio::time::Instant::now() + Duration::from_secs(4);
         loop {
@@ -402,7 +508,7 @@ mod tests {
                     password: "correct-horse-battery".to_string(),
                     confirm_password: "correct-horse-battery".to_string(),
                     base_currency: "USD".to_string(),
-                    template: StarterTemplate::MinimalStarter,
+                    template: StarterTemplate::StandardUniversal,
                     custom_dir: None,
                 })
             })
@@ -441,6 +547,8 @@ mod tests {
                     },
                     auto_post: false,
                     is_active: true,
+                    anchor_day: None,
+                    end_date: None,
                 })
             })
             .await?;

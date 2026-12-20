@@ -2,8 +2,8 @@ import { useQuery } from "@tanstack/react-query";
 import { ArrowLeft, FolderOpen, ShieldCheck } from "lucide-react";
 import { motion } from "motion/react";
 import { type FormEvent, useMemo, useState } from "react";
-import { Badge, Button, Combobox, FieldError, FieldLabel, Input } from "@/components/ui";
-import { commands, type StarterTemplate, type VaultSummary_Serialize } from "@/lib/bindings";
+import { Button, Combobox, FieldError, FieldLabel, Input } from "@/components/ui";
+import { commands, type VaultSummary_Serialize } from "@/lib/bindings";
 import { cn } from "@/lib/cn";
 import {
   currenciesCatalogQueryKey,
@@ -24,13 +24,6 @@ export interface RegisterVaultProps {
   className?: string;
 }
 
-interface TemplateOption {
-  value: StarterTemplate;
-  title: string;
-  badge: string;
-  description: string;
-}
-
 const REGISTER_SPECS: readonly AuthSpecRow[] = [
   { label: "ENGINE", value: "Double-Entry Zero-Sum" },
   { label: "CIPHER", value: "SQLCipher AES-256", accent: true },
@@ -38,26 +31,8 @@ const REGISTER_SPECS: readonly AuthSpecRow[] = [
   { label: "STORAGE", value: "Local .finnca Vault" },
 ];
 
-const TEMPLATE_OPTIONS: readonly TemplateOption[] = [
-  {
-    value: "MinimalStarter",
-    title: "Minimal Starter",
-    badge: "6 accounts",
-    description:
-      "Assets:Cash, Assets:Bank, Liabilities:Payable, Equity:Opening-Balances, Income:General, Expenses:General",
-  },
-  {
-    value: "EmptyLedger",
-    title: "Empty Ledger",
-    badge: "0 accounts",
-    description: "Clean blank ledger with zero preset user accounts.",
-  },
-];
+const QUICK_CURRENCY_CODES = ["USD", "EUR", "IDR", "SGD", "GBP", "JPY"] as const;
 
-/**
- * First-run and new-vault registration screen creating an encrypted `.finnca` vault
- * with live ISO-4217 currency selection and double-entry chart template seeding.
- */
 export function RegisterVault({ onOpenExistingVault, className }: RegisterVaultProps) {
   const vaults = useSessionStore((state) => state.vaults);
   const setUnlocked = useSessionStore((state) => state.setUnlocked);
@@ -68,7 +43,8 @@ export function RegisterVault({ onOpenExistingVault, className }: RegisterVaultP
   const [password, setPassword] = useState("");
   const [confirmPassword, setConfirmPassword] = useState("");
   const [baseCurrency, setBaseCurrency] = useState("");
-  const [template, setTemplate] = useState<StarterTemplate>("MinimalStarter");
+  const [customDir, setCustomDir] = useState("");
+  const [showCustomDir, setShowCustomDir] = useState(false);
   const [submitted, setSubmitted] = useState(false);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [formError, setFormError] = useState<string | null>(null);
@@ -82,6 +58,11 @@ export function RegisterVault({ onOpenExistingVault, className }: RegisterVaultP
     () => toCurrencyComboboxOptions(currenciesQuery.data ?? []),
     [currenciesQuery.data],
   );
+
+  const quickCurrencyCodes = useMemo(() => {
+    const available = new Set(currencyOptions.map((option) => option.value));
+    return QUICK_CURRENCY_CODES.filter((code) => available.has(code));
+  }, [currencyOptions]);
 
   const trimmedName = name.trim();
   const nameError = submitted && trimmedName.length === 0 ? "Vault name is required." : null;
@@ -113,6 +94,7 @@ export function RegisterVault({ onOpenExistingVault, className }: RegisterVaultP
       return;
     }
 
+    const trimmedCustomDir = customDir.trim();
     setIsSubmitting(true);
     try {
       const result = await commands.createVault({
@@ -120,8 +102,8 @@ export function RegisterVault({ onOpenExistingVault, className }: RegisterVaultP
         password,
         confirmPassword,
         baseCurrency,
-        template,
-        customDir: null,
+        template: "StandardUniversal",
+        customDir: trimmedCustomDir.length > 0 ? trimmedCustomDir : null,
       });
 
       if (result.status === "error") {
@@ -135,9 +117,7 @@ export function RegisterVault({ onOpenExistingVault, className }: RegisterVaultP
         if (listRes?.status === "ok") {
           updatedVaults = listRes.data;
         }
-      } catch {
-        // Keep active session unlocked even if secondary list refresh fails.
-      }
+      } catch {}
 
       setPassword("");
       setConfirmPassword("");
@@ -209,7 +189,7 @@ export function RegisterVault({ onOpenExistingVault, className }: RegisterVaultP
             Create Encrypted Vault
           </h1>
           <p className="mt-1 text-xs leading-relaxed text-ink-muted">
-            Configure your isolated SQLCipher ledger, reporting currency, and starter chart.
+            Configure your isolated SQLCipher ledger and reporting currency.
           </p>
         </div>
 
@@ -258,6 +238,26 @@ export function RegisterVault({ onOpenExistingVault, className }: RegisterVaultP
                   disabled={isSubmitting || currenciesQuery.isLoading || currenciesQuery.isError}
                   invalid={Boolean(currencyError)}
                 />
+                {quickCurrencyCodes.length > 0 && (
+                  <div className="flex flex-wrap items-center gap-1 pt-0.5">
+                    {quickCurrencyCodes.map((code) => (
+                      <button
+                        key={code}
+                        type="button"
+                        disabled={isSubmitting}
+                        onClick={() => setBaseCurrency(code)}
+                        className={cn(
+                          "cursor-pointer rounded-xs border px-1.5 py-0.5 font-mono text-[10px] transition-colors",
+                          baseCurrency === code
+                            ? "border-accent-border bg-accent-subtle text-accent"
+                            : "border-hairline bg-surface text-ink-muted hover:border-hairline-strong hover:text-ink",
+                        )}
+                      >
+                        {code}
+                      </button>
+                    ))}
+                  </div>
+                )}
                 <FieldError>{currencyError}</FieldError>
               </div>
             </div>
@@ -321,54 +321,25 @@ export function RegisterVault({ onOpenExistingVault, className }: RegisterVaultP
           </div>
 
           <div className="space-y-1.5">
-            <FieldLabel required>Account Template</FieldLabel>
-            <div
-              role="radiogroup"
-              aria-label="Account Template"
-              className="grid grid-cols-1 gap-3 sm:grid-cols-2"
+            <button
+              type="button"
+              onClick={() => setShowCustomDir((prev) => !prev)}
+              className="cursor-pointer font-mono text-[10px] uppercase tracking-wider text-ink-muted transition-colors hover:text-accent"
             >
-              {TEMPLATE_OPTIONS.map((option) => {
-                const selected = template === option.value;
-                return (
-                  <label
-                    key={option.value}
-                    className={cn(
-                      "relative flex cursor-pointer flex-col gap-1.5 rounded-xs border p-3 transition-colors duration-100",
-                      selected
-                        ? "border-accent bg-accent-subtle"
-                        : "border-hairline-strong bg-surface hover:border-ink-subtle hover:bg-hover",
-                      isSubmitting && "pointer-events-none opacity-55",
-                    )}
-                  >
-                    <input
-                      type="radio"
-                      name="accountTemplate"
-                      value={option.value}
-                      checked={selected}
-                      onChange={() => setTemplate(option.value)}
-                      disabled={isSubmitting}
-                      className="sr-only"
-                    />
-                    <span
-                      aria-hidden="true"
-                      className={cn(
-                        "absolute inset-y-0 left-0 w-0.5 transition-colors duration-100",
-                        selected ? "bg-accent" : "bg-transparent",
-                      )}
-                    />
-                    <div className="flex items-center justify-between gap-2">
-                      <span className="text-xs font-medium text-ink">{option.title}</span>
-                      <Badge tone={selected ? "accent" : "neutral"} mono size="xs">
-                        {option.badge}
-                      </Badge>
-                    </div>
-                    <span className="font-mono text-[10.5px] leading-relaxed text-ink-muted">
-                      {option.description}
-                    </span>
-                  </label>
-                );
-              })}
-            </div>
+              {showCustomDir
+                ? "− Hide custom storage path"
+                : "+ Custom vault storage directory (optional)"}
+            </button>
+            {showCustomDir && (
+              <Input
+                id="register-vault-custom-dir"
+                mono
+                value={customDir}
+                onChange={(event) => setCustomDir(event.target.value)}
+                placeholder="/path/to/vault-directory"
+                disabled={isSubmitting}
+              />
+            )}
           </div>
 
           {formError && (

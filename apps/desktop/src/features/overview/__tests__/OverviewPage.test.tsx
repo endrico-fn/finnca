@@ -14,10 +14,26 @@ import {
   commands,
   type NetWorthSeries,
   type OverviewMetrics_Serialize,
+  type VaultSettings_Serialize,
 } from "@/lib/bindings";
 import { queryClient } from "@/lib/queryClient";
 import { useSessionStore } from "@/stores/sessionStore";
 import { useUiStore } from "@/stores/uiStore";
+
+const TEST_SETTINGS: VaultSettings_Serialize = {
+  baseCurrency: "USD",
+  fiscalYearStartMonth: 1,
+  dateFormat: "YYYY-MM-DD",
+  timeoutSeconds: 900,
+  lockOnMinimize: false,
+  lockOnSuspend: false,
+  accountingPolicy: "FlexiblePersonal",
+  lockBeforeDate: null,
+  defaultEntryMode: "Quick",
+  density: "Compact",
+  animationLevel: "Full",
+  privacyModeDefault: false,
+};
 
 const echartsMocks = vi.hoisted(() => {
   const setOption = vi.fn();
@@ -153,6 +169,7 @@ describe("OverviewPage Executive Financial Cockpit", () => {
         baseCurrency: "USD",
         timeoutSeconds: 900,
         accountCount: 5,
+        settings: TEST_SETTINGS,
       },
       vaults: [],
       activeVaultId: "vault-1",
@@ -177,7 +194,7 @@ describe("OverviewPage Executive Financial Cockpit", () => {
       toasts: [],
     });
 
-    vi.spyOn(commands, "getOverviewMetrics").mockResolvedValue({
+    vi.spyOn(commands, "getOverviewMetricsForRange").mockResolvedValue({
       status: "ok",
       data: SAMPLE_METRICS,
     });
@@ -215,6 +232,8 @@ describe("OverviewPage Executive Financial Cockpit", () => {
           usedPct: "75.0",
           status: "OnTrack",
           isActive: true,
+          startDate: null,
+          missingFxCurrencies: [],
         },
       ],
     });
@@ -287,10 +306,10 @@ describe("OverviewPage Executive Financial Cockpit", () => {
 
   it("uses_vault_scoped_query_keys_under_reports_root", () => {
     expect(OVERVIEW_QUERY_ROOT[0]).toBe("reports");
-    expect(overviewMetricsQueryKey("vault-1", null)).not.toEqual(
-      overviewMetricsQueryKey("vault-2", null),
+    expect(overviewMetricsQueryKey("vault-1", "SixMonths", null)).not.toEqual(
+      overviewMetricsQueryKey("vault-2", "SixMonths", null),
     );
-    expect(overviewMetricsQueryKey("vault-1", null)[0]).toBe("reports");
+    expect(overviewMetricsQueryKey("vault-1", "SixMonths", null)[0]).toBe("reports");
     expect(netWorthSeriesQueryKey("vault-1", "SixMonths", null)).not.toEqual(
       netWorthSeriesQueryKey("vault-2", "SixMonths", null),
     );
@@ -310,7 +329,6 @@ describe("OverviewPage Executive Financial Cockpit", () => {
     expect(screen.getByText("+25.0%")).toBeInTheDocument();
     expect(screen.getByText("-10.0%")).toBeInTheDocument();
 
-    // Default Overview mode shows Net Worth chart, Accounts liquidity, and Recent Entries
     expect(screen.getByTestId("overview-net-worth-chart")).toHaveAttribute(
       "data-chart-fallback",
       "true",
@@ -321,33 +339,27 @@ describe("OverviewPage Executive Financial Cockpit", () => {
     expect(screen.getByText("≈ $4,000.00")).toBeInTheDocument();
     expect(await screen.findByText("Fly.io")).toBeInTheDocument();
 
-    // Switch Zone 2 chart tab to Cashflow and Expense Mix
     await user.click(screen.getByRole("tab", { name: "Cashflow" }));
     expect(screen.getByTestId("overview-cashflow-chart")).toBeInTheDocument();
     await user.click(screen.getByRole("tab", { name: "Expense Mix" }));
     expect(screen.getByTestId("overview-expense-mix-chart")).toBeInTheDocument();
 
-    // Switch Zone 3 control tab to Budgets
     await user.click(screen.getByRole("tab", { name: "Budgets" }));
     expect(await screen.findByText("75.0%")).toBeInTheDocument();
 
-    // Switch Zone 4 activity tab to Top Expenses and FX Exposure
     await user.click(screen.getByRole("tab", { name: "Top Expenses" }));
     expect(screen.getAllByTitle("Expenses:Business").length).toBeGreaterThanOrEqual(1);
     await user.click(screen.getByRole("tab", { name: "FX Exposure" }));
     expect(await screen.findByText("1 EUR = 1.1111 USD")).toBeInTheDocument();
 
-    // Switch global cockpit mode to Charts (both Net Worth & Cashflow side-by-side)
     await user.click(screen.getByRole("tab", { name: "Charts" }));
     expect(screen.getByTestId("overview-net-worth-chart")).toBeInTheDocument();
     expect(screen.getByTestId("overview-cashflow-chart")).toBeInTheDocument();
 
-    // Switch global cockpit mode to Operations (charts hidden, lists expanded)
     await user.click(screen.getByRole("tab", { name: "Operations" }));
     expect(screen.queryByTestId("overview-net-worth-chart")).not.toBeInTheDocument();
     expect(screen.getByRole("tab", { name: "Recent Entries" })).toBeInTheDocument();
 
-    // Switch range tabs
     await user.click(screen.getByRole("tab", { name: "YTD" }));
     await waitFor(() => {
       expect(commands.getNetWorthSeries).toHaveBeenCalledWith("YearToDate", null);
@@ -383,7 +395,7 @@ describe("OverviewPage Executive Financial Cockpit", () => {
 
   it("displays_missing_fx_warning_banner_and_jumps_to_currencies", async () => {
     const user = userEvent.setup();
-    vi.spyOn(commands, "getOverviewMetrics").mockResolvedValue({
+    vi.spyOn(commands, "getOverviewMetricsForRange").mockResolvedValue({
       status: "ok",
       data: {
         ...SAMPLE_METRICS,
@@ -415,7 +427,7 @@ describe("OverviewPage Executive Financial Cockpit", () => {
 
   it("renders_empty_vault_prompt_and_triggers_quick_entry", async () => {
     const user = userEvent.setup();
-    vi.spyOn(commands, "getOverviewMetrics").mockResolvedValue({
+    vi.spyOn(commands, "getOverviewMetricsForRange").mockResolvedValue({
       status: "ok",
       data: {
         ...SAMPLE_METRICS,
@@ -465,7 +477,6 @@ describe("OverviewPage Executive Financial Cockpit", () => {
     renderOverviewPage();
     await screen.findByText("$12,500.00");
 
-    // Switch to Charts mode so both Net Worth and Cashflow render simultaneously
     await user.click(screen.getByRole("tab", { name: "Charts" }));
 
     await waitFor(() => {
@@ -527,6 +538,8 @@ describe("OverviewPage Executive Financial Cockpit", () => {
           toAccountPath: "Expenses:Office:Rent",
           autoPost: true,
           isActive: true,
+          anchorDay: null,
+          endDate: null,
         },
       ],
     });

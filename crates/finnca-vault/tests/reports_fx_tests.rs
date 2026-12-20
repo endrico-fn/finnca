@@ -1,7 +1,8 @@
+mod common;
+use common::fast_test_kdf;
 use finnca_core::{
     FinncaError, FxRatePoint, FxRateType, QuickEntryKind, StarterTemplate, resolve_fx_conversion,
 };
-use finnca_vault::crypto::KdfParams;
 use finnca_vault::{
     AccountLiquidityItem, AddCustomCurrencyInput, BalanceSheetReport, CashFlowStatementReport,
     CashflowPoint, CashflowSeries, CreateAccountInput, CreateQuickEntryInput,
@@ -46,8 +47,7 @@ fn setup_empty_vault(
     dir: &std::path::Path,
     base_currency: &str,
 ) -> Result<VaultManager, Box<dyn std::error::Error>> {
-    let mut manager =
-        VaultManager::with_kdf_params(dir.to_path_buf(), KdfParams::fast_for_tests())?;
+    let mut manager = VaultManager::with_kdf_params(dir.to_path_buf(), fast_test_kdf())?;
     manager.create_vault(CreateVaultInput {
         name: "Reports FX Test Vault".to_string(),
         password: "strong-test-password".to_string(),
@@ -71,6 +71,7 @@ fn create_acct(
         opening_balance_expression: None,
         opening_balance_date: None,
         opening_balance_currency: None,
+        is_placeholder: false,
     })?;
     Ok(item.id)
 }
@@ -89,6 +90,7 @@ fn create_acct_with_ob(
         opening_balance_expression: Some(ob_expr.to_string()),
         opening_balance_date: Some(ob_date.to_string()),
         opening_balance_currency: None,
+        is_placeholder: false,
     })?;
     Ok(item.id)
 }
@@ -184,18 +186,21 @@ fn fx_resolver_supports_direct_inverse_triangulation_and_missing_rates() {
             to_currency: "IDR".to_string(),
             rate_decimal: "15000".to_string(),
             observed_at: "2026-01-15".to_string(),
+            rate_type: None,
         },
         FxRatePoint {
             from_currency: "USD".to_string(),
             to_currency: "IDR".to_string(),
             rate_decimal: "16000".to_string(),
             observed_at: "2026-03-01".to_string(),
+            rate_type: None,
         },
         FxRatePoint {
             from_currency: "EUR".to_string(),
             to_currency: "USD".to_string(),
             rate_decimal: "1.10".to_string(),
             observed_at: "2026-02-01".to_string(),
+            rate_type: None,
         },
     ];
 
@@ -208,6 +213,7 @@ fn fx_resolver_supports_direct_inverse_triangulation_and_missing_rates() {
         to_currency: "IDR".to_string(),
         rate_decimal: "17000".to_string(),
         observed_at: "2026-02-01".to_string(),
+        rate_type: None,
     }];
     assert_eq!(
         resolve_fx_conversion(
@@ -232,7 +238,7 @@ fn fx_resolver_supports_direct_inverse_triangulation_and_missing_rates() {
     );
     assert_eq!(
         resolve_fx_conversion(10_000, "USD", 2, "IDR", 0, "2025-12-01", &rates, "USD"),
-        Some(1_600_000)
+        None
     );
     assert_eq!(
         resolve_fx_conversion(5_000, "JPY", 0, "USD", 2, "2026-02-15", &rates, "USD"),

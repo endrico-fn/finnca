@@ -15,9 +15,9 @@ import type {
   PathBreakdownItem,
 } from "@/lib/bindings";
 import { cn } from "@/lib/cn";
-import { formatPercentageValue } from "@/lib/dates";
+import { formatDisplayDate, formatPercentageValue } from "@/lib/dates";
 import { formatMinorMoney } from "@/lib/format";
-import type { AppRoute } from "@/stores/uiStore";
+import { type AppRoute, useUiStore } from "@/stores/uiStore";
 
 export type OverviewActivityTab = "recent" | "expenses" | "fx";
 
@@ -34,13 +34,10 @@ export interface OverviewActivityPanelProps {
   baseExponent: number;
   privacyMode: boolean;
   onOpenAccountLedger: (path: string) => void;
+  onOpenEntry?: (entryId: string) => void;
   onNavigate: (route: AppRoute) => void;
 }
 
-/**
- * Full-width bottom operational tape switching between Recent Entries,
- * Top Expense Paths, and multi-currency FX Exposure with internal scroll.
- */
 export function OverviewActivityPanel({
   activeTab,
   onTabChange,
@@ -54,8 +51,10 @@ export function OverviewActivityPanel({
   baseExponent,
   privacyMode,
   onOpenAccountLedger,
+  onOpenEntry,
   onNavigate,
 }: OverviewActivityPanelProps) {
+  const dateFormat = useUiStore((state) => state.dateFormat);
   const destinationRoute: AppRoute =
     activeTab === "recent" ? "ledger" : activeTab === "expenses" ? "reports" : "currencies";
   const destinationLabel =
@@ -128,11 +127,11 @@ export function OverviewActivityPanel({
                   <button
                     key={entry.id}
                     type="button"
-                    onClick={() => onNavigate("ledger")}
-                    className="grid w-full grid-cols-[84px_minmax(120px,1fr)_minmax(180px,1.5fr)_auto_86px] items-center gap-3 px-2 py-1.5 text-left transition-colors hover:bg-hover/60 cursor-pointer"
+                    onClick={() => (onOpenEntry ? onOpenEntry(entry.id) : onNavigate("ledger"))}
+                    className="grid w-full grid-cols-[98px_minmax(120px,1fr)_minmax(180px,1.5fr)_auto_86px] items-center gap-3 px-2 py-1.5 text-left transition-colors hover:bg-hover/60 cursor-pointer"
                   >
                     <span className="font-mono text-[11px] text-ink-muted tabular-nums">
-                      {entry.entryDate}
+                      {formatDisplayDate(entry.entryDate, dateFormat)}
                     </span>
 
                     <span className="truncate text-xs font-medium text-ink" title={label}>

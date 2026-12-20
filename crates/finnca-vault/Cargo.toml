@@ -7,6 +7,9 @@ license.workspace = true
 [lints]
 workspace = true
 
+[features]
+test-utils = []
+
 [dependencies]
 finnca-core = { path = "../finnca-core" }
 argon2.workspace = true

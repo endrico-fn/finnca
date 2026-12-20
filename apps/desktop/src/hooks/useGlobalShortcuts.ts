@@ -1,12 +1,12 @@
 import { useEffect, useRef } from "react";
 import { performManualLock } from "@/hooks/useSessionBridge";
+import { isEditableKeyboardTarget } from "@/lib/dom";
 import { useSessionStore } from "@/stores/sessionStore";
 import { type AppRoute, useUiStore } from "@/stores/uiStore";
 
 const CHORD_TIMEOUT_MS = 700;
 
-/** Maps second-key chord letters (following `g`) to primary workbench routes. */
-export const ROUTE_CHORD_MAP: Record<string, AppRoute> = {
+const ROUTE_CHORD_MAP: Record<string, AppRoute> = {
   o: "overview",
   l: "ledger",
   a: "accounts",
@@ -20,26 +20,6 @@ export interface UseGlobalShortcutsOptions {
   onLock?: () => void | Promise<void>;
 }
 
-function isEditableElement(target: EventTarget | null): boolean {
-  if (!(target instanceof HTMLElement)) {
-    return false;
-  }
-  if (target.isContentEditable) {
-    return true;
-  }
-  const tagName = target.tagName;
-  if (tagName === "INPUT" || tagName === "TEXTAREA" || tagName === "SELECT") {
-    return true;
-  }
-  return Boolean(
-    target.closest('[contenteditable]:not([contenteditable="false"]), [role="textbox"]'),
-  );
-}
-
-/**
- * Registers workspace-wide keyboard shortcuts (`Ctrl/Cmd+K`, `Ctrl/Cmd+L`,
- * `Ctrl/Cmd+Shift+P`, `Ctrl/Cmd+B`, `N` quick entry, and `G` navigation chords) while unlocked.
- */
 export function useGlobalShortcuts(options?: UseGlobalShortcutsOptions): void {
   const status = useSessionStore((state) => state.status);
   const onLockRef = useRef(options?.onLock);
@@ -113,8 +93,8 @@ export function useGlobalShortcuts(options?: UseGlobalShortcutsOptions): void {
         uiState.vaultManagerOpen ||
         uiState.entryComposerOpen ||
         document.querySelector('[role="dialog"]') !== null ||
-        isEditableElement(event.target) ||
-        isEditableElement(document.activeElement)
+        isEditableKeyboardTarget(event.target) ||
+        isEditableKeyboardTarget(document.activeElement)
       ) {
         disarmChord();
         return;
@@ -125,18 +105,22 @@ export function useGlobalShortcuts(options?: UseGlobalShortcutsOptions): void {
         disarmChord();
         if (targetRoute) {
           event.preventDefault();
-          useUiStore.getState().setActiveRoute(targetRoute);
+          const store = useUiStore.getState();
+          if (targetRoute === "accounts") {
+            store.closeAccountRegister();
+          }
+          store.setActiveRoute(targetRoute);
         }
+        return;
+      }
+
+      if (event.shiftKey) {
         return;
       }
 
       if (key === "n") {
         event.preventDefault();
         useUiStore.getState().requestQuickEntry();
-        return;
-      }
-
-      if (event.shiftKey) {
         return;
       }
 

@@ -8,10 +8,12 @@ use std::path::Path;
 use chrono::Utc;
 use finnca_core::{
     FinncaError, JournalStatus, ReconcileState, format_minor_to_decimal, validate_custom_exponent,
+    validate_iso_date,
 };
-use rusqlite::Connection;
+use rusqlite::{Connection, params};
 use serde::Serialize;
 
+use crate::fs_perms::{sanitize_csv_text_cell, set_owner_only_file};
 use crate::repositories::map_sqlite_error;
 use crate::repositories::tags::load_tags_for_entries;
 use crate::settings::{EntryMode, load_settings};
@@ -27,6 +29,7 @@ struct ExportAccount {
     currency_code: Option<String>,
     description: String,
     is_system: bool,
+    is_placeholder: bool,
     is_archived: bool,
     open_date: String,
 }
@@ -68,6 +71,7 @@ struct JsonExportAccount<'a> {
     account_type: &'a str,
     currency_code: Option<&'a str>,
     description: &'a str,
+    is_placeholder: bool,
     is_archived: bool,
 }
 
@@ -106,11 +110,52 @@ pub fn export_ledger<F>(
     conn: &Connection,
     format: ExportFormat,
     output_path: &Path,
+    on_progress: F,
+) -> Result<ExportSummary, FinncaError>
+where
+    F: FnMut(ExportProgress),
+{
+    export_ledger_range(conn, format, output_path, None, None, on_progress)
+}
+
+/// Exports vault ledger entries within an optional `[date_from, date_to]` inclusive window.
+///
+/// # Errors
+///
+/// Returns [`FinncaError::StorageError`] if dates are invalid, queries fail, or writes fail.
+pub fn export_ledger_range<F>(
+    conn: &Connection,
+    format: ExportFormat,
+    output_path: &Path,
+    date_from: Option<&str>,
+    date_to: Option<&str>,
     mut on_progress: F,
 ) -> Result<ExportSummary, FinncaError>
 where
     F: FnMut(ExportProgress),
 {
+    let norm_from = date_from
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(ToString::to_string);
+    let norm_to = date_to
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(ToString::to_string);
+    if let Some(ref d) = norm_from {
+        validate_iso_date(d)?;
+    }
+    if let Some(ref d) = norm_to {
+        validate_iso_date(d)?;
+    }
+    if let (Some(df), Some(dt)) = (&norm_from, &norm_to)
+        && df > dt
+    {
+        return Err(FinncaError::StorageError {
+            message: format!("export date_from '{df}' cannot exceed date_to '{dt}'"),
+        });
+    }
+
     let output_str = output_path.to_string_lossy().into_owned();
     if output_str.trim().is_empty() {
         return Err(FinncaError::StorageError {
@@ -127,7 +172,7 @@ where
 
     let settings = load_settings(conn)?;
     let accounts = load_export_accounts(conn)?;
-    let entries = load_export_entries(conn)?;
+    let entries = load_export_entries(conn, norm_from.as_deref(), norm_to.as_deref())?;
     let entry_count = u32::try_from(entries.len()).map_err(|err| FinncaError::StorageError {
         message: format!("exported entry count exceeds u32: {err}"),
     })?;
@@ -205,22 +250,28 @@ fn write_csv_export(path: &Path, entries: &[ExportEntry]) -> Result<(), FinncaEr
 
     for entry in entries {
         let tags_joined = entry.tags.join(";");
+        let payee_safe = sanitize_csv_text_cell(&entry.payee);
+        let desc_safe = sanitize_csv_text_cell(&entry.description);
+        let ref_safe = sanitize_csv_text_cell(&entry.reference_no);
+        let tags_safe = sanitize_csv_text_cell(&tags_joined);
         for posting in &entry.postings {
             let amount_str = format_minor_to_decimal(posting.amount_minor, posting.exponent);
+            let path_safe = sanitize_csv_text_cell(&posting.account_path);
+            let memo_safe = sanitize_csv_text_cell(&posting.memo);
             writer
                 .write_record([
                     entry.id.as_str(),
                     entry.entry_date.as_str(),
                     entry.status.as_str(),
                     entry.entry_mode.as_str(),
-                    entry.payee.as_str(),
-                    entry.description.as_str(),
-                    entry.reference_no.as_str(),
-                    tags_joined.as_str(),
-                    posting.account_path.as_str(),
+                    payee_safe.as_ref(),
+                    desc_safe.as_ref(),
+                    ref_safe.as_ref(),
+                    tags_safe.as_ref(),
+                    path_safe.as_ref(),
                     posting.currency_code.as_str(),
                     amount_str.as_str(),
-                    posting.memo.as_str(),
+                    memo_safe.as_ref(),
                     posting.reconcile_state.as_str(),
                 ])
                 .map_err(|err| FinncaError::StorageError {
@@ -258,6 +309,7 @@ fn write_json_export(
                 account_type: &a.account_type,
                 currency_code: a.currency_code.as_deref(),
                 description: &a.description,
+                is_placeholder: a.is_placeholder,
                 is_archived: a.is_archived,
             })
             .collect(),
@@ -409,6 +461,7 @@ fn sync_buf_writer(mut writer: BufWriter<File>, path: &Path) -> Result<(), Finnc
         .map_err(|err| FinncaError::StorageError {
             message: format!("failed to finalize export buffer {}: {err}", path.display()),
         })?;
+    set_owner_only_file(path)?;
     file.sync_all().map_err(|err| FinncaError::StorageError {
         message: format!("failed to sync export {}: {err}", path.display()),
     })
@@ -456,6 +509,7 @@ fn load_export_accounts(conn: &Connection) -> Result<Vec<ExportAccount>, FinncaE
                  a.currency_code,
                  a.description,
                  a.is_system,
+                 a.is_placeholder,
                  a.is_archived,
                  COALESCE(
                      (SELECT MIN(je.entry_date)
@@ -478,14 +532,15 @@ fn load_export_accounts(conn: &Connection) -> Result<Vec<ExportAccount>, FinncaE
                 row.get::<_, String>(3)?,
                 row.get::<_, i64>(4)?,
                 row.get::<_, i64>(5)?,
-                row.get::<_, String>(6)?,
+                row.get::<_, i64>(6)?,
+                row.get::<_, String>(7)?,
             ))
         })
         .map_err(|err| map_sqlite_error("failed to execute export accounts query", &err))?;
 
     let mut accounts = Vec::new();
     for row_res in rows {
-        let (path, account_type, currency_code, description, is_sys, is_arch, open_date) =
+        let (path, account_type, currency_code, description, is_sys, is_ph, is_arch, open_date) =
             row_res.map_err(|err| map_sqlite_error("failed to read export account row", &err))?;
         accounts.push(ExportAccount {
             path,
@@ -493,6 +548,7 @@ fn load_export_accounts(conn: &Connection) -> Result<Vec<ExportAccount>, FinncaE
             currency_code,
             description,
             is_system: is_sys != 0,
+            is_placeholder: is_ph != 0,
             is_archived: is_arch != 0,
             open_date,
         });
@@ -500,17 +556,23 @@ fn load_export_accounts(conn: &Connection) -> Result<Vec<ExportAccount>, FinncaE
     Ok(accounts)
 }
 
-fn load_export_entries(conn: &Connection) -> Result<Vec<ExportEntry>, FinncaError> {
+fn load_export_entries(
+    conn: &Connection,
+    date_from: Option<&str>,
+    date_to: Option<&str>,
+) -> Result<Vec<ExportEntry>, FinncaError> {
     let mut entry_stmt = conn
         .prepare(
             "SELECT id, entry_date, description, payee, status, entry_mode, reference_no
              FROM journal_entries
+             WHERE (?1 IS NULL OR entry_date >= ?1)
+               AND (?2 IS NULL OR entry_date <= ?2)
              ORDER BY entry_date ASC, created_at ASC, id ASC",
         )
         .map_err(|err| map_sqlite_error("failed to prepare export entries query", &err))?;
 
     let entry_rows = entry_stmt
-        .query_map([], |row| {
+        .query_map(params![date_from, date_to], |row| {
             Ok((
                 row.get::<_, String>(0)?,
                 row.get::<_, String>(1)?,
@@ -545,7 +607,7 @@ fn load_export_entries(conn: &Connection) -> Result<Vec<ExportEntry>, FinncaErro
     }
 
     let tags_map = load_tags_for_entries(conn, &entry_ids)?;
-    let mut postings_by_entry = load_export_postings_map(conn)?;
+    let mut postings_by_entry = load_export_postings_map(conn, date_from, date_to)?;
 
     let mut entries = Vec::with_capacity(headers.len());
     for (id, entry_date, description, payee, status, entry_mode, reference_no) in headers {
@@ -571,19 +633,24 @@ fn load_export_entries(conn: &Connection) -> Result<Vec<ExportEntry>, FinncaErro
 
 fn load_export_postings_map(
     conn: &Connection,
+    date_from: Option<&str>,
+    date_to: Option<&str>,
 ) -> Result<HashMap<String, Vec<ExportPosting>>, FinncaError> {
     let mut stmt = conn
         .prepare(
             "SELECT p.entry_id, a.path, p.currency_code, c.exponent, p.amount_minor, p.memo, p.reconcile_state
              FROM postings p
+             JOIN journal_entries je ON je.id = p.entry_id
              JOIN accounts a ON a.id = p.account_id
              JOIN currencies c ON c.code = p.currency_code
+             WHERE (?1 IS NULL OR je.entry_date >= ?1)
+               AND (?2 IS NULL OR je.entry_date <= ?2)
              ORDER BY p.entry_id ASC, p.sort_order ASC, p.id ASC",
         )
         .map_err(|err| map_sqlite_error("failed to prepare export postings query", &err))?;
 
     let rows = stmt
-        .query_map([], |row| {
+        .query_map(params![date_from, date_to], |row| {
             Ok((
                 row.get::<_, String>(0)?,
                 row.get::<_, String>(1)?,

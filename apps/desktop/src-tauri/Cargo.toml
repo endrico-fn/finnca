@@ -24,8 +24,14 @@ tauri.workspace = true
 rfd.workspace = true
 tauri-specta.workspace = true
 tokio.workspace = true
+uuid.workspace = true
 zeroize.workspace = true
 
+[target.'cfg(target_os = "linux")'.dependencies]
+gio = "0.22"
+glib = "0.22"
+
 [dev-dependencies]
+finnca-vault = { path = "../../../crates/finnca-vault", features = ["test-utils"] }
 tauri = { version = "2.13", features = ["specta", "test"] }
 tempfile.workspace = true

@@ -22,6 +22,7 @@ import {
   fetchCurrenciesFromIpc,
   toCurrencyComboboxOptions,
 } from "@/lib/currencies";
+import { getTodayIsoDate, isValidIsoDate } from "@/lib/dates";
 import { formatFinncaError } from "@/lib/format";
 import { extractPathPrefixes } from "@/lib/pathFilter";
 import { queryClient } from "@/lib/queryClient";
@@ -29,9 +30,7 @@ import { useSessionStore } from "@/stores/sessionStore";
 import { useUiStore } from "@/stores/uiStore";
 import {
   getAccountTypeMeta,
-  getTodayIsoDate,
   inferAccountTypeFromPath,
-  isValidIsoDate,
   replacePathRootPrefix,
   USER_ACCOUNT_TYPES,
   type UserAccountType,
@@ -45,21 +44,19 @@ export interface AccountCreateModalProps {
   existingPaths: readonly string[];
   baseCurrency: string;
   defaultAccountType?: UserAccountType;
+  initialPathPrefix?: string;
   onCreated?: (account: AccountListItem) => void;
 }
 
 type CurrencyMode = "multi" | "pinned";
 
-/**
- * Modal form for creating a flat colon-delimited account with currency rules
- * and an optional atomic opening balance journal entry.
- */
 export function AccountCreateModal({
   open,
   onOpenChange,
   existingPaths,
   baseCurrency,
   defaultAccountType = "Asset",
+  initialPathPrefix,
   onCreated,
 }: AccountCreateModalProps) {
   const session = useSessionStore((state) => state.session);
@@ -68,6 +65,7 @@ export function AccountCreateModal({
 
   const [accountType, setAccountType] = useState<UserAccountType>(defaultAccountType);
   const [path, setPath] = useState("");
+  const [isPlaceholder, setIsPlaceholder] = useState(false);
   const [currencyMode, setCurrencyMode] = useState<CurrencyMode>("pinned");
   const [currencyCode, setCurrencyCode] = useState(baseCurrency);
   const [description, setDescription] = useState("");
@@ -94,9 +92,13 @@ export function AccountCreateModal({
     if (!open) {
       return;
     }
-    const initialMeta = getAccountTypeMeta(defaultAccountType);
-    setAccountType(defaultAccountType);
-    setPath("");
+    const cleanPrefix = initialPathPrefix?.trim().replace(/:+$/, "") ?? "";
+    const inferredType =
+      (cleanPrefix ? inferAccountTypeFromPath(cleanPrefix) : null) ?? defaultAccountType;
+    const initialMeta = getAccountTypeMeta(inferredType);
+    setAccountType(inferredType);
+    setPath(cleanPrefix ? `${cleanPrefix}:` : "");
+    setIsPlaceholder(false);
     setCurrencyMode(initialMeta.requiresSingleCurrency ? "pinned" : "multi");
     setCurrencyCode(baseCurrency);
     setDescription("");
@@ -106,10 +108,10 @@ export function AccountCreateModal({
     setOpeningCurrency(baseCurrency);
     setSubmitted(false);
     setFormError(null);
-  }, [open, defaultAccountType, baseCurrency]);
+  }, [open, defaultAccountType, initialPathPrefix, baseCurrency]);
 
   const typeMeta = getAccountTypeMeta(accountType);
-  const requiresSingleCurrency = typeMeta.requiresSingleCurrency;
+  const requiresSingleCurrency = typeMeta.requiresSingleCurrency && !isPlaceholder;
   const isMultiCurrency = !requiresSingleCurrency && currencyMode === "multi";
 
   const prefixSuggestions = useMemo(() => {
@@ -189,7 +191,8 @@ export function AccountCreateModal({
       !isMultiCurrency && currencyCode.trim().length === 0
         ? "Select a currency for this account."
         : null;
-    const hasOpeningAmount = showOpeningBalance && trimmedOpeningAmount.length > 0;
+    const hasOpeningAmount =
+      !isPlaceholder && showOpeningBalance && trimmedOpeningAmount.length > 0;
     const nextOpeningDateError =
       hasOpeningAmount && trimmedOpeningDate.length > 0 && !isValidIsoDate(trimmedOpeningDate)
         ? "Opening balance date must be a valid YYYY-MM-DD date."
@@ -209,6 +212,7 @@ export function AccountCreateModal({
         openingBalanceDate: hasOpeningAmount ? trimmedOpeningDate || null : null,
         openingBalanceCurrency:
           hasOpeningAmount && isMultiCurrency ? openingCurrency.trim() || null : null,
+        isPlaceholder,
       });
 
       if (result.status === "error") {
@@ -328,6 +332,36 @@ export function AccountCreateModal({
               </div>
             </div>
 
+            <label className="flex cursor-pointer items-start gap-2.5 rounded-xs border border-hairline bg-canvas px-3 py-2 text-xs">
+              <input
+                type="checkbox"
+                checked={isPlaceholder}
+                disabled={isSubmitting}
+                onChange={(event) => {
+                  const checked = event.target.checked;
+                  setIsPlaceholder(checked);
+                  if (checked) {
+                    setShowOpeningBalance(false);
+                    setCurrencyMode("multi");
+                  } else if (typeMeta.requiresSingleCurrency) {
+                    setCurrencyMode("pinned");
+                    if (currencyCode.trim().length === 0) {
+                      setCurrencyCode(baseCurrency);
+                    }
+                  }
+                  setFormError(null);
+                }}
+                className="mt-0.5 h-3.5 w-3.5 accent-accent"
+              />
+              <span className="min-w-0 flex-1">
+                <span className="block font-medium text-ink">Group / Placeholder account</span>
+                <span className="block text-[11px] text-ink-muted">
+                  Organizes nested subaccounts and displays rolled-up totals without accepting
+                  direct postings.
+                </span>
+              </span>
+            </label>
+
             {requiresSingleCurrency ? (
               <div className="space-y-1.5">
                 <FieldLabel
@@ -434,93 +468,95 @@ export function AccountCreateModal({
               />
             </div>
 
-            <div className="rounded-xs border border-hairline bg-canvas/60">
-              <button
-                type="button"
-                aria-expanded={showOpeningBalance}
-                onClick={() => setShowOpeningBalance((prev) => !prev)}
-                disabled={isSubmitting}
-                className="flex w-full items-center justify-between px-3 py-2 text-left text-xs font-medium text-ink-secondary transition-colors hover:text-ink cursor-pointer"
-              >
-                <span className="inline-flex items-center gap-1.5">
-                  {showOpeningBalance ? (
-                    <ChevronDown aria-hidden="true" className="h-3.5 w-3.5 text-accent" />
-                  ) : (
-                    <ChevronRight aria-hidden="true" className="h-3.5 w-3.5 text-ink-muted" />
-                  )}
-                  <span>Opening Balance</span>
-                </span>
-                <span className="font-mono text-[10px] uppercase tracking-wider text-ink-muted">
-                  Optional
-                </span>
-              </button>
+            {!isPlaceholder && (
+              <div className="rounded-xs border border-hairline bg-canvas/60">
+                <button
+                  type="button"
+                  aria-expanded={showOpeningBalance}
+                  onClick={() => setShowOpeningBalance((prev) => !prev)}
+                  disabled={isSubmitting}
+                  className="flex w-full items-center justify-between px-3 py-2 text-left text-xs font-medium text-ink-secondary transition-colors hover:text-ink cursor-pointer"
+                >
+                  <span className="inline-flex items-center gap-1.5">
+                    {showOpeningBalance ? (
+                      <ChevronDown aria-hidden="true" className="h-3.5 w-3.5 text-accent" />
+                    ) : (
+                      <ChevronRight aria-hidden="true" className="h-3.5 w-3.5 text-ink-muted" />
+                    )}
+                    <span>Opening Balance</span>
+                  </span>
+                  <span className="font-mono text-[10px] uppercase tracking-wider text-ink-muted">
+                    Optional
+                  </span>
+                </button>
 
-              {showOpeningBalance && (
-                <div className="space-y-3 border-t border-hairline px-3 py-3">
-                  <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-                    <div className="space-y-1.5">
-                      <FieldLabel htmlFor="create-opening-amount" hint="Expr OK">
-                        Opening Balance Amount
-                      </FieldLabel>
-                      <Input
-                        id="create-opening-amount"
-                        mono
-                        value={openingAmount}
-                        onChange={(event) => {
-                          setOpeningAmount(event.target.value);
-                          setFormError(null);
-                        }}
-                        placeholder="500.00 or 1000+250"
-                        disabled={isSubmitting}
-                      />
-                    </div>
+                {showOpeningBalance && (
+                  <div className="space-y-3 border-t border-hairline px-3 py-3">
+                    <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                      <div className="space-y-1.5">
+                        <FieldLabel htmlFor="create-opening-amount" hint="Expr OK">
+                          Opening Balance Amount
+                        </FieldLabel>
+                        <Input
+                          id="create-opening-amount"
+                          mono
+                          value={openingAmount}
+                          onChange={(event) => {
+                            setOpeningAmount(event.target.value);
+                            setFormError(null);
+                          }}
+                          placeholder="500.00 or 1000+250"
+                          disabled={isSubmitting}
+                        />
+                      </div>
 
-                    <div className="space-y-1.5">
-                      <FieldLabel htmlFor="create-opening-date" hint="YYYY-MM-DD">
-                        Opening Date
-                      </FieldLabel>
-                      <Input
-                        id="create-opening-date"
-                        mono
-                        value={openingDate}
-                        onChange={(event) => {
-                          setOpeningDate(event.target.value);
-                          setFormError(null);
-                        }}
-                        placeholder="YYYY-MM-DD"
-                        invalid={Boolean(openingDateError)}
-                        disabled={isSubmitting}
-                      />
+                      <div className="space-y-1.5">
+                        <FieldLabel htmlFor="create-opening-date" hint="YYYY-MM-DD">
+                          Opening Date
+                        </FieldLabel>
+                        <Input
+                          id="create-opening-date"
+                          mono
+                          value={openingDate}
+                          onChange={(event) => {
+                            setOpeningDate(event.target.value);
+                            setFormError(null);
+                          }}
+                          placeholder="YYYY-MM-DD"
+                          invalid={Boolean(openingDateError)}
+                          disabled={isSubmitting}
+                        />
+                      </div>
                     </div>
+                    <FieldError>{openingDateError}</FieldError>
+
+                    {isMultiCurrency && (
+                      <div className="space-y-1.5">
+                        <FieldLabel htmlFor="create-opening-currency">Opening Currency</FieldLabel>
+                        <Combobox
+                          id="create-opening-currency"
+                          ariaLabel="Opening Currency"
+                          options={currencyOptions}
+                          value={openingCurrency}
+                          onValueChange={(value) => {
+                            setOpeningCurrency(value);
+                            setFormError(null);
+                          }}
+                          placeholder="Select opening currency..."
+                          searchPlaceholder="Search currency code or name..."
+                          disabled={isSubmitting}
+                        />
+                      </div>
+                    )}
+
+                    <p className="text-[11px] text-ink-muted">
+                      Posts an atomic opening balance offset against{" "}
+                      <span className="font-mono text-ink-secondary">Equity:Opening-Balances</span>.
+                    </p>
                   </div>
-                  <FieldError>{openingDateError}</FieldError>
-
-                  {isMultiCurrency && (
-                    <div className="space-y-1.5">
-                      <FieldLabel htmlFor="create-opening-currency">Opening Currency</FieldLabel>
-                      <Combobox
-                        id="create-opening-currency"
-                        ariaLabel="Opening Currency"
-                        options={currencyOptions}
-                        value={openingCurrency}
-                        onValueChange={(value) => {
-                          setOpeningCurrency(value);
-                          setFormError(null);
-                        }}
-                        placeholder="Select opening currency..."
-                        searchPlaceholder="Search currency code or name..."
-                        disabled={isSubmitting}
-                      />
-                    </div>
-                  )}
-
-                  <p className="text-[11px] text-ink-muted">
-                    Posts an atomic opening balance offset against{" "}
-                    <span className="font-mono text-ink-secondary">Equity:Opening-Balances</span>.
-                  </p>
-                </div>
-              )}
-            </div>
+                )}
+              </div>
+            )}
 
             {formError && (
               <div

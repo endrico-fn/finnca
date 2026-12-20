@@ -3,6 +3,7 @@ import { type FormEvent, useEffect, useMemo, useRef, useState } from "react";
 import {
   Button,
   Combobox,
+  DateInput,
   Dialog,
   DialogBody,
   DialogContent,
@@ -23,6 +24,7 @@ import {
   fetchCurrenciesFromIpc,
   toCurrencyComboboxOptions,
 } from "@/lib/currencies";
+import { isValidIsoDate } from "@/lib/dates";
 import { formatFinncaError, formatMinorMoney } from "@/lib/format";
 import { extractPathPrefixes } from "@/lib/pathFilter";
 import { queryClient } from "@/lib/queryClient";
@@ -48,10 +50,6 @@ const PERIOD_OPTIONS: ReadonlyArray<{ value: BudgetPeriod; label: string; hint: 
 const EXPRESSION_OPERATOR_RE = /[+\-*/()]/;
 const EVAL_DEBOUNCE_MS = 120;
 
-/**
- * Create/Edit modal for prefix-based account path budgets supporting arithmetic
- * limit expressions, multi-currency selection, cadence, and prior-period rollover.
- */
 export function BudgetModal({
   open,
   onOpenChange,
@@ -69,6 +67,7 @@ export function BudgetModal({
   const [currencyCode, setCurrencyCode] = useState(baseCurrency);
   const [limitExpression, setLimitExpression] = useState("");
   const [periodType, setPeriodType] = useState<BudgetPeriod>("Monthly");
+  const [startDate, setStartDate] = useState("");
   const [rollover, setRollover] = useState(false);
   const [isActive, setIsActive] = useState(true);
   const [formError, setFormError] = useState<string | null>(null);
@@ -104,6 +103,7 @@ export function BudgetModal({
         formatMinorBigIntDecimal(BigInt(editingBudget.limitMinor), editingBudget.exponent),
       );
       setPeriodType(editingBudget.periodType);
+      setStartDate(editingBudget.startDate ?? "");
       setRollover(editingBudget.rollover);
       setIsActive(editingBudget.isActive);
     } else {
@@ -111,6 +111,7 @@ export function BudgetModal({
       setCurrencyCode(baseCurrency);
       setLimitExpression("");
       setPeriodType("Monthly");
+      setStartDate("");
       setRollover(false);
       setIsActive(true);
     }
@@ -197,6 +198,11 @@ export function BudgetModal({
       setFormError("Enter a positive budget spending limit or expression.");
       return;
     }
+    const trimmedStartDate = startDate.trim();
+    if (trimmedStartDate.length > 0 && !isValidIsoDate(trimmedStartDate)) {
+      setFormError("Rollover start date must be a valid YYYY-MM-DD date.");
+      return;
+    }
 
     setFormError(null);
     setIsSubmitting(true);
@@ -209,6 +215,7 @@ export function BudgetModal({
         periodType,
         rollover,
         isActive,
+        startDate: trimmedStartDate.length > 0 ? trimmedStartDate : null,
       });
 
       if (result.status === "error") {
@@ -378,7 +385,24 @@ export function BudgetModal({
               </div>
             </div>
 
-            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+              <div className="space-y-1.5">
+                <FieldLabel htmlFor="budget-start-date" hint="Optional">
+                  Tracking Start Date
+                </FieldLabel>
+                <DateInput
+                  id="budget-start-date"
+                  inputSize="sm"
+                  value={startDate}
+                  onValueChange={(next) => {
+                    setStartDate(next);
+                    setFormError(null);
+                  }}
+                  placeholder="YYYY-MM-DD"
+                  disabled={isSubmitting}
+                />
+              </div>
+
               <div className="space-y-1.5">
                 <FieldLabel htmlFor="budget-rollover" hint="Carries prior surplus">
                   Surplus Rollover

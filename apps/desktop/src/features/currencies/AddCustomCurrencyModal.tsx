@@ -40,10 +40,6 @@ function validateCustomCode(raw: string): string | null {
   return null;
 }
 
-/**
- * Modal form for registering a custom currency (e.g. BTC, ETH, GOLD, or loyalty units)
- * in the active encrypted vault.
- */
 export function AddCustomCurrencyModal({ open, onOpenChange }: AddCustomCurrencyModalProps) {
   const pushToast = useUiStore((state) => state.pushToast);
 

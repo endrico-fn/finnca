@@ -3,8 +3,10 @@ import { CheckCircle2, History, Scale } from "lucide-react";
 import { type FormEvent, useEffect, useMemo, useRef, useState } from "react";
 import {
   AccountPathDisplay,
+  AlertBanner,
   Badge,
   Button,
+  DateInput,
   Dialog,
   DialogBody,
   DialogContent,
@@ -26,8 +28,7 @@ import {
   formatMinorBigIntMoney,
   parseSignedDecimalToMinorBigInt,
 } from "@/features/ledger/splitMath";
-import { commands } from "@/lib/bindings";
-import { cn } from "@/lib/cn";
+import { commands, type ReconciliationRecord } from "@/lib/bindings";
 import { getTodayIsoDate, isValidIsoDate } from "@/lib/dates";
 import { formatFinncaError, formatMinorMoney } from "@/lib/format";
 import { queryClient } from "@/lib/queryClient";
@@ -39,6 +40,8 @@ import {
   reconciliationHistoryQueryKey,
   reconciliationSessionQueryKey,
 } from "./queryKeys";
+import { ReconcileCandidatesList } from "./ReconcileCandidatesList";
+import { ReconcileHistoryTable } from "./ReconcileHistoryTable";
 
 export interface ReconcileStatementModalProps {
   open: boolean;
@@ -51,17 +54,6 @@ type ReconcileTab = "reconcile" | "history";
 const PLAIN_SIGNED_DECIMAL_RE = /^[+-]?(?:\d+(?:\.\d*)?|\.\d+)$/;
 const EVAL_DEBOUNCE_MS = 120;
 
-function formatReconciledTimestamp(isoTimestamp: string): string {
-  if (isoTimestamp.length >= 16 && isoTimestamp.includes("T")) {
-    return isoTimestamp.slice(0, 16).replace("T", " ");
-  }
-  return isoTimestamp;
-}
-
-/**
- * Statement reconciliation workflow modal comparing `Last Reconciled Balance + Selected Postings`
- * against the target `Statement Ending Balance` in exact `BigInt` minor units until `Δ 0.00 ✓`.
- */
 export function ReconcileStatementModal({
   open,
   onOpenChange,
@@ -86,6 +78,9 @@ export function ReconcileStatementModal({
   const [selectedPostingIds, setSelectedPostingIds] = useState<Set<string>>(() => new Set());
   const [submitError, setSubmitError] = useState<string | null>(null);
   const [isSubmitting, setIsSubmitting] = useState(false);
+  const [pendingUndoId, setPendingUndoId] = useState<string | null>(null);
+
+  const accountingPolicy = session?.settings?.accountingPolicy ?? "FlexiblePersonal";
 
   const sessionQuery = useQuery({
     queryKey: reconciliationSessionQueryKey(vaultId, accountId ?? ""),
@@ -332,9 +327,35 @@ export function ReconcileStatementModal({
     }
   };
 
+  const handleUndoReconciliation = async (record: ReconciliationRecord) => {
+    setSubmitError(null);
+    setPendingUndoId(record.id);
+    try {
+      const result = await commands.undoReconciliation(record.id, accountId);
+      if (result.status === "error") {
+        setSubmitError(formatFinncaError(result.error));
+        return;
+      }
+      await Promise.all([
+        queryClient.invalidateQueries({ queryKey: RECONCILIATION_QUERY_KEY }),
+        queryClient.invalidateQueries({ queryKey: ACCOUNTS_QUERY_KEY }),
+        queryClient.invalidateQueries({ queryKey: LEDGER_QUERY_KEY }),
+      ]);
+      pushToast({
+        tone: "positive",
+        title: "Reconciliation undone",
+        description: `Returned ${result.data} posting(s) from statement ${record.statementDate} to Cleared state.`,
+      });
+    } catch (error) {
+      setSubmitError(error instanceof Error ? error.message : "Failed to undo reconciliation.");
+    } finally {
+      setPendingUndoId(null);
+    }
+  };
+
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent size="lg" className="max-h-[90vh] flex flex-col overflow-hidden">
+      <DialogContent size="lg" className="flex max-h-[90vh] flex-col overflow-hidden">
         <DialogHeader>
           <div className="flex flex-wrap items-center gap-2">
             <Scale aria-hidden="true" className="h-4 w-4 text-accent" />
@@ -361,19 +382,15 @@ export function ReconcileStatementModal({
         >
           <DialogBody className="flex-1 space-y-4 overflow-y-auto">
             {sessionQuery.isError ? (
-              <div
-                role="alert"
-                className="flex items-center justify-between gap-3 rounded-xs border border-negative-border bg-negative-subtle px-3 py-2.5 text-xs text-negative"
+              <AlertBanner
+                tone="negative"
+                onRetry={() => void sessionQuery.refetch()}
+                className="px-3 py-2.5"
               >
-                <span>
-                  {sessionQuery.error instanceof Error
-                    ? sessionQuery.error.message
-                    : "Failed to load reconciliation session."}
-                </span>
-                <Button size="xs" variant="secondary" onClick={() => void sessionQuery.refetch()}>
-                  Retry
-                </Button>
-              </div>
+                {sessionQuery.error instanceof Error
+                  ? sessionQuery.error.message
+                  : "Failed to load reconciliation session."}
+              </AlertBanner>
             ) : sessionQuery.isLoading || !recSession ? (
               <div className="py-10 text-center font-mono text-xs text-ink-muted">
                 Loading statement reconciliation session...
@@ -464,16 +481,16 @@ export function ReconcileStatementModal({
                       <FieldLabel htmlFor="reconcile-statement-date" required>
                         Statement Date
                       </FieldLabel>
-                      <Input
+                      <DateInput
                         id="reconcile-statement-date"
-                        mono
                         value={statementDate}
-                        onChange={(event) => {
-                          setStatementDate(event.target.value);
+                        onValueChange={(nextDate) => {
+                          setStatementDate(nextDate);
                           setSubmitError(null);
                         }}
                         placeholder="YYYY-MM-DD"
                         disabled={isSubmitting}
+                        containerClassName="w-full"
                       />
                     </div>
 
@@ -504,145 +521,29 @@ export function ReconcileStatementModal({
                     </div>
                   </div>
 
-                  <div className="overflow-hidden rounded-xs border border-hairline bg-canvas">
-                    <div className="flex items-center justify-between gap-2 border-b border-hairline bg-elevated px-3 py-2">
-                      <span className="font-mono text-[10px] font-medium uppercase tracking-wider text-ink-muted">
-                        Candidate Postings ({candidatePostings.length})
-                      </span>
-                      {candidatePostings.length > 0 && (
-                        <Button
-                          type="button"
-                          variant="ghost"
-                          size="xs"
-                          onClick={handleToggleAll}
-                          disabled={isSubmitting}
-                        >
-                          {allCandidatesSelected ? "Deselect All" : "Select All"}
-                        </Button>
-                      )}
-                    </div>
-
-                    {candidatePostings.length === 0 ? (
-                      <div className="px-4 py-8 text-center text-xs text-ink-muted">
-                        No unreconciled postings remain for this account. Enter the ending balance
-                        matching your last reconciled balance to close a zero-delta statement.
-                      </div>
-                    ) : (
-                      <div className="max-h-60 divide-y divide-hairline overflow-y-auto">
-                        {candidatePostings.map((posting) => {
-                          const checked = selectedPostingIds.has(posting.postingId);
-                          const title =
-                            posting.description.trim() ||
-                            posting.payee.trim() ||
-                            posting.memo.trim() ||
-                            "Journal entry";
-
-                          return (
-                            <label
-                              key={posting.postingId}
-                              className={cn(
-                                "flex items-center justify-between gap-3 px-3 py-2 text-xs transition-colors cursor-pointer",
-                                checked ? "bg-accent-subtle/40" : "hover:bg-hover/50",
-                              )}
-                            >
-                              <div className="flex min-w-0 flex-1 items-center gap-2.5">
-                                <input
-                                  type="checkbox"
-                                  checked={checked}
-                                  onChange={() => togglePosting(posting.postingId)}
-                                  disabled={isSubmitting}
-                                  aria-label={`Select posting ${posting.entryDate} ${title}`}
-                                  className="h-3.5 w-3.5 rounded-xs border-hairline-strong bg-surface accent-accent"
-                                />
-                                <span className="shrink-0 font-mono text-[11px] text-ink-muted tabular-nums">
-                                  {posting.entryDate}
-                                </span>
-                                <span className="min-w-0 flex-1 truncate font-medium text-ink">
-                                  {title}
-                                </span>
-                                {posting.payee.trim() && posting.payee.trim() !== title && (
-                                  <span className="hidden truncate text-[11px] text-ink-muted sm:inline">
-                                    {posting.payee}
-                                  </span>
-                                )}
-                                <Badge
-                                  tone={posting.reconcileState === "Cleared" ? "info" : "neutral"}
-                                  size="xs"
-                                >
-                                  {posting.reconcileState}
-                                </Badge>
-                              </div>
-
-                              <span
-                                className={cn(
-                                  "shrink-0 font-mono text-xs font-medium tabular-nums",
-                                  privacyMode
-                                    ? "text-ink"
-                                    : posting.amountMinor < 0
-                                      ? "text-negative"
-                                      : "text-positive",
-                                )}
-                              >
-                                {formatMinorMoney(
-                                  posting.amountMinor,
-                                  posting.exponent,
-                                  posting.symbol,
-                                  { showSign: true, privacyBlur: privacyMode },
-                                )}
-                              </span>
-                            </label>
-                          );
-                        })}
-                      </div>
-                    )}
-                  </div>
+                  <ReconcileCandidatesList
+                    candidatePostings={candidatePostings}
+                    selectedPostingIds={selectedPostingIds}
+                    allCandidatesSelected={allCandidatesSelected}
+                    privacyMode={privacyMode}
+                    disabled={isSubmitting}
+                    onTogglePosting={togglePosting}
+                    onToggleAll={handleToggleAll}
+                  />
                 </TabsContent>
 
                 <TabsContent value="history">
-                  {historyQuery.isError ? (
-                    <div className="rounded-xs border border-negative-border bg-negative-subtle px-3 py-2 text-xs text-negative">
-                      {historyQuery.error instanceof Error
-                        ? historyQuery.error.message
-                        : "Failed to load reconciliation history."}
-                    </div>
-                  ) : historyRecords.length === 0 ? (
-                    <div className="rounded-xs border border-hairline bg-canvas px-4 py-8 text-center text-xs text-ink-muted">
-                      No completed statement reconciliations recorded for this account yet.
-                    </div>
-                  ) : (
-                    <div className="max-h-72 overflow-y-auto rounded-xs border border-hairline bg-canvas">
-                      <table className="w-full border-collapse text-left text-xs">
-                        <thead>
-                          <tr className="border-b border-hairline bg-elevated font-mono text-[10px] uppercase tracking-wider text-ink-muted">
-                            <th className="px-3 py-2 font-medium">Statement Date</th>
-                            <th className="px-3 py-2 text-right font-medium">Ending Balance</th>
-                            <th className="px-3 py-2 text-right font-medium">Postings</th>
-                            <th className="px-3 py-2 text-right font-medium">Completed</th>
-                          </tr>
-                        </thead>
-                        <tbody className="divide-y divide-hairline">
-                          {historyRecords.map((record) => (
-                            <tr key={record.id}>
-                              <td className="px-3 py-2 font-mono text-ink tabular-nums">
-                                {record.statementDate}
-                              </td>
-                              <td className="px-3 py-2 text-right font-mono font-medium text-ink tabular-nums">
-                                {formatMinorMoney(record.statementBalanceMinor, exponent, symbol, {
-                                  privacyBlur: privacyMode,
-                                })}
-                              </td>
-                              <td className="px-3 py-2 text-right font-mono text-ink-secondary tabular-nums">
-                                {record.postingCount}
-                              </td>
-                              <td className="px-3 py-2 text-right font-mono text-[11px] text-ink-muted tabular-nums">
-                                {formatReconciledTimestamp(record.reconciledAt)}
-                              </td>
-                            </tr>
-                          ))}
-                        </tbody>
-                      </table>
-                    </div>
-                  )}
+                  <ReconcileHistoryTable
+                    historyRecords={historyRecords}
+                    exponent={exponent}
+                    symbol={symbol}
+                    privacyMode={privacyMode}
+                    isError={historyQuery.isError}
+                    error={historyQuery.error}
+                    canUnreconcile={accountingPolicy === "FlexiblePersonal"}
+                    pendingUndoId={pendingUndoId}
+                    onUndoReconciliation={(record) => void handleUndoReconciliation(record)}
+                  />
                 </TabsContent>
               </Tabs>
             )}

@@ -1,17 +1,6 @@
-import { Layers, Plus, Save, Send, Trash2, X } from "lucide-react";
+import { Save, Send } from "lucide-react";
 import { type FormEvent, type KeyboardEvent, useEffect, useMemo, useRef, useState } from "react";
-import {
-  AccountPathPicker,
-  Badge,
-  Button,
-  Combobox,
-  FieldError,
-  FieldLabel,
-  Input,
-  Panel,
-  TagInput,
-} from "@/components/ui";
-import { getTodayIsoDate, isValidIsoDate } from "@/features/accounts/accountMeta";
+import { Button, DateInput, FieldError, FieldLabel, Input, TagInput } from "@/components/ui";
 import { ACCOUNTS_QUERY_KEY } from "@/features/accounts/queryKeys";
 import {
   type AccountListItem,
@@ -22,25 +11,17 @@ import {
   type TagItem,
 } from "@/lib/bindings";
 import { toCurrencyComboboxOptions } from "@/lib/currencies";
+import { getTodayIsoDate, isValidIsoDate } from "@/lib/dates";
 import { formatFinncaError } from "@/lib/format";
 import { queryClient } from "@/lib/queryClient";
 import { useSessionStore } from "@/stores/sessionStore";
 import { useUiStore } from "@/stores/uiStore";
+import { PayeeAutocompleteInput } from "./PayeeAutocompleteInput";
 import { LEDGER_QUERY_KEY, ledgerEntryQueryKey, TAGS_QUERY_KEY } from "./queryKeys";
-import {
-  computeSplitCurrencyDeltas,
-  formatMinorBigIntDecimal,
-  formatMinorBigIntMoney,
-} from "./splitMath";
+import { type SplitDraftLine, SplitLinesGrid } from "./SplitLinesGrid";
+import { computeSplitCurrencyDeltas, formatMinorBigIntDecimal } from "./splitMath";
 
-export interface SplitDraftLine {
-  key: string;
-  accountId: string;
-  currencyCode: string;
-  debitText: string;
-  creditText: string;
-  memo: string;
-}
+export type { SplitDraftLine };
 
 export interface SplitDraftSeed {
   nonce: number;
@@ -64,11 +45,9 @@ export interface SplitJournalComposerProps {
   currencyByCode: ReadonlyMap<string, CurrencyDef>;
   tags: readonly TagItem[];
   baseCurrency: string;
-  embedded?: boolean;
   editingEntry?: LedgerEntryDetail_Serialize | null;
   initialDraft?: SplitDraftSeed | null;
   onDraftConsumed?: () => void;
-  onSwitchToQuick?: () => void;
   onSaved?: (entry: LedgerEntryDetail_Serialize) => void;
   onCancelEdit?: () => void;
 }
@@ -108,21 +87,15 @@ function linesFromEntryDetail(entry: LedgerEntryDetail_Serialize): SplitDraftLin
   });
 }
 
-/**
- * Multi-row split journal editor enforcing exact per-currency zero-sum balance
- * via `BigInt` integer scaling and supporting both new entries and edits.
- */
 export function SplitJournalComposer({
   accounts,
   currencies,
   currencyByCode,
   tags: tagSuggestions,
   baseCurrency,
-  embedded = false,
   editingEntry = null,
   initialDraft = null,
   onDraftConsumed,
-  onSwitchToQuick,
   onSaved,
   onCancelEdit,
 }: SplitJournalComposerProps) {
@@ -139,7 +112,9 @@ export function SplitJournalComposer({
     createBlankLine(baseCurrency),
   ]);
   const [formError, setFormError] = useState<string | null>(null);
-  const [isSubmitting, setIsSubmitting] = useState(false);
+  const [submittingMode, setSubmittingMode] = useState<"post" | "draft" | null>(null);
+
+  const isSubmitting = submittingMode !== null;
 
   const isEditing = Boolean(editingEntry);
   const wasEditingRef = useRef(false);
@@ -196,7 +171,6 @@ export function SplitJournalComposer({
     onDraftConsumed?.();
   }, [initialDraft, editingEntry, baseCurrency, onDraftConsumed]);
 
-  // Include any system accounts referenced by an edited Selinger FX entry so pickers resolve cleanly
   const pickerAccounts = useMemo(() => {
     const existingIds = new Set(accounts.map((account) => account.id));
     const extras: AccountListItem[] = [];
@@ -211,9 +185,13 @@ export function SplitJournalComposer({
             currencyCode: posting.currencyCode,
             description: posting.isSystemAccount ? "System FX clearing account" : "",
             isSystem: posting.isSystemAccount,
+            isPlaceholder: false,
             isArchived: false,
+            childCount: 0,
             createdAt: editingEntry.createdAt,
             balances: [],
+            rollupBalances: [],
+            rollupBaseTotalMinor: null,
             postingCount: 1,
             lastActivityDate: editingEntry.entryDate,
           });
@@ -293,7 +271,7 @@ export function SplitJournalComposer({
     });
 
     setFormError(null);
-    setIsSubmitting(true);
+    setSubmittingMode(saveAsDraft ? "draft" : "post");
     try {
       const trimmedDate = entryDate.trim();
       const trimmedRef = referenceNo.trim();
@@ -370,7 +348,7 @@ export function SplitJournalComposer({
     } catch (err) {
       setFormError(err instanceof Error ? err.message : "Failed to save split journal entry.");
     } finally {
-      setIsSubmitting(false);
+      setSubmittingMode(null);
     }
   };
 
@@ -388,39 +366,35 @@ export function SplitJournalComposer({
     }
   };
 
-  const gridTemplateClass = embedded
-    ? "grid-cols-[minmax(175px,2fr)_98px_104px_104px_minmax(110px,1.2fr)_32px]"
-    : "grid-cols-[minmax(200px,2fr)_110px_124px_124px_minmax(130px,1.2fr)_36px]";
-
   const dateField = (
-    <div className={embedded ? "space-y-1" : "space-y-1 lg:col-span-2"}>
+    <div className="space-y-1">
       <FieldLabel htmlFor="split-entry-date" required>
         Date
       </FieldLabel>
-      <Input
+      <DateInput
         id="split-entry-date"
         inputSize="sm"
-        mono
         value={entryDate}
-        onChange={(event) => {
-          setEntryDate(event.target.value);
+        onValueChange={(nextDate) => {
+          setEntryDate(nextDate);
           setFormError(null);
         }}
         placeholder="YYYY-MM-DD"
         disabled={isSubmitting}
+        containerClassName="w-full"
       />
     </div>
   );
 
   const payeeField = (
-    <div className={embedded ? "space-y-1" : "space-y-1 lg:col-span-2"}>
+    <div className="space-y-1">
       <FieldLabel htmlFor="split-entry-payee">Payee</FieldLabel>
-      <Input
+      <PayeeAutocompleteInput
         id="split-entry-payee"
         inputSize="sm"
         value={payee}
-        onChange={(event) => {
-          setPayee(event.target.value);
+        onValueChange={(nextValue) => {
+          setPayee(nextValue);
           setFormError(null);
         }}
         placeholder="Counterparty"
@@ -430,7 +404,7 @@ export function SplitJournalComposer({
   );
 
   const descriptionField = (
-    <div className={embedded ? "space-y-1" : "space-y-1 lg:col-span-3"}>
+    <div className="space-y-1">
       <FieldLabel htmlFor="split-entry-description">Description</FieldLabel>
       <Input
         id="split-entry-description"
@@ -447,7 +421,7 @@ export function SplitJournalComposer({
   );
 
   const referenceField = (
-    <div className={embedded ? "space-y-1" : "space-y-1 lg:col-span-2"}>
+    <div className="space-y-1">
       <FieldLabel htmlFor="split-entry-reference">Reference #</FieldLabel>
       <Input
         id="split-entry-reference"
@@ -465,7 +439,7 @@ export function SplitJournalComposer({
   );
 
   const tagsField = (
-    <div className={embedded ? "space-y-1" : "space-y-1 sm:col-span-2 lg:col-span-3"}>
+    <div className="space-y-1">
       <FieldLabel htmlFor="split-entry-tags">Tags</FieldLabel>
       <TagInput
         id="split-entry-tags"
@@ -478,208 +452,32 @@ export function SplitJournalComposer({
     </div>
   );
 
-  const formContent = (
-    <form
-      onSubmit={handleSubmit}
-      onKeyDown={handleFormKeyDown}
-      noValidate
-      className={embedded ? "space-y-3" : "space-y-3 p-3"}
-    >
-      {embedded ? (
-        <div className="space-y-2.5">
-          <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-[138px_1fr_1.35fr]">
-            {dateField}
-            {payeeField}
-            {descriptionField}
-          </div>
-          <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-[180px_1fr]">
-            {referenceField}
-            {tagsField}
-          </div>
-        </div>
-      ) : (
-        <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2 lg:grid-cols-12">
+  return (
+    <form onSubmit={handleSubmit} onKeyDown={handleFormKeyDown} noValidate className="space-y-3">
+      <div className="space-y-2.5">
+        <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-[138px_1fr_1.35fr]">
           {dateField}
           {payeeField}
           {descriptionField}
+        </div>
+        <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-[180px_1fr]">
           {referenceField}
           {tagsField}
         </div>
-      )}
-
-      <div className="overflow-x-auto rounded-xs border border-hairline bg-canvas">
-        <div className={embedded ? "min-w-[660px]" : "min-w-[760px]"}>
-          <div
-            className={`grid ${gridTemplateClass} items-center gap-2 border-b border-hairline bg-elevated px-2.5 py-1.5 font-mono text-[10px] font-medium uppercase tracking-wider text-ink-muted`}
-          >
-            <span>Account Path</span>
-            <span>Currency</span>
-            <span className="text-right">Debit</span>
-            <span className="text-right">Credit</span>
-            <span>Memo</span>
-            <span className="sr-only">Actions</span>
-          </div>
-
-          <div className="divide-y divide-hairline">
-            {lines.map((line, index) => {
-              const lineNum = index + 1;
-              const account = line.accountId ? accountsById.get(line.accountId) : undefined;
-              const currencyLocked = Boolean(account?.currencyCode);
-              const includesSystem = Boolean(account?.isSystem);
-
-              return (
-                <div
-                  key={line.key}
-                  className={`grid ${gridTemplateClass} items-center gap-2 px-2.5 py-1.5`}
-                >
-                  <AccountPathPicker
-                    ariaLabel={`Line ${lineNum} account`}
-                    accounts={pickerAccounts}
-                    value={line.accountId}
-                    includeSystem={includesSystem}
-                    onValueChange={(nextAccountId) => {
-                      const selected = accountsById.get(nextAccountId);
-                      updateLine(line.key, (prev) => ({
-                        ...prev,
-                        accountId: nextAccountId,
-                        currencyCode: selected?.currencyCode ?? prev.currencyCode,
-                      }));
-                    }}
-                    placeholder="Select account..."
-                    disabled={isSubmitting}
-                    className="h-7 text-xs"
-                  />
-
-                  <Combobox
-                    ariaLabel={`Line ${lineNum} currency`}
-                    options={currencyOptions}
-                    value={line.currencyCode}
-                    onValueChange={(nextCode) =>
-                      updateLine(line.key, (prev) => ({
-                        ...prev,
-                        currencyCode: nextCode,
-                      }))
-                    }
-                    disabled={isSubmitting || currencyLocked}
-                    className="h-7 text-xs"
-                  />
-
-                  <Input
-                    aria-label={`Line ${lineNum} debit`}
-                    inputSize="sm"
-                    mono
-                    value={line.debitText}
-                    onChange={(event) => {
-                      const val = event.target.value;
-                      updateLine(line.key, (prev) => ({
-                        ...prev,
-                        debitText: val,
-                        creditText: val.trim().length > 0 ? "" : prev.creditText,
-                      }));
-                    }}
-                    placeholder="0.00"
-                    className="text-right"
-                    disabled={isSubmitting}
-                  />
-
-                  <Input
-                    aria-label={`Line ${lineNum} credit`}
-                    inputSize="sm"
-                    mono
-                    value={line.creditText}
-                    onChange={(event) => {
-                      const val = event.target.value;
-                      updateLine(line.key, (prev) => ({
-                        ...prev,
-                        creditText: val,
-                        debitText: val.trim().length > 0 ? "" : prev.debitText,
-                      }));
-                    }}
-                    placeholder="0.00"
-                    className="text-right"
-                    disabled={isSubmitting}
-                  />
-
-                  <Input
-                    aria-label={`Line ${lineNum} memo`}
-                    inputSize="sm"
-                    value={line.memo}
-                    onChange={(event) => {
-                      const val = event.target.value;
-                      updateLine(line.key, (prev) => ({
-                        ...prev,
-                        memo: val,
-                      }));
-                    }}
-                    placeholder="Line memo"
-                    disabled={isSubmitting}
-                  />
-
-                  <Button
-                    type="button"
-                    variant="icon"
-                    size="xs"
-                    aria-label={`Remove line ${lineNum}`}
-                    disabled={lines.length <= 2 || isSubmitting}
-                    onClick={() => handleRemoveLine(line.key)}
-                  >
-                    <Trash2 aria-hidden="true" className="h-3.5 w-3.5" />
-                  </Button>
-                </div>
-              );
-            })}
-          </div>
-        </div>
       </div>
 
-      <div className="flex flex-wrap items-center justify-between gap-3 rounded-xs border border-hairline bg-canvas px-3 py-2">
-        <div className="flex flex-wrap items-center gap-2">
-          <Button
-            type="button"
-            variant="secondary"
-            size="xs"
-            leftIcon={<Plus className="h-3 w-3" />}
-            onClick={handleAddLine}
-            disabled={isSubmitting}
-          >
-            Add Line
-          </Button>
-
-          <span className="h-4 w-px bg-hairline" aria-hidden="true" />
-
-          {deltasResult.hasParseError && (
-            <Badge tone="negative" mono size="sm">
-              Invalid decimal amount
-            </Badge>
-          )}
-
-          {deltasResult.deltas.length === 0 && !deltasResult.hasParseError ? (
-            <span className="font-mono text-[11px] text-ink-muted">
-              Enter debit & credit amounts to verify zero-sum delta
-            </span>
-          ) : (
-            deltasResult.deltas.map((delta) => (
-              <Badge
-                key={delta.currencyCode}
-                tone={delta.isBalanced ? "positive" : "negative"}
-                mono
-                size="sm"
-              >
-                {delta.isBalanced
-                  ? `${delta.currencyCode} Δ ${formatMinorBigIntDecimal(0n, delta.exponent)} ✓`
-                  : `${delta.currencyCode} Δ ${formatMinorBigIntMoney(
-                      delta.deltaMinor,
-                      delta.exponent,
-                      delta.symbol,
-                      { showSign: true },
-                    )}`}
-              </Badge>
-            ))
-          )}
-        </div>
-
-        <div className="flex items-center gap-2">
-          {isEditing ? (
+      <SplitLinesGrid
+        lines={lines}
+        pickerAccounts={pickerAccounts}
+        accountsById={accountsById}
+        currencyOptions={currencyOptions}
+        deltasResult={deltasResult}
+        isSubmitting={isSubmitting}
+        onUpdateLine={updateLine}
+        onAddLine={handleAddLine}
+        onRemoveLine={handleRemoveLine}
+        footerActions={
+          isEditing ? (
             <>
               <Button
                 type="button"
@@ -696,7 +494,7 @@ export function SplitJournalComposer({
                 size="sm"
                 leftIcon={<Save className="h-3.5 w-3.5" />}
                 disabled={!canSubmit}
-                loading={isSubmitting}
+                loading={submittingMode === "post"}
               >
                 Save Changes
               </Button>
@@ -709,6 +507,7 @@ export function SplitJournalComposer({
                 size="sm"
                 leftIcon={<Save className="h-3.5 w-3.5" />}
                 disabled={!canSubmit}
+                loading={submittingMode === "draft"}
                 onClick={() => void submitSplit(true)}
               >
                 Save Draft
@@ -719,65 +518,16 @@ export function SplitJournalComposer({
                 size="sm"
                 leftIcon={<Send className="h-3.5 w-3.5" />}
                 disabled={!canSubmit}
-                loading={isSubmitting}
+                loading={submittingMode === "post"}
               >
                 Post Entry
               </Button>
             </>
-          )}
-        </div>
-      </div>
+          )
+        }
+      />
 
       <FieldError>{formError}</FieldError>
     </form>
-  );
-
-  if (embedded) {
-    return formContent;
-  }
-
-  return (
-    <Panel className="overflow-hidden">
-      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-hairline bg-elevated/60 px-3 py-2">
-        <div className="flex items-center gap-2">
-          <Layers aria-hidden="true" className="h-3.5 w-3.5 text-accent" />
-          <span className="font-mono text-[11px] font-medium uppercase tracking-wider text-ink">
-            {isEditing ? "Edit Journal Entry // Split Composer" : "Split Journal Composer"}
-          </span>
-          <Badge tone="accent" mono size="xs">
-            ZERO-SUM PER CCY
-          </Badge>
-        </div>
-
-        <div className="flex items-center gap-1.5">
-          {isEditing ? (
-            <Button
-              type="button"
-              variant="ghost"
-              size="xs"
-              leftIcon={<X className="h-3 w-3" />}
-              onClick={onCancelEdit}
-              disabled={isSubmitting}
-            >
-              Cancel Edit
-            </Button>
-          ) : (
-            onSwitchToQuick && (
-              <Button
-                type="button"
-                variant="secondary"
-                size="xs"
-                onClick={onSwitchToQuick}
-                disabled={isSubmitting}
-              >
-                Quick Mode (Shift+J)
-              </Button>
-            )
-          )}
-        </div>
-      </div>
-
-      {formContent}
-    </Panel>
   );
 }

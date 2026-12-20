@@ -50,9 +50,6 @@ const SHORTCUT_GROUPS: ReadonlyArray<{
   },
 ];
 
-/**
- * Utilitarian keyboard shortcut cheatsheet organized by global, journal, and chord bindings.
- */
 export function KeyboardShortcutsPanel() {
   return (
     <Panel>

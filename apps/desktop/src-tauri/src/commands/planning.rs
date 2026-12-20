@@ -155,18 +155,3 @@ pub async fn skip_scheduled(
     emit_ledger_mutated(&app, Vec::new(), "scheduled_skipped");
     Ok(skipped)
 }
-
-/// Counts active scheduled entries due on or before `as_of_date` (defaults to today UTC).
-///
-/// # Errors
-///
-/// Returns [`FinncaError::VaultLocked`] if locked, or [`FinncaError::StorageError`] on failure.
-#[tauri::command]
-pub async fn count_due_scheduled(
-    state: State<'_, AppState>,
-    as_of_date: Option<String>,
-) -> Result<u32, FinncaError> {
-    state
-        .run_vault(move |manager| manager.count_due_scheduled(as_of_date.as_deref()))
-        .await
-}

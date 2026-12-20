@@ -16,13 +16,16 @@ export interface AppShellProps {
   lockedContent?: ReactNode;
   booksBalanced?: boolean;
   onLock?: () => void | Promise<void>;
+  hideToastViewport?: boolean;
 }
 
-/**
- * Primary utilitarian application workbench shell. Enforces strict security
- * isolation by unmounting all workspace children immediately whenever `status !== "unlocked"`.
- */
-export function AppShell({ children, lockedContent, booksBalanced, onLock }: AppShellProps) {
+export function AppShell({
+  children,
+  lockedContent,
+  booksBalanced,
+  onLock,
+  hideToastViewport = false,
+}: AppShellProps) {
   const status = useSessionStore((state) => state.status);
   const lockReason = useSessionStore((state) => state.lockReason);
 
@@ -34,7 +37,7 @@ export function AppShell({ children, lockedContent, booksBalanced, onLock }: App
     return (
       <TooltipProvider>
         <LockCurtain lockReason={lockReason}>{lockedContent}</LockCurtain>
-        <ToastViewport />
+        {!hideToastViewport && <ToastViewport />}
       </TooltipProvider>
     );
   }
@@ -55,7 +58,7 @@ export function AppShell({ children, lockedContent, booksBalanced, onLock }: App
         <Statusline booksBalanced={booksBalanced} />
         <CommandPalette onLock={handleLock} />
         <NewEntryModal />
-        <ToastViewport />
+        {!hideToastViewport && <ToastViewport />}
       </div>
     </TooltipProvider>
   );

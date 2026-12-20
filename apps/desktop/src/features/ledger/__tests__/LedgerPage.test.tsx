@@ -51,7 +51,9 @@ const TEST_ACCOUNTS: AccountListItem_Serialize[] = [
     currencyCode: "IDR",
     description: "Main Rupiah checking",
     isSystem: false,
+    isPlaceholder: false,
     isArchived: false,
+    childCount: 0,
     createdAt: "2026-01-01T00:00:00Z",
     balances: [
       {
@@ -62,6 +64,8 @@ const TEST_ACCOUNTS: AccountListItem_Serialize[] = [
         baseEquivalentMinor: 15_000_000,
       },
     ],
+    rollupBalances: [],
+    rollupBaseTotalMinor: null,
     postingCount: 3,
     lastActivityDate: "2026-03-01",
   },
@@ -72,7 +76,9 @@ const TEST_ACCOUNTS: AccountListItem_Serialize[] = [
     currencyCode: "USD",
     description: "Dollar treasury",
     isSystem: false,
+    isPlaceholder: false,
     isArchived: false,
+    childCount: 0,
     createdAt: "2026-01-01T00:00:00Z",
     balances: [
       {
@@ -83,6 +89,8 @@ const TEST_ACCOUNTS: AccountListItem_Serialize[] = [
         baseEquivalentMinor: 4_000_000_000,
       },
     ],
+    rollupBalances: [],
+    rollupBaseTotalMinor: null,
     postingCount: 2,
     lastActivityDate: "2026-03-04",
   },
@@ -93,9 +101,13 @@ const TEST_ACCOUNTS: AccountListItem_Serialize[] = [
     currencyCode: null,
     description: "Server hosting & compute",
     isSystem: false,
+    isPlaceholder: false,
     isArchived: false,
+    childCount: 0,
     createdAt: "2026-01-02T00:00:00Z",
     balances: [],
+    rollupBalances: [],
+    rollupBaseTotalMinor: null,
     postingCount: 1,
     lastActivityDate: "2026-03-02",
   },
@@ -106,9 +118,13 @@ const TEST_ACCOUNTS: AccountListItem_Serialize[] = [
     currencyCode: null,
     description: "Client retainer income",
     isSystem: false,
+    isPlaceholder: false,
     isArchived: false,
+    childCount: 0,
     createdAt: "2026-01-02T00:00:00Z",
     balances: [],
+    rollupBalances: [],
+    rollupBaseTotalMinor: null,
     postingCount: 1,
     lastActivityDate: "2026-03-01",
   },
@@ -310,6 +326,7 @@ describe("LedgerPage Virtualized Workbench", () => {
         baseCurrency: "IDR",
         timeoutSeconds: 900,
         accountCount: 4,
+        settings: DEFAULT_SETTINGS,
       },
       vaults: [],
       activeVaultId: "vault-1",
@@ -414,7 +431,6 @@ describe("LedgerPage Virtualized Workbench", () => {
     });
     expect(await within(dialog).findByText(/=\s*Rp 57,500/)).toBeInTheDocument();
 
-    // Keep modal open after posting so we can immediately test Transfer FX strip
     await user.click(within(dialog).getByRole("checkbox", { name: /Keep open after posting/i }));
     await user.click(within(dialog).getByRole("button", { name: /Post/i }));
 
@@ -439,11 +455,9 @@ describe("LedgerPage Virtualized Workbench", () => {
       idempotencyKey: null,
     });
 
-    // Modal stays open with cleared fields
     expect(screen.getByRole("dialog")).toBeInTheDocument();
     expect((within(dialog).getByLabelText(/^Payee/i) as HTMLInputElement).value).toBe("");
 
-    // Switch to Transfer from USD account to IDR account -> FX strip renders automatically
     await user.click(within(dialog).getByRole("tab", { name: "Transfer" }));
 
     await user.click(within(dialog).getByRole("combobox", { name: "From account" }));
@@ -464,7 +478,6 @@ describe("LedgerPage Virtualized Workbench", () => {
       data: FX_ENTRY_DETAIL,
     });
 
-    // Pure BigInt arithmetic verification
     const ccyMap = new Map(TEST_CURRENCIES.map((c) => [c.code, c]));
     const unbalanced = computeSplitCurrencyDeltas(
       [
@@ -483,7 +496,6 @@ describe("LedgerPage Virtualized Workbench", () => {
     });
     const dialog = await screen.findByRole("dialog");
 
-    // Activate Split mode via Shift+J shortcut inside modal
     await user.keyboard("{Shift>}J{/Shift}");
 
     const postButton = await within(dialog).findByRole("button", { name: "Post Entry" });
@@ -495,7 +507,6 @@ describe("LedgerPage Virtualized Workbench", () => {
     await user.type(within(dialog).getByLabelText(/^Payee/i), "Cloud Provider");
     await user.type(within(dialog).getByLabelText(/^Description/i), "Multi-line cloud split");
 
-    // Line 1: Expense debit 100.00 USD
     await user.click(within(dialog).getByRole("combobox", { name: "Line 1 account" }));
     await user.click(screen.getByRole("option", { name: /Expenses.*Business.*Cloud/i }));
 
@@ -504,7 +515,6 @@ describe("LedgerPage Virtualized Workbench", () => {
 
     await user.type(within(dialog).getByLabelText("Line 1 debit"), "100.00");
 
-    // Line 2: Wise USD credit 40.00 (unbalanced)
     await user.click(within(dialog).getByRole("combobox", { name: "Line 2 account" }));
     await user.click(screen.getByRole("option", { name: /Assets.*Bank.*Wise.*USD/i }));
 
@@ -514,7 +524,6 @@ describe("LedgerPage Virtualized Workbench", () => {
     expect(within(dialog).getByText(/USD Δ \+/)).toBeInTheDocument();
     expect(postButton).toBeDisabled();
 
-    // Balance Line 2 credit to 100.00
     await user.clear(line2Credit);
     await user.type(line2Credit, "100.00");
 
@@ -526,7 +535,7 @@ describe("LedgerPage Virtualized Workbench", () => {
     await waitFor(() => {
       expect(createSplitSpy).toHaveBeenCalledTimes(1);
     });
-    // Modal closes automatically when "Keep open after posting" is unchecked
+
     await waitFor(() => {
       expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
     });
@@ -635,7 +644,6 @@ describe("LedgerPage Virtualized Workbench", () => {
       expect(screen.getByText("USD Treasury Funding")).toBeInTheDocument();
     });
 
-    // Table amounts are masked in privacyMode
     expect(screen.queryByText("-$100.00")).not.toBeInTheDocument();
     expect(screen.getAllByText("••••••").length).toBeGreaterThanOrEqual(1);
 
@@ -643,13 +651,11 @@ describe("LedgerPage Virtualized Workbench", () => {
 
     const drawer = await screen.findByRole("complementary");
 
-    // Strict Audit guards Edit & Delete while keeping Reverse (Storno) enabled
     expect(within(drawer).getByText("Strict Audit: use Storno Reversal")).toBeInTheDocument();
     expect(within(drawer).getByRole("button", { name: "Edit" })).toBeDisabled();
     expect(within(drawer).getByRole("button", { name: "Delete" })).toBeDisabled();
     expect(within(drawer).getByRole("button", { name: /Reverse \(Storno\)/i })).toBeEnabled();
 
-    // Inspector posting amounts are masked in privacyMode
     expect(within(drawer).queryByText("$100.00")).not.toBeInTheDocument();
     expect(within(drawer).queryByText("Rp 1,600,000")).not.toBeInTheDocument();
     expect(within(drawer).getAllByText("••••••").length).toBeGreaterThanOrEqual(4);
@@ -658,7 +664,6 @@ describe("LedgerPage Virtualized Workbench", () => {
   it("split_math_enforces_exact_bigint_scaling_across_edge_cases", () => {
     const ccyMap = new Map(TEST_CURRENCIES.map((c) => [c.code, c]));
 
-    // Multi-currency balanced simultaneously including >53-bit exact BigInt minor units
     const multiBalanced = computeSplitCurrencyDeltas(
       [
         { currencyCode: "USD", debitText: "900719925474099.99", creditText: "" },
@@ -674,7 +679,6 @@ describe("LedgerPage Virtualized Workbench", () => {
     expect(multiBalanced.deltas[0]?.deltaMinor).toBe(0n);
     expect(multiBalanced.deltas[1]?.deltaMinor).toBe(0n);
 
-    // Rejects excess precision beyond currency exponent
     const excessPrecision = computeSplitCurrencyDeltas(
       [
         { currencyCode: "USD", debitText: "10.123", creditText: "" },
@@ -685,7 +689,6 @@ describe("LedgerPage Virtualized Workbench", () => {
     expect(excessPrecision.hasParseError).toBe(true);
     expect(excessPrecision.allBalanced).toBe(false);
 
-    // Rejects both debit and credit on same row and zero values
     const bothSides = computeSplitCurrencyDeltas(
       [{ currencyCode: "USD", debitText: "10.00", creditText: "10.00" }],
       ccyMap,
@@ -860,7 +863,6 @@ describe("LedgerPage Virtualized Workbench", () => {
       expect(postDraftSpy).toHaveBeenCalledWith("entry-draft-1");
     });
 
-    // Edit opens NewEntryModal in Split Edit mode and calls updateEntry
     await user.click(within(drawer).getByRole("button", { name: "Edit" }));
     const editDialog = await screen.findByRole("dialog");
     expect(within(editDialog).getByText("Edit Journal Entry")).toBeInTheDocument();
@@ -883,7 +885,6 @@ describe("LedgerPage Virtualized Workbench", () => {
       expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
     });
 
-    // Duplicate opens NewEntryModal seeded into Quick mode
     const table = screen.getByRole("table");
     await user.click(within(table).getByText("Pending Cloud Invoice"));
     const reopenedDrawer = await screen.findByRole("complementary");
@@ -902,7 +903,6 @@ describe("LedgerPage Virtualized Workbench", () => {
       expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
     });
 
-    // Delete with inline confirmation
     await user.click(within(table).getByText("Pending Cloud Invoice"));
     const drawerForDelete = await screen.findByRole("complementary");
     await user.click(within(drawerForDelete).getByRole("button", { name: "Delete" }));
@@ -939,7 +939,6 @@ describe("LedgerPage Virtualized Workbench", () => {
     await user.click(within(dialog).getByRole("combobox", { name: "To account" }));
     await user.click(screen.getByRole("option", { name: /Assets.*Bank.*BCA/i }));
 
-    // Income:Consulting is multi-currency -> Currency combobox is enabled and can pick EUR
     const currencyCombo = within(dialog).getByRole("combobox", { name: "Source currency" });
     expect(currencyCombo).toBeEnabled();
     await user.click(currencyCombo);
@@ -988,7 +987,6 @@ describe("LedgerPage Virtualized Workbench", () => {
       expect(screen.getByText("USD Treasury Funding")).toBeInTheDocument();
     });
 
-    // Open the 4-line FX entry (with Trading:FX:* legs, Reference #, and tags) and click Edit
     await user.click(screen.getByText("USD Treasury Funding"));
     const drawer = await screen.findByRole("complementary");
     await user.click(within(drawer).getByRole("button", { name: "Edit" }));
@@ -1004,7 +1002,6 @@ describe("LedgerPage Virtualized Workbench", () => {
     );
     expect(within(editDialog).getByLabelText("Line 4 account")).toBeInTheDocument();
 
-    // Cancel Edit closes modal; reopening a fresh Split modal starts with clean 2-line defaults
     await user.click(within(editDialog).getByRole("button", { name: "Cancel" }));
     await waitFor(() => {
       expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
@@ -1034,7 +1031,6 @@ describe("LedgerPage Virtualized Workbench", () => {
       expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
     });
 
-    // Re-enter Edit and Save Changes -> updates entry and closes modal cleanly
     await user.click(screen.getByText("USD Treasury Funding"));
     const reopenedDrawer = await screen.findByRole("complementary");
     await user.click(within(reopenedDrawer).getByRole("button", { name: "Edit" }));
@@ -1071,20 +1067,29 @@ describe("LedgerPage Virtualized Workbench", () => {
       expect(getEntrySpy).toHaveBeenCalledWith("entry-fx-1");
     });
 
-    // Inspector remains open after parent clears initialEntryId
     const drawer = await screen.findByRole("complementary");
     expect(within(drawer).getByText("FX-2026-009")).toBeInTheDocument();
 
     unmount();
     queryClient.clear();
 
-    // WorkspaceRouter clears pendingLedgerEntryId on navigation consumption and vault switch
     getEntrySpy.mockClear();
-    vi.spyOn(commands, "getAccountDetail").mockResolvedValue({
+    vi.spyOn(commands, "getAccountRegister").mockResolvedValue({
       status: "ok",
       data: {
         account: TEST_ACCOUNTS[0] as AccountListItem_Serialize,
-        recentPostings: [
+        summaries: [
+          {
+            currencyCode: "IDR",
+            symbol: "Rp",
+            exponent: 0,
+            totalMinor: 1_600_000,
+            clearedMinor: 0,
+            reconciledMinor: 0,
+            unclearedCount: 1,
+          },
+        ],
+        rows: [
           {
             postingId: "p-1",
             entryId: "entry-fx-1",
@@ -1097,9 +1102,14 @@ describe("LedgerPage Virtualized Workbench", () => {
             symbol: "Rp",
             exponent: 0,
             amountMinor: 1_600_000,
+            runningBalanceMinor: 1_600_000,
             memo: "",
+            isSplit: false,
+            counterAccountPath: "Income:Consulting",
+            splits: [],
           },
         ],
+        totalCount: 1,
       },
     });
 
@@ -1116,20 +1126,18 @@ describe("LedgerPage Virtualized Workbench", () => {
     });
     await user.click(screen.getByTitle("Assets:Bank:BCA"));
 
-    const accountDrawer = await screen.findByRole("complementary");
-    await user.click(within(accountDrawer).getByText("USD Treasury Funding"));
-
     await waitFor(() => {
-      expect(useUiStore.getState().activeRoute).toBe("ledger");
+      expect(screen.getByText("USD Treasury Funding")).toBeInTheDocument();
     });
+    await user.dblClick(screen.getByText("USD Treasury Funding"));
 
     await waitFor(() => {
       expect(getEntrySpy).toHaveBeenCalledWith("entry-fx-1");
     });
 
-    // Switch vault and verify pending entry ID does not leak across vaults
     getEntrySpy.mockClear();
     act(() => {
+      useUiStore.getState().closeAccountRegister();
       useUiStore.getState().setActiveRoute("accounts");
       useSessionStore.getState().setUnlocked({
         vaultId: "vault-2",
@@ -1138,6 +1146,7 @@ describe("LedgerPage Virtualized Workbench", () => {
         baseCurrency: "USD",
         timeoutSeconds: 900,
         accountCount: 2,
+        settings: { ...DEFAULT_SETTINGS, baseCurrency: "USD" },
       });
     });
 
@@ -1182,7 +1191,6 @@ describe("LedgerPage Virtualized Workbench", () => {
     expect(prefixInput.value).toBe("Assets:Bank:BCA");
     expect(useUiStore.getState().ledgerAccountPrefixFilter).toBeNull();
 
-    // Unmount LedgerPage and mount AppShell on a non-Ledger route ("overview")
     unmount();
     act(() => {
       useUiStore.getState().setActiveRoute("overview");
@@ -1198,21 +1206,18 @@ describe("LedgerPage Virtualized Workbench", () => {
 
     expect(screen.getByTestId("overview-stub")).toBeInTheDocument();
 
-    // Press N from Overview -> opens NewEntryModal in place WITHOUT switching activeRoute
     await user.keyboard("n");
 
     const modal = await screen.findByRole("dialog");
     expect(useUiStore.getState().activeRoute).toBe("overview");
     expect(within(modal).getByText("New Journal Entry")).toBeInTheDocument();
 
-    // Switch Quick <-> Split via segmented tabs
     await user.click(within(modal).getByRole("tab", { name: /Split Journal/i }));
     expect(within(modal).getByRole("button", { name: "Post Entry" })).toBeInTheDocument();
 
     await user.click(within(modal).getByRole("tab", { name: "Quick Entry" }));
     expect(within(modal).getByRole("combobox", { name: "From account" })).toBeInTheDocument();
 
-    // Post entry with "Keep open after posting" unchecked -> closes modal automatically
     await user.click(within(modal).getByRole("combobox", { name: "From account" }));
     await user.click(screen.getByRole("option", { name: /Assets.*Bank.*BCA/i }));
     await user.click(within(modal).getByRole("combobox", { name: "To account" }));
@@ -1229,7 +1234,6 @@ describe("LedgerPage Virtualized Workbench", () => {
     });
     expect(useUiStore.getState().activeRoute).toBe("overview");
 
-    // Full WorkspaceRouter navigation check: Create Account from non-accounts route opens modal once, not on repeat visits
     render(
       <QueryClientProvider client={queryClient}>
         <WorkspaceRouter />
@@ -1249,7 +1253,6 @@ describe("LedgerPage Virtualized Workbench", () => {
       expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
     });
 
-    // Navigating away and back normally does not re-open Create Account modal
     act(() => {
       useUiStore.getState().setActiveRoute("overview");
     });
@@ -1266,7 +1269,6 @@ describe("LedgerPage Virtualized Workbench", () => {
     const user = userEvent.setup();
     const defaultFilter = toLedgerQueryFilter(DEFAULT_LEDGER_FILTER, 50, 0);
 
-    // Query keys include vaultId while retaining root prefixes for invalidateQueries
     expect(accountListQueryKey("vault-1", false, false)).not.toEqual(
       accountListQueryKey("vault-2", false, false),
     );
@@ -1327,6 +1329,7 @@ describe("LedgerPage Virtualized Workbench", () => {
         baseCurrency: "USD",
         timeoutSeconds: 900,
         accountCount: 4,
+        settings: { ...DEFAULT_SETTINGS, baseCurrency: "USD" },
       },
     });
     const queryEntriesSpy = vi.spyOn(commands, "queryEntries").mockImplementation(async () => ({
@@ -1460,14 +1463,12 @@ describe("LedgerPage Virtualized Workbench", () => {
       expect(screen.getByText("Showing 1–1 of 51 entries")).toBeInTheDocument();
     });
 
-    // Advance to page 2 (offset=50)
     await user.click(screen.getByRole("button", { name: "Next" }));
 
     await waitFor(() => {
       expect(screen.getByText("Showing 51–51 of 51 entries")).toBeInTheDocument();
     });
 
-    // Simulate deleting the 51st entry and invalidating LEDGER_QUERY_KEY -> clamps offset back to 0
     currentTotal = 50;
     await act(async () => {
       await queryClient.invalidateQueries({ queryKey: LEDGER_QUERY_KEY });
@@ -1479,7 +1480,6 @@ describe("LedgerPage Virtualized Workbench", () => {
     });
     expect(screen.queryByText(/Showing 51–50/)).not.toBeInTheDocument();
 
-    // Selecting currency "ALL" and tag "ALL" works without colliding with "__ALL__" sentinel
     await user.click(screen.getByRole("combobox", { name: "Filter by currency" }));
     await user.click(screen.getByRole("option", { name: "ALL" }));
 
@@ -1495,6 +1495,59 @@ describe("LedgerPage Virtualized Workbench", () => {
     await waitFor(() => {
       expect(queryEntriesSpy).toHaveBeenLastCalledWith(
         expect.objectContaining({ currencyCode: "ALL", tagName: "ALL" }),
+      );
+    });
+  });
+
+  it("bulk_posts_selected_drafts_and_applies_bulk_tags", async () => {
+    const user = userEvent.setup();
+    const draftRow: LedgerEntryRow = {
+      ...FX_ENTRY_ROW,
+      id: "entry-draft-1",
+      description: "Draft Vendor Invoice",
+      status: "Draft",
+      postingIds: ["p-d-1", "p-d-2"],
+    };
+
+    vi.spyOn(commands, "queryEntries").mockResolvedValue({
+      status: "ok",
+      data: {
+        items: [draftRow, FX_ENTRY_ROW],
+        totalCount: 2,
+        booksBalanced: true,
+      },
+    });
+    const bulkPostSpy = vi.spyOn(commands, "bulkPostDrafts").mockResolvedValue({
+      status: "ok",
+      data: ["entry-draft-1"],
+    });
+    const bulkTagSpy = vi.spyOn(commands, "bulkTagEntries").mockResolvedValue({
+      status: "ok",
+      data: ["entry-draft-1", FX_ENTRY_ROW.id],
+    });
+
+    renderLedgerPage();
+
+    await screen.findByText("Draft Vendor Invoice");
+    await user.click(screen.getByLabelText("Select all entries on page"));
+
+    const postDraftsBtn = await screen.findByRole("button", { name: "Post Drafts (1)" });
+    await user.click(postDraftsBtn);
+    await waitFor(() => {
+      expect(bulkPostSpy).toHaveBeenCalledWith(["entry-draft-1"]);
+    });
+
+    await user.click(screen.getByLabelText("Select all entries on page"));
+    await user.click(await screen.findByRole("button", { name: "Tag Selected" }));
+    const tagInput = screen.getByLabelText("Bulk entry tags");
+    await user.type(tagInput, "reconcile-q1{enter}");
+    await user.click(screen.getByRole("button", { name: "Apply Tags" }));
+
+    await waitFor(() => {
+      expect(bulkTagSpy).toHaveBeenCalledWith(
+        ["entry-draft-1", FX_ENTRY_ROW.id],
+        ["reconcile-q1"],
+        false,
       );
     });
   });

@@ -16,9 +16,9 @@ import type {
   ScheduledEntryItem,
 } from "@/lib/bindings";
 import { cn } from "@/lib/cn";
-import { formatPercentageValue } from "@/lib/dates";
+import { formatDisplayDate, formatPercentageValue } from "@/lib/dates";
 import { formatMinorMoney } from "@/lib/format";
-import type { AppRoute } from "@/stores/uiStore";
+import { type AppRoute, useUiStore } from "@/stores/uiStore";
 
 export type OverviewControlTab = "accounts" | "budgets" | "scheduled";
 
@@ -43,10 +43,6 @@ export interface OverviewControlPanelProps {
   onNavigate: (route: AppRoute) => void;
 }
 
-/**
- * Right-column operational control panel switching cleanly between Account
- * Liquidity, Budget utilization, and Due Scheduled entries with internal scroll.
- */
 export function OverviewControlPanel({
   activeTab,
   onTabChange,
@@ -67,6 +63,7 @@ export function OverviewControlPanel({
   onOpenAccountLedger,
   onNavigate,
 }: OverviewControlPanelProps) {
+  const dateFormat = useUiStore((state) => state.dateFormat);
   const destinationRoute: AppRoute = activeTab === "accounts" ? "accounts" : "planning";
   const destinationLabel = activeTab === "accounts" ? "Accounts" : "Planning";
 
@@ -260,7 +257,7 @@ export function OverviewControlPanel({
                         </Badge>
                       </div>
                       <div className="mt-0.5 flex items-center gap-1 truncate font-mono text-[10px] text-ink-muted tabular-nums">
-                        <span>{item.nextDueDate}</span>
+                        <span>{formatDisplayDate(item.nextDueDate, dateFormat)}</span>
                         <span>·</span>
                         <span className="truncate">{item.toAccountPath}</span>
                       </div>

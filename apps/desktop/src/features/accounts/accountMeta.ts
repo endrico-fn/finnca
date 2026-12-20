@@ -96,16 +96,10 @@ const ROOT_SEGMENT_TO_TYPE: Record<string, UserAccountType> = {
 const ALL_ROOT_SEGMENTS = new Set<string>([...Object.keys(ROOT_SEGMENT_TO_TYPE), "Trading"]);
 const MAX_PATH_DEPTH = 8;
 
-/**
- * Returns display, badge, and currency constraint metadata for an account type.
- */
 export function getAccountTypeMeta(type: AccountType): AccountTypeMeta {
   return ACCOUNT_TYPE_MAP[type];
 }
 
-/**
- * Infers a user-editable `AccountType` when a path begins with a canonical root segment.
- */
 export function inferAccountTypeFromPath(path: string): UserAccountType | null {
   const firstSegment = path.trim().split(":")[0];
   if (!firstSegment) {
@@ -114,9 +108,6 @@ export function inferAccountTypeFromPath(path: string): UserAccountType | null {
   return ROOT_SEGMENT_TO_TYPE[firstSegment] ?? null;
 }
 
-/**
- * Replaces or prepends the canonical root prefix on an account path when switching root types.
- */
 export function replacePathRootPrefix(currentPath: string, nextType: UserAccountType): string {
   const trimmed = currentPath.trim();
   const nextRoot = getAccountTypeMeta(nextType).rootPrefix;
@@ -135,9 +126,6 @@ export function replacePathRootPrefix(currentPath: string, nextType: UserAccount
   return `${nextRoot}:${trimmed}`;
 }
 
-/**
- * Validates flat colon-delimited account path syntax matching core Rust rules.
- */
 export function validateAccountPathInput(
   raw: string,
   options?: { expectedType?: AccountType },
@@ -183,32 +171,6 @@ export function validateAccountPathInput(
   return null;
 }
 
-/**
- * Validates strict calendar `YYYY-MM-DD` dates.
- */
-export function isValidIsoDate(value: string): boolean {
-  if (!/^\d{4}-\d{2}-\d{2}$/.test(value)) {
-    return false;
-  }
-  const [yearStr, monthStr, dayStr] = value.split("-");
-  const year = Number(yearStr);
-  const month = Number(monthStr);
-  const day = Number(dayStr);
-  const parsed = new Date(Date.UTC(year, month - 1, day));
-  return (
-    parsed.getUTCFullYear() === year &&
-    parsed.getUTCMonth() === month - 1 &&
-    parsed.getUTCDate() === day
-  );
-}
-
-/**
- * Returns today's UTC date formatted as `YYYY-MM-DD`.
- */
-export function getTodayIsoDate(): string {
-  return new Date().toISOString().slice(0, 10);
-}
-
 export interface BalanceSortValue {
   hasBaseComparable: boolean;
   baseMinorTotal: number;
@@ -216,11 +178,6 @@ export interface BalanceSortValue {
   currencyTiebreaker: string;
 }
 
-/**
- * Computes a scale-safe sort key for multi-currency account balance sorting.
- * Only balances in `baseCurrency` or with a known `baseEquivalentMinor` contribute
- * to `baseMinorTotal`; unconvertible foreign balances are normalized to major units.
- */
 export function computeSortableBalanceValue(
   balances: readonly CurrencyBalance[],
   baseCurrency: string,
@@ -261,10 +218,6 @@ export function computeSortableBalanceValue(
   };
 }
 
-/**
- * Total-order comparator for `BalanceSortValue` keeping base/converted balances
- * separate from unconvertible foreign-only balances.
- */
 export function compareBalanceSortValues(a: BalanceSortValue, b: BalanceSortValue): number {
   if (a.hasBaseComparable !== b.hasBaseComparable) {
     return a.hasBaseComparable ? -1 : 1;
@@ -278,9 +231,6 @@ export function compareBalanceSortValues(a: BalanceSortValue, b: BalanceSortValu
   return a.currencyTiebreaker.localeCompare(b.currencyTiebreaker);
 }
 
-/**
- * Formats a foreign balance's base-currency equivalent when available and distinct from base.
- */
 export function formatBaseEquivalent(
   balance: CurrencyBalance,
   baseCurrency: string,

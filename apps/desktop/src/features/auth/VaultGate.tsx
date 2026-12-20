@@ -1,28 +1,25 @@
 import { Loader2 } from "lucide-react";
-import { useState } from "react";
 import { BrandMark, LockCurtain, WindowControls } from "@/components/shell";
 import { Status, ToastViewport, TooltipProvider } from "@/components/ui";
 import { useSessionStore } from "@/stores/sessionStore";
 import { useUiStore } from "@/stores/uiStore";
 import { RegisterVault } from "./RegisterVault";
 import { UnlockVault } from "./UnlockVault";
-import { VaultManagerModal, type VaultManagerView } from "./VaultManagerModal";
+import { VaultManagerModal } from "./VaultManagerModal";
 
-/**
- * Unauthenticated security gate hosting first-run vault registration or the
- * obsidian `LockCurtain` unlock surface plus the multi-vault registry modal.
- */
-export function VaultGate() {
+export interface VaultGateProps {
+  hideToastViewport?: boolean;
+  hideVaultManager?: boolean;
+}
+
+export function VaultGate({ hideToastViewport = false, hideVaultManager = false }: VaultGateProps) {
   const status = useSessionStore((state) => state.status);
   const vaults = useSessionStore((state) => state.vaults);
   const lockReason = useSessionStore((state) => state.lockReason);
   const setVaultManagerOpen = useUiStore((state) => state.setVaultManagerOpen);
 
-  const [managerView, setManagerView] = useState<VaultManagerView>("list");
-
   const openImportModal = () => {
-    setManagerView("import");
-    setVaultManagerOpen(true);
+    setVaultManagerOpen(true, "import");
   };
 
   const renderContent = () => {
@@ -85,8 +82,8 @@ export function VaultGate() {
   return (
     <TooltipProvider>
       {renderContent()}
-      <VaultManagerModal initialView={managerView} onCloseReset={() => setManagerView("list")} />
-      <ToastViewport />
+      {!hideVaultManager && <VaultManagerModal />}
+      {!hideToastViewport && <ToastViewport />}
     </TooltipProvider>
   );
 }

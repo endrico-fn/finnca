@@ -4,9 +4,6 @@ import { cn } from "@/lib/cn";
 
 export type TooltipProviderProps = ComponentPropsWithRef<typeof TooltipPrimitive.Provider>;
 
-/**
- * Shared Radix Tooltip provider with desktop-snappy default hover delay.
- */
 export function TooltipProvider({ delayDuration = 250, ...props }: TooltipProviderProps) {
   return <TooltipPrimitive.Provider delayDuration={delayDuration} {...props} />;
 }
@@ -19,9 +16,6 @@ export interface TooltipContentProps
   shortcut?: string | string[];
 }
 
-/**
- * High-contrast dark tooltip surface with optional monospace keyboard shortcut pills.
- */
 export function TooltipContent({
   shortcut,
   sideOffset = 6,

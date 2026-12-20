@@ -5,8 +5,6 @@ import {
   type HeatmapSeriesOption,
   LineChart,
   type LineSeriesOption,
-  PieChart,
-  type PieSeriesOption,
   TreemapChart,
   type TreemapSeriesOption,
 } from "echarts/charts";
@@ -26,13 +24,13 @@ import * as echarts from "echarts/core";
 import { CanvasRenderer } from "echarts/renderers";
 import { useEffect, useRef, useState } from "react";
 import { cn } from "@/lib/cn";
+import { useUiStore } from "@/stores/uiStore";
 
 echarts.use([
   LineChart,
   BarChart,
   TreemapChart,
   HeatmapChart,
-  PieChart,
   GridComponent,
   TooltipComponent,
   LegendComponent,
@@ -46,7 +44,6 @@ export type FinncaChartOption = echarts.ComposeOption<
   | BarSeriesOption
   | TreemapSeriesOption
   | HeatmapSeriesOption
-  | PieSeriesOption
   | GridComponentOption
   | TooltipComponentOption
   | LegendComponentOption
@@ -85,10 +82,6 @@ function isCanvas2dAvailable(): boolean {
   }
 }
 
-/**
- * Tree-shaken Apache ECharts 6.1 canvas wrapper with automatic `ResizeObserver`
- * resizing, deterministic disposal, and accessible jsdom fallback behavior.
- */
 export function FinncaChart({
   option,
   ariaLabel,
@@ -101,12 +94,13 @@ export function FinncaChart({
 }: FinncaChartProps) {
   const containerRef = useRef<HTMLDivElement>(null);
   const chartRef = useRef<echarts.EChartsType | null>(null);
+  const animationLevel = useUiStore((state) => state.animationLevel);
   const [canvasSupported, setCanvasSupported] = useState<boolean>(() => isCanvas2dAvailable());
 
   useEffect(() => {
     const container = containerRef.current;
     if (!container || loading || empty || !canvasSupported) {
-      if (chartRef.current) {
+      if (chartRef.current && (empty || !canvasSupported)) {
         chartRef.current.dispose();
         chartRef.current = null;
       }
@@ -125,11 +119,13 @@ export function FinncaChart({
     }
 
     try {
-      instance.setOption(option, { notMerge: true, lazyUpdate: false });
+      const resolvedOption =
+        animationLevel === "Reduced" ? { ...option, animation: false } : option;
+      instance.setOption(resolvedOption, { notMerge: true, lazyUpdate: false });
     } catch {
       setCanvasSupported(false);
     }
-  }, [option, loading, empty, canvasSupported]);
+  }, [option, loading, empty, canvasSupported, animationLevel]);
 
   useEffect(() => {
     const container = containerRef.current;

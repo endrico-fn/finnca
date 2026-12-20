@@ -1,5 +1,5 @@
 import { create } from "zustand";
-import type { LedgerEntryDetail_Serialize } from "@/lib/bindings";
+import type { AnimationLevel, LedgerEntryDetail_Serialize, UiDensity } from "@/lib/bindings";
 
 export type AppRoute =
   | "overview"
@@ -12,14 +12,25 @@ export type AppRoute =
 
 export type ToastTone = "neutral" | "positive" | "warning" | "negative";
 
+export type VaultManagerModalView = "list" | "import";
+
 export type ToastItem = {
   id: string;
   tone: ToastTone;
   title: string;
   description?: string;
+  updatedAt: number;
 };
 
-export type PushToastInput = Omit<ToastItem, "id"> & { id?: string };
+export type PushToastInput = Omit<ToastItem, "id" | "updatedAt"> & {
+  id?: string;
+  updatedAt?: number;
+};
+
+export interface DrilldownDateRange {
+  dateFrom: string;
+  dateTo: string;
+}
 
 export type EntryComposerMode = "quick" | "split";
 
@@ -35,6 +46,9 @@ export interface UiState {
   privacyMode: boolean;
   commandPaletteOpen: boolean;
   vaultManagerOpen: boolean;
+  vaultManagerView: VaultManagerModalView;
+  animationLevel: AnimationLevel;
+  density: UiDensity;
   entryComposerOpen: boolean;
   entryComposerMode: EntryComposerMode | null;
   entryComposerEditing: LedgerEntryDetail_Serialize | null;
@@ -42,21 +56,30 @@ export interface UiState {
   entryComposerNonce: number;
   createAccountRequestNonce: number;
   pendingCreateAccount: boolean;
+  activeAccountRegisterId: string | null;
   ledgerAccountPrefixFilter: string | null;
+  drilldownDateRange: DrilldownDateRange | null;
+  dateFormat: string;
   toasts: ToastItem[];
   setActiveRoute: (route: AppRoute) => void;
   toggleSidebar: () => void;
   togglePrivacyMode: () => void;
   setPrivacyMode: (enabled: boolean) => void;
   setCommandPaletteOpen: (open: boolean) => void;
-  setVaultManagerOpen: (open: boolean) => void;
+  setVaultManagerOpen: (open: boolean, view?: VaultManagerModalView) => void;
+  setAnimationLevel: (level: AnimationLevel) => void;
+  setDensity: (density: UiDensity) => void;
   openEntryComposer: (options?: OpenEntryComposerOptions) => void;
   closeEntryComposer: () => void;
   requestQuickEntry: () => void;
   requestCreateAccount: () => void;
   clearCreateAccountRequest: () => void;
-  openLedgerForAccount: (accountPath: string) => void;
+  openAccountRegister: (accountId: string, dateRange?: DrilldownDateRange | null) => void;
+  closeAccountRegister: () => void;
+  openLedgerForAccount: (accountPath: string, dateRange?: DrilldownDateRange | null) => void;
   clearLedgerAccountPrefixFilter: () => void;
+  consumeDrilldownDateRange: () => void;
+  setDateFormat: (dateFormat: string) => void;
   pushToast: (toast: PushToastInput) => string;
   dismissToast: (id: string) => void;
   resetTransientUi: () => void;
@@ -76,6 +99,9 @@ export const useUiStore = create<UiState>((set) => ({
   privacyMode: false,
   commandPaletteOpen: false,
   vaultManagerOpen: false,
+  vaultManagerView: "list",
+  animationLevel: "Full",
+  density: "Compact",
   entryComposerOpen: false,
   entryComposerMode: null,
   entryComposerEditing: null,
@@ -83,7 +109,10 @@ export const useUiStore = create<UiState>((set) => ({
   entryComposerNonce: 0,
   createAccountRequestNonce: 0,
   pendingCreateAccount: false,
+  activeAccountRegisterId: null,
   ledgerAccountPrefixFilter: null,
+  drilldownDateRange: null,
+  dateFormat: "YYYY-MM-DD",
   toasts: [],
 
   setActiveRoute: (route) => set({ activeRoute: route }),
@@ -102,7 +131,15 @@ export const useUiStore = create<UiState>((set) => ({
 
   setCommandPaletteOpen: (open) => set({ commandPaletteOpen: open }),
 
-  setVaultManagerOpen: (open) => set({ vaultManagerOpen: open }),
+  setVaultManagerOpen: (open, view) =>
+    set((state) => ({
+      vaultManagerOpen: open,
+      vaultManagerView: open ? (view ?? state.vaultManagerView) : "list",
+    })),
+
+  setAnimationLevel: (animationLevel) => set({ animationLevel }),
+
+  setDensity: (density) => set({ density }),
 
   openEntryComposer: (options) =>
     set((state) => ({
@@ -135,6 +172,7 @@ export const useUiStore = create<UiState>((set) => ({
   requestCreateAccount: () =>
     set((state) => ({
       activeRoute: "accounts",
+      activeAccountRegisterId: null,
       createAccountRequestNonce: state.createAccountRequestNonce + 1,
       pendingCreateAccount: true,
       commandPaletteOpen: false,
@@ -142,14 +180,29 @@ export const useUiStore = create<UiState>((set) => ({
 
   clearCreateAccountRequest: () => set({ pendingCreateAccount: false }),
 
-  openLedgerForAccount: (accountPath) =>
+  openAccountRegister: (accountId, dateRange = null) =>
+    set({
+      activeRoute: "accounts",
+      activeAccountRegisterId: accountId,
+      drilldownDateRange: dateRange,
+      commandPaletteOpen: false,
+    }),
+
+  closeAccountRegister: () => set({ activeAccountRegisterId: null }),
+
+  openLedgerForAccount: (accountPath, dateRange = null) =>
     set({
       activeRoute: "ledger",
       ledgerAccountPrefixFilter: accountPath,
+      drilldownDateRange: dateRange,
       commandPaletteOpen: false,
     }),
 
   clearLedgerAccountPrefixFilter: () => set({ ledgerAccountPrefixFilter: null }),
+
+  consumeDrilldownDateRange: () => set({ drilldownDateRange: null }),
+
+  setDateFormat: (dateFormat) => set({ dateFormat }),
 
   pushToast: (toast) => {
     const id = toast.id ?? nextToastId();
@@ -158,6 +211,7 @@ export const useUiStore = create<UiState>((set) => ({
       tone: toast.tone,
       title: toast.title,
       ...(toast.description !== undefined ? { description: toast.description } : {}),
+      updatedAt: Date.now(),
     };
     set((state) => {
       const deduplicated = state.toasts.filter((existing) => existing.id !== id);
@@ -176,12 +230,18 @@ export const useUiStore = create<UiState>((set) => ({
     set({
       commandPaletteOpen: false,
       vaultManagerOpen: false,
+      vaultManagerView: "list",
+      animationLevel: "Full",
+      density: "Compact",
       entryComposerOpen: false,
       entryComposerMode: null,
       entryComposerEditing: null,
       entryComposerDuplicateSource: null,
       pendingCreateAccount: false,
+      activeAccountRegisterId: null,
       ledgerAccountPrefixFilter: null,
+      drilldownDateRange: null,
+      dateFormat: "YYYY-MM-DD",
       toasts: [],
     }),
 }));

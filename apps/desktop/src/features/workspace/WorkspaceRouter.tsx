@@ -8,19 +8,18 @@ import { PlanningPage } from "@/features/planning";
 import { ReportsPage } from "@/features/reports";
 import { commands } from "@/lib/bindings";
 import { formatFinncaError } from "@/lib/format";
+import { applyDensityPreference, applyMotionPreference } from "@/lib/preferences";
 import { useSessionStore } from "@/stores/sessionStore";
 import { useUiStore } from "@/stores/uiStore";
 import { vaultSettingsQueryKey } from "./queryKeys";
-import { applyMotionPreference, SettingsView } from "./SettingsView";
+import { SettingsView } from "./SettingsView";
 
-/**
- * Primary unlocked workspace router switching cleanly across all 7 live views:
- * Overview, Ledger, Accounts, Reports, Planning, Currencies & FX Desk, and Settings.
- */
 export function WorkspaceRouter() {
   const activeRoute = useUiStore((state) => state.activeRoute);
-  const setActiveRoute = useUiStore((state) => state.setActiveRoute);
   const setPrivacyMode = useUiStore((state) => state.setPrivacyMode);
+  const setDateFormat = useUiStore((state) => state.setDateFormat);
+  const setAnimationLevel = useUiStore((state) => state.setAnimationLevel);
+  const setDensity = useUiStore((state) => state.setDensity);
   const session = useSessionStore((state) => state.session);
 
   const syncedVaultIdRef = useRef<string | null>(null);
@@ -42,6 +41,7 @@ export function WorkspaceRouter() {
       const uiState = useUiStore.getState();
       uiState.closeEntryComposer();
       uiState.clearCreateAccountRequest();
+      uiState.closeAccountRegister();
       uiState.clearLedgerAccountPrefixFilter();
     }
   }, [session?.vaultId]);
@@ -67,11 +67,15 @@ export function WorkspaceRouter() {
       return;
     }
     applyMotionPreference(settingsQuery.data.animationLevel);
+    applyDensityPreference(settingsQuery.data.density);
+    setAnimationLevel(settingsQuery.data.animationLevel);
+    setDensity(settingsQuery.data.density);
+    setDateFormat(settingsQuery.data.dateFormat);
     if (syncedVaultIdRef.current !== session.vaultId) {
       syncedVaultIdRef.current = session.vaultId;
       setPrivacyMode(settingsQuery.data.privacyModeDefault);
     }
-  }, [session, setPrivacyMode, settingsQuery.data]);
+  }, [session, setAnimationLevel, setDateFormat, setDensity, setPrivacyMode, settingsQuery.data]);
 
   if (!session) {
     return null;
@@ -94,16 +98,7 @@ export function WorkspaceRouter() {
         />
       );
     case "accounts":
-      return (
-        <AccountsPage
-          key={session.vaultId}
-          baseCurrency={resolvedBaseCurrency}
-          onOpenEntry={(entryId) => {
-            setPendingLedgerEntry({ vaultId: session.vaultId, entryId });
-            setActiveRoute("ledger");
-          }}
-        />
-      );
+      return <AccountsPage key={session.vaultId} baseCurrency={resolvedBaseCurrency} />;
     case "reports":
       return <ReportsPage key={session.vaultId} />;
     case "planning":

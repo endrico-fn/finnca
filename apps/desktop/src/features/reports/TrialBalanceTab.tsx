@@ -1,6 +1,13 @@
 import { CheckCircle2, Search, XCircle } from "lucide-react";
 import { useMemo, useState } from "react";
-import { AccountPathDisplay, Badge, Input, Panel, PanelHeader } from "@/components/ui";
+import {
+  AccountPathDisplay,
+  Badge,
+  Input,
+  Panel,
+  PanelHeader,
+  SegmentedControl,
+} from "@/components/ui";
 import { getAccountTypeMeta } from "@/features/accounts/accountMeta";
 import type { AccountType, TrialBalanceReport } from "@/lib/bindings";
 import { cn } from "@/lib/cn";
@@ -29,10 +36,6 @@ const TYPE_FILTER_OPTIONS: ReadonlyArray<{ value: TrialTypeFilter; label: string
   { value: "Trading", label: "Trading" },
 ];
 
-/**
- * Native per-currency Trial Balance verification table with debit/credit parity
- * cards, account type filters, sticky header, and per-currency summary footer.
- */
 export function TrialBalanceTab({
   report,
   isLoading,
@@ -64,7 +67,7 @@ export function TrialBalanceTab({
   }, [report?.rows, search, typeFilter]);
 
   return (
-    <div className="space-y-3.5">
+    <div className="flex min-h-0 flex-1 flex-col gap-3">
       {isError && (
         <ReportErrorAlert
           message={errorMessage ?? "Failed to compute Trial Balance."}
@@ -73,7 +76,7 @@ export function TrialBalanceTab({
       )}
 
       {report && report.totals.length > 0 && (
-        <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2 lg:grid-cols-3">
+        <div className="grid shrink-0 grid-cols-1 gap-2.5 sm:grid-cols-2 lg:grid-cols-3">
           {report.totals.map((total) => {
             const deltaMinor = total.totalDebitMinor - total.totalCreditMinor;
             return (
@@ -134,7 +137,7 @@ export function TrialBalanceTab({
         </div>
       )}
 
-      <Panel className="overflow-hidden">
+      <Panel className="flex min-h-0 flex-1 flex-col overflow-hidden">
         <PanelHeader
           title={
             <span className="inline-flex items-center gap-2">
@@ -166,23 +169,12 @@ export function TrialBalanceTab({
         />
 
         <div className="flex flex-wrap items-center justify-between gap-2.5 border-b border-hairline bg-canvas/35 px-4 py-2">
-          <div className="inline-flex flex-wrap items-center rounded-xs border border-hairline bg-canvas p-0.5">
-            {TYPE_FILTER_OPTIONS.map((opt) => (
-              <button
-                key={opt.value}
-                type="button"
-                onClick={() => setTypeFilter(opt.value)}
-                className={cn(
-                  "h-6 rounded-xs px-2 text-[11px] font-medium transition-colors cursor-pointer",
-                  typeFilter === opt.value
-                    ? "bg-elevated text-ink shadow-[inset_0_0_0_1px_var(--color-hairline-strong)]"
-                    : "text-ink-muted hover:text-ink",
-                )}
-              >
-                {opt.label}
-              </button>
-            ))}
-          </div>
+          <SegmentedControl
+            ariaLabel="Trial balance account type filter"
+            options={TYPE_FILTER_OPTIONS}
+            value={typeFilter}
+            onValueChange={setTypeFilter}
+          />
 
           <div className="w-60">
             <Input
@@ -196,16 +188,28 @@ export function TrialBalanceTab({
         </div>
 
         {report && (
-          <div className="max-h-[460px] overflow-auto">
+          <div className="min-h-0 flex-1 overflow-auto">
             <table className="w-full border-collapse text-left text-xs">
               <thead className="sticky top-0 z-10 bg-elevated">
                 <tr className="border-b border-hairline font-mono text-[10px] uppercase tracking-wider text-ink-muted">
-                  <th className="px-4 py-2 font-medium">Account Path</th>
-                  <th className="w-24 px-3 py-2 font-medium">Type</th>
-                  <th className="w-20 px-3 py-2 font-medium">Currency</th>
-                  <th className="w-32 px-3 py-2 text-right font-medium">Debit</th>
-                  <th className="w-32 px-3 py-2 text-right font-medium">Credit</th>
-                  <th className="w-36 px-4 py-2 text-right font-medium">Ending Balance</th>
+                  <th className="px-[var(--space-cell-x)] py-[var(--space-cell-y)] font-medium">
+                    Account Path
+                  </th>
+                  <th className="w-24 px-[var(--space-cell-x)] py-[var(--space-cell-y)] font-medium">
+                    Type
+                  </th>
+                  <th className="w-20 px-[var(--space-cell-x)] py-[var(--space-cell-y)] font-medium">
+                    Currency
+                  </th>
+                  <th className="w-32 px-[var(--space-cell-x)] py-[var(--space-cell-y)] text-right font-medium">
+                    Debit
+                  </th>
+                  <th className="w-32 px-[var(--space-cell-x)] py-[var(--space-cell-y)] text-right font-medium">
+                    Credit
+                  </th>
+                  <th className="w-36 px-[var(--space-cell-x)] py-[var(--space-cell-y)] text-right font-medium">
+                    Ending Balance
+                  </th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-hairline">
@@ -217,7 +221,7 @@ export function TrialBalanceTab({
                       onClick={() => onDrilldownPath(row.path)}
                       className="cursor-pointer transition-colors hover:bg-hover/60"
                     >
-                      <td className="px-4 py-2">
+                      <td className="px-[var(--space-cell-x)] py-[var(--space-cell-y)]">
                         <div className="flex items-center gap-1.5">
                           <AccountPathDisplay path={row.path} />
                           {row.isSystem && (
@@ -227,25 +231,27 @@ export function TrialBalanceTab({
                           )}
                         </div>
                       </td>
-                      <td className="px-3 py-2">
+                      <td className="px-[var(--space-cell-x)] py-[var(--space-cell-y)]">
                         <Badge tone={typeMeta.badgeTone} size="xs">
                           {typeMeta.label}
                         </Badge>
                       </td>
-                      <td className="px-3 py-2 font-mono text-ink-secondary">{row.currencyCode}</td>
-                      <td className="px-3 py-2 text-right font-mono text-ink-secondary tabular-nums">
+                      <td className="px-[var(--space-cell-x)] py-[var(--space-cell-y)] font-mono text-ink-secondary">
+                        {row.currencyCode}
+                      </td>
+                      <td className="px-[var(--space-cell-x)] py-[var(--space-cell-y)] text-right font-mono text-ink-secondary tabular-nums">
                         {formatMinorMoney(row.debitMinor, row.exponent, row.symbol, {
                           privacyBlur: privacyMode,
                         })}
                       </td>
-                      <td className="px-3 py-2 text-right font-mono text-ink-secondary tabular-nums">
+                      <td className="px-[var(--space-cell-x)] py-[var(--space-cell-y)] text-right font-mono text-ink-secondary tabular-nums">
                         {formatMinorMoney(row.creditMinor, row.exponent, row.symbol, {
                           privacyBlur: privacyMode,
                         })}
                       </td>
                       <td
                         className={cn(
-                          "px-4 py-2 text-right font-mono font-medium tabular-nums",
+                          "px-[var(--space-cell-x)] py-[var(--space-cell-y)] text-right font-mono font-medium tabular-nums",
                           privacyMode
                             ? "text-ink-muted"
                             : row.endingBalanceMinor >= 0
@@ -276,23 +282,26 @@ export function TrialBalanceTab({
                       key={`total-${total.currencyCode}`}
                       className="border-t border-hairline-strong bg-canvas/55 font-medium"
                     >
-                      <td colSpan={2} className="px-4 py-2 text-ink">
+                      <td
+                        colSpan={2}
+                        className="px-[var(--space-cell-x)] py-[var(--space-cell-y)] text-ink"
+                      >
                         Total ({total.currencyCode})
                       </td>
-                      <td className="px-3 py-2 font-mono text-ink-secondary">
+                      <td className="px-[var(--space-cell-x)] py-[var(--space-cell-y)] font-mono text-ink-secondary">
                         {total.currencyCode}
                       </td>
-                      <td className="px-3 py-2 text-right font-mono text-ink tabular-nums">
+                      <td className="px-[var(--space-cell-x)] py-[var(--space-cell-y)] text-right font-mono text-ink tabular-nums">
                         {formatMinorMoney(total.totalDebitMinor, total.exponent, total.symbol, {
                           privacyBlur: privacyMode,
                         })}
                       </td>
-                      <td className="px-3 py-2 text-right font-mono text-ink tabular-nums">
+                      <td className="px-[var(--space-cell-x)] py-[var(--space-cell-y)] text-right font-mono text-ink tabular-nums">
                         {formatMinorMoney(total.totalCreditMinor, total.exponent, total.symbol, {
                           privacyBlur: privacyMode,
                         })}
                       </td>
-                      <td className="px-4 py-2 text-right">
+                      <td className="px-[var(--space-cell-x)] py-[var(--space-cell-y)] text-right">
                         <Badge tone={total.balanced ? "positive" : "negative"} mono size="xs">
                           {total.balanced ? "Balanced ✓" : "Drift"}
                         </Badge>

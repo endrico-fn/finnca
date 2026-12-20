@@ -4,8 +4,9 @@ export const OVERVIEW_QUERY_ROOT = ["reports", "overview"] as const;
 
 export const overviewMetricsQueryKey = (
   vaultId: string | null | undefined,
+  range: TimeRange,
   asOfDate: string | null,
-) => ["reports", "overview", "metrics", vaultId ?? null, asOfDate] as const;
+) => ["reports", "overview", "metrics", vaultId ?? null, range, asOfDate] as const;
 
 export const netWorthSeriesQueryKey = (
   vaultId: string | null | undefined,

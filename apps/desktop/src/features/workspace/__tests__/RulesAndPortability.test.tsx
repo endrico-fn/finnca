@@ -64,9 +64,13 @@ const TEST_ACCOUNTS: AccountListItem_Serialize[] = [
     currencyCode: "USD",
     description: "Checking",
     isSystem: false,
+    isPlaceholder: false,
     isArchived: false,
+    childCount: 0,
     createdAt: "2026-01-01T00:00:00Z",
     balances: [],
+    rollupBalances: [],
+    rollupBaseTotalMinor: null,
     postingCount: 2,
     lastActivityDate: "2026-03-10",
   },
@@ -77,9 +81,13 @@ const TEST_ACCOUNTS: AccountListItem_Serialize[] = [
     currencyCode: null,
     description: "Fallback expense",
     isSystem: false,
+    isPlaceholder: false,
     isArchived: false,
+    childCount: 0,
     createdAt: "2026-01-01T00:00:00Z",
     balances: [],
+    rollupBalances: [],
+    rollupBaseTotalMinor: null,
     postingCount: 1,
     lastActivityDate: "2026-03-10",
   },
@@ -90,9 +98,13 @@ const TEST_ACCOUNTS: AccountListItem_Serialize[] = [
     currencyCode: null,
     description: "Cloud hosting",
     isSystem: false,
+    isPlaceholder: false,
     isArchived: false,
+    childCount: 0,
     createdAt: "2026-01-01T00:00:00Z",
     balances: [],
+    rollupBalances: [],
+    rollupBaseTotalMinor: null,
     postingCount: 1,
     lastActivityDate: "2026-03-10",
   },
@@ -103,9 +115,13 @@ const TEST_ACCOUNTS: AccountListItem_Serialize[] = [
     currencyCode: null,
     description: "Fallback income",
     isSystem: false,
+    isPlaceholder: false,
     isArchived: false,
+    childCount: 0,
     createdAt: "2026-01-01T00:00:00Z",
     balances: [],
+    rollupBalances: [],
+    rollupBaseTotalMinor: null,
     postingCount: 1,
     lastActivityDate: "2026-03-10",
   },
@@ -169,6 +185,7 @@ describe("AutomationRulesPanel, PortabilityPanel, SettingsView & ScheduledDueNot
         baseCurrency: "USD",
         timeoutSeconds: 900,
         accountCount: 4,
+        settings: SAMPLE_SETTINGS,
       },
       vaults: [],
       activeVaultId: "vault-1",
@@ -274,6 +291,10 @@ describe("AutomationRulesPanel, PortabilityPanel, SettingsView & ScheduledDueNot
     });
 
     await user.click(await screen.findByRole("button", { name: /Delete rule Cloud Vendors/i }));
+    const confirmDeleteDialog = await screen.findByRole("dialog", {
+      name: "Delete Automation Rule",
+    });
+    await user.click(within(confirmDeleteDialog).getByRole("button", { name: "Confirm Delete" }));
     await waitFor(() => {
       expect(deleteSpy).toHaveBeenCalledWith("rule-1");
     });
@@ -410,7 +431,6 @@ describe("AutomationRulesPanel, PortabilityPanel, SettingsView & ScheduledDueNot
       </QueryClientProvider>,
     );
 
-    // Wait for accounts to load and fallback expense/income defaults to populate
     await waitFor(() => {
       expect(commands.listAccounts).toHaveBeenCalled();
     });
@@ -551,8 +571,6 @@ describe("AutomationRulesPanel, PortabilityPanel, SettingsView & ScheduledDueNot
       return () => {};
     });
 
-    // Simulate an activation in flight: backend emits the notice before the
-    // unlock IPC response flips the client store to "unlocked".
     useSessionStore.setState({ status: "locked", session: null });
 
     render(<BridgeHarness />);
@@ -575,6 +593,7 @@ describe("AutomationRulesPanel, PortabilityPanel, SettingsView & ScheduledDueNot
         baseCurrency: "USD",
         timeoutSeconds: 900,
         accountCount: 4,
+        settings: SAMPLE_SETTINGS,
       });
     });
 
@@ -628,7 +647,6 @@ describe("AutomationRulesPanel, PortabilityPanel, SettingsView & ScheduledDueNot
     await user.type(nameInput, "Main Books");
     expect(confirmButton).toBeEnabled();
 
-    // First attempt returns InvalidPassphrase -> inline error shown, dialog stays open
     await user.click(confirmButton);
     expect(
       await within(dialog).findByText(
@@ -637,7 +655,6 @@ describe("AutomationRulesPanel, PortabilityPanel, SettingsView & ScheduledDueNot
     ).toBeInTheDocument();
     expect(screen.getByRole("dialog")).toBeInTheDocument();
 
-    // Second attempt succeeds -> clears query cache, resets session to register, pushes toast
     await user.clear(passwordInput);
     await user.type(passwordInput, "correct-secret");
     await user.click(confirmButton);
@@ -658,5 +675,91 @@ describe("AutomationRulesPanel, PortabilityPanel, SettingsView & ScheduledDueNot
         }),
       ]),
     );
+  });
+
+  it("manages_tags_views_audit_log_and_exports_date_range_via_ipc", async () => {
+    const user = userEvent.setup();
+    vi.spyOn(commands, "listRules").mockResolvedValue({ status: "ok", data: [] });
+    vi.spyOn(commands, "listAccounts").mockResolvedValue({ status: "ok", data: TEST_ACCOUNTS });
+    vi.spyOn(commands, "listCurrencies").mockResolvedValue({
+      status: "ok",
+      data: TEST_CURRENCIES,
+    });
+    vi.spyOn(commands, "getSettings").mockResolvedValue({ status: "ok", data: SAMPLE_SETTINGS });
+    vi.spyOn(commands, "listTags").mockResolvedValue({
+      status: "ok",
+      data: [{ id: "tag-ops", name: "ops", colorToken: "accent" }],
+    });
+    const updateTagSpy = vi.spyOn(commands, "updateTag").mockResolvedValue({
+      status: "ok",
+      data: { id: "tag-ops", name: "operations", colorToken: "accent" },
+    });
+    const auditSpy = vi.spyOn(commands, "listAuditLogs").mockResolvedValue({
+      status: "ok",
+      data: {
+        totalCount: 1,
+        items: [
+          {
+            id: "aud-1",
+            action: "entry.post",
+            entityType: "journal_entry",
+            entityId: "je-1",
+            summary: "Posted Cloud Infrastructure invoice",
+            createdAt: "2026-03-10T12:00:00Z",
+          },
+        ],
+      },
+    });
+    const exportRangeSpy = vi.spyOn(commands, "exportLedgerRange").mockResolvedValue({
+      status: "ok",
+      data: {
+        format: "Csv",
+        outputPath: "/tmp/q1.csv",
+        entryCount: 4,
+      },
+    });
+
+    const { unmount } = render(
+      <QueryClientProvider client={queryClient}>
+        <SettingsView />
+      </QueryClientProvider>,
+    );
+
+    await user.click(await screen.findByRole("tab", { name: /Tags & Audit/i }));
+    expect(await screen.findByText("#ops")).toBeInTheDocument();
+    expect(await screen.findByText("Posted Cloud Infrastructure invoice")).toBeInTheDocument();
+    expect(auditSpy).toHaveBeenCalledWith(20, 0);
+
+    await user.click(screen.getByRole("button", { name: "Rename" }));
+    const renameInput = screen.getByLabelText("Rename tag ops");
+    await user.clear(renameInput);
+    await user.type(renameInput, "operations");
+    await user.click(screen.getByRole("button", { name: "Save" }));
+    await waitFor(() => {
+      expect(updateTagSpy).toHaveBeenCalledWith("tag-ops", "operations", "accent");
+    });
+
+    unmount();
+
+    render(
+      <QueryClientProvider client={queryClient}>
+        <PortabilityPanel />
+      </QueryClientProvider>,
+    );
+
+    await user.type(await screen.findByLabelText(/From Date/i), "2026-01-01");
+    await user.type(screen.getByLabelText(/To Date/i), "2026-03-31");
+    await user.type(screen.getByLabelText(/Destination File Path/i), "/tmp/q1.csv");
+    await user.click(screen.getByRole("button", { name: /^Export$/i }));
+
+    await waitFor(() => {
+      expect(exportRangeSpy).toHaveBeenCalledWith(
+        "Csv",
+        "/tmp/q1.csv",
+        "2026-01-01",
+        "2026-03-31",
+        expect.anything(),
+      );
+    });
   });
 });

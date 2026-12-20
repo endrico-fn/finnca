@@ -2,6 +2,7 @@
 
 pub mod crypto;
 pub mod db;
+pub mod fs_perms;
 pub mod manager;
 pub mod paths;
 pub mod portability;
@@ -10,10 +11,9 @@ pub mod repositories;
 pub mod session;
 pub mod settings;
 
-use finnca_core::CrateInfo;
-
 pub use crypto::KdfParams;
 pub use db::{CURRENT_SCHEMA_VERSION, IntegrityReport, VaultConnection, apply_migrations};
+pub use fs_perms::{sanitize_csv_text_cell, set_owner_only_dir, set_owner_only_file};
 pub use manager::{CreateVaultInput, VaultManager, VaultSessionInfo};
 pub use paths::VaultPaths;
 pub use portability::{
@@ -23,10 +23,16 @@ pub use portability::{
 };
 pub use registry::{VaultRegistry, VaultSummary};
 pub use repositories::CurrencyMeta;
+pub use repositories::VaultTelemetry;
+pub use repositories::account_register::{
+    AccountRegisterFilter, AccountRegisterResponse, AccountRegisterRow, AccountRegisterSplitLine,
+    AccountRegisterSummaryCurrency,
+};
 pub use repositories::accounts::{
     AccountDetail, AccountFilter, AccountListItem, AccountPostingSummary, CreateAccountInput,
     CurrencyBalance, UpdateAccountInput,
 };
+pub use repositories::audit::{AuditLogEntry, AuditLogPage};
 pub use repositories::currencies::{
     AddCustomCurrencyInput, CurrencyExposureItem, FxExposureReport, FxRateFilter, FxRateRecord,
     RecordFxRateInput, VaultCurrencyItem,
@@ -46,40 +52,25 @@ pub use repositories::reconciliation::{
 };
 pub use repositories::reports::{
     AccountLiquidityItem, BalanceSheetReport, CashFlowStatementReport, CashflowPoint,
-    CashflowSeries, DailySpendPoint, IncomeStatementReport, NetWorthPoint, NetWorthSeries,
-    OverviewMetrics, PathBreakdownItem, StatementLine, TimeRange, TrialBalanceCurrencyTotal,
-    TrialBalanceReport, TrialBalanceRow, VisualAnalyticsReport,
+    CashflowSeries, DailySpendPoint, IncomeStatementReport, MultiPeriodPnlReport,
+    MultiPeriodPnlRow, NetWorthPoint, NetWorthSeries, OverviewMetrics, PathBreakdownItem,
+    StatementLine, TimeRange, TrialBalanceCurrencyTotal, TrialBalanceReport, TrialBalanceRow,
+    VisualAnalyticsReport,
 };
 pub use repositories::rules::{AutomationRuleItem, RuleMatchField, UpsertRuleInput};
 pub use repositories::tags::TagItem;
-pub use session::SessionWatchdog;
+pub use session::{SessionWatchdog, WatchdogLockCause};
 pub use settings::{
     AccountingPolicy, AnimationLevel, EntryMode, UiDensity, VaultSettings, load_settings,
     save_settings,
 };
 
-/// Returns the underlying `SQLite` library version string compiled into `rusqlite`.
-#[must_use]
-pub fn sqlite_version() -> &'static str {
-    rusqlite::version()
-}
-
-/// Returns diagnostic metadata for the linked core domain crate.
-#[must_use]
-pub const fn core_crate_info() -> CrateInfo {
-    finnca_core::crate_info()
-}
-
 #[cfg(test)]
 mod tests {
-    use super::{core_crate_info, sqlite_version};
     use rusqlite::Connection;
 
     #[test]
-    fn core_and_sqlcipher_smoke_check() -> Result<(), rusqlite::Error> {
-        assert_eq!(core_crate_info().name, "finnca-core");
-        assert_ne!(sqlite_version(), "");
-
+    fn sqlcipher_crypto_runtime_smoke_check() -> Result<(), rusqlite::Error> {
         let conn = Connection::open_in_memory()?;
         conn.execute_batch("PRAGMA key = 'smoke-test-key';")?;
         let cipher_version: String =

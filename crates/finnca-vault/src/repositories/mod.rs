@@ -1,6 +1,8 @@
 //! Persistence repositories and shared double-entry database helpers.
 
+pub mod account_register;
 pub mod accounts;
+pub mod audit;
 pub mod currencies;
 pub mod ledger;
 pub mod planning;
@@ -11,7 +13,7 @@ pub mod tags;
 
 use chrono::{Months, NaiveDate, Utc};
 use finnca_core::{
-    AccountPath, AccountType, FinncaError, FxRatePoint, resolve_fx_conversion,
+    AccountPath, AccountType, FinncaError, FxGraph, FxRatePoint, FxRatePreference, FxRateType,
     validate_custom_exponent, validate_iso_date,
 };
 use rusqlite::{Connection, OptionalExtension, Transaction, params};
@@ -272,27 +274,69 @@ pub fn convert_minor_using_latest_fx(
         return Ok(Some(amount_minor));
     }
 
-    let rates = load_active_fx_rate_points(conn)?;
-    if rates.is_empty() {
-        return Ok(None);
+    let graph = load_active_fx_graph(conn)?;
+    let target = CurrencyMeta {
+        code: to,
+        symbol: String::new(),
+        exponent: to_exp,
+    };
+    convert_to_base_with_graph(
+        &graph,
+        amount_minor,
+        &from,
+        from_exp,
+        &target,
+        "9999-12-31",
+        FxRatePreference::Spot,
+    )
+}
+
+pub(crate) fn convert_to_base_with_graph(
+    graph: &FxGraph,
+    amount_minor: i64,
+    from_ccy: &str,
+    from_exp: u8,
+    to_meta: &CurrencyMeta,
+    as_of_date: &str,
+    pref: FxRatePreference,
+) -> Result<Option<i64>, FinncaError> {
+    validate_custom_exponent(from_exp)?;
+    validate_custom_exponent(to_meta.exponent)?;
+
+    let from = from_ccy.trim().to_ascii_uppercase();
+    let to = to_meta.code.trim().to_ascii_uppercase();
+
+    if from == to {
+        if from_exp != to_meta.exponent {
+            return Err(FinncaError::InvalidAmount {
+                input: to_meta.exponent.to_string(),
+                reason: format!(
+                    "mismatched exponents ({from_exp} vs {}) for currency {from}",
+                    to_meta.exponent
+                ),
+            });
+        }
+        return Ok(Some(amount_minor));
     }
 
-    let converted = resolve_fx_conversion(
+    let converted = graph.resolve_conversion(
         amount_minor,
         &from,
         from_exp,
         &to,
-        to_exp,
-        "9999-12-31",
-        &rates,
+        to_meta.exponent,
+        as_of_date,
         &to,
+        pref,
     );
     if converted.is_some() {
         return Ok(converted);
     }
 
-    // Check if an eligible path existed that overflowed `i64` vs no path existing.
-    if finnca_core::resolve_fx_rate_decimal(&from, &to, "9999-12-31", &rates, &to).is_some() {
+    if graph
+        .resolve_rate_decimal(&from, &to, as_of_date, &to, pref)
+        .is_some()
+    {
         return Err(FinncaError::InvalidAmount {
             input: amount_minor.to_string(),
             reason: format!("FX conversion overflowed 64-bit minor units for {from}/{to}"),
@@ -398,6 +442,53 @@ pub(crate) fn checked_sub_i64(lhs: i64, rhs: i64, context: &str) -> Result<i64, 
         })
 }
 
+/// Live single-shot workspace status telemetry for UI headers and statuslines.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, specta::Type)]
+#[serde(rename_all = "camelCase")]
+pub struct VaultTelemetry {
+    /// `true` when every non-`Draft` posting across every currency sums to zero.
+    pub books_balanced: bool,
+    /// Currency codes with non-zero global ledger drift (empty when balanced).
+    pub drift_currencies: Vec<String>,
+    /// Number of non-system, non-archived user accounts.
+    pub account_count: u32,
+    /// Number of active scheduled entries due on or before today UTC.
+    pub due_scheduled_count: u32,
+    /// Total journal entries in the vault.
+    pub entry_count: u32,
+}
+
+/// Computes compact vault status telemetry in lightweight indexed SQL queries.
+///
+/// # Errors
+///
+/// Returns [`FinncaError::StorageError`] if `SQLite` queries fail.
+pub fn get_vault_telemetry(conn: &Connection) -> Result<VaultTelemetry, FinncaError> {
+    let (books_balanced, drift_currencies) = ledger::check_books_balanced(conn)?;
+    let acct_i64: i64 = conn
+        .query_row(
+            "SELECT COUNT(*) FROM accounts WHERE is_system = 0 AND is_archived = 0",
+            [],
+            |row| row.get(0),
+        )
+        .map_err(|err| map_sqlite_error("failed to count user accounts", &err))?;
+    let account_count = parse_count_u32("user account count", acct_i64)?;
+    let entry_i64: i64 = conn
+        .query_row("SELECT COUNT(*) FROM journal_entries", [], |row| row.get(0))
+        .map_err(|err| map_sqlite_error("failed to count journal entries", &err))?;
+    let entry_count = parse_count_u32("journal entry count", entry_i64)?;
+    let today = Utc::now().format("%Y-%m-%d").to_string();
+    let due_scheduled_count = planning::count_due_scheduled(conn, &today)?;
+
+    Ok(VaultTelemetry {
+        books_balanced,
+        drift_currencies,
+        account_count,
+        due_scheduled_count,
+        entry_count,
+    })
+}
+
 pub(crate) fn parse_count_u32(label: &str, count_i64: i64) -> Result<u32, FinncaError> {
     u32::try_from(count_i64).map_err(|err| FinncaError::StorageError {
         message: format!("{label} count out of u32 range ({count_i64}): {err}"),
@@ -425,19 +516,24 @@ pub(crate) fn parse_exponent_i64(code: &str, exponent_i64: i64) -> Result<u8, Fi
     Ok(exponent)
 }
 
+pub(crate) fn load_active_fx_graph(conn: &Connection) -> Result<FxGraph, FinncaError> {
+    let rates = load_active_fx_rate_points(conn)?;
+    Ok(FxGraph::new(&rates))
+}
+
 pub(crate) fn load_active_fx_rate_points(
     conn: &Connection,
 ) -> Result<Vec<FxRatePoint>, FinncaError> {
     let mut stmt = conn
         .prepare(
-            "SELECT from_currency, to_currency, rate_decimal, observed_at
+            "SELECT from_currency, to_currency, rate_decimal, observed_at, rate_type
              FROM fx_rates
              WHERE (
                  source != 'transaction'
                  OR EXISTS (
                      SELECT 1 FROM postings p
                      JOIN journal_entries je ON je.id = p.entry_id
-                     WHERE p.fx_rate_id = fx_rates.id AND je.status != 'Draft'
+                     WHERE p.fx_rate_id = fx_rates.id AND je.status = 'Posted'
                  )
              )
              ORDER BY observed_at DESC, id DESC",
@@ -451,13 +547,14 @@ pub(crate) fn load_active_fx_rate_points(
                 row.get::<_, String>(1)?,
                 row.get::<_, String>(2)?,
                 row.get::<_, String>(3)?,
+                row.get::<_, String>(4)?,
             ))
         })
         .map_err(|err| map_sqlite_error("failed to execute active FX rate query", &err))?;
 
     let mut points = Vec::new();
     for row_res in rows {
-        let (from_currency, to_currency, raw_rate, observed_at) =
+        let (from_currency, to_currency, raw_rate, observed_at, rate_type_raw) =
             row_res.map_err(|err| map_sqlite_error("failed to read FX rate row", &err))?;
         let trimmed_rate = raw_rate.trim();
         if trimmed_rate.contains('_') {
@@ -480,11 +577,13 @@ pub(crate) fn load_active_fx_rate_points(
             });
         }
         validate_iso_date(observed_at.trim())?;
+        let rate_type = FxRateType::from_str_db(&rate_type_raw)?;
         points.push(FxRatePoint {
             from_currency,
             to_currency,
             rate_decimal: rate.normalize().to_string(),
             observed_at,
+            rate_type: Some(rate_type),
         });
     }
 

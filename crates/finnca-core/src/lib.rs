@@ -17,45 +17,13 @@ pub use accounts::{
     AccountPath, AccountType, StarterAccountSpec, StarterTemplate, starter_accounts,
 };
 pub use currency::{
-    CurrencyDef, allocate_minor, find_iso4217, format_minor_to_decimal, iso4217_catalog,
-    parse_decimal_to_minor, validate_custom_exponent,
+    CurrencyDef, MAX_SAFE_JS_MINOR, allocate_minor, find_iso4217, format_minor_to_decimal,
+    iso4217_catalog, parse_decimal_to_minor, validate_custom_exponent, validate_safe_js_minor,
 };
 pub use error::FinncaError;
 pub use expression::evaluate_expression;
 pub use reports::{
-    FxRatePoint, compute_delta_pct, compute_savings_rate_pct, fiscal_year_start_date,
-    path_group_prefix, resolve_fx_conversion, resolve_fx_rate_decimal,
+    FxGraph, FxRatePoint, FxRatePreference, compute_delta_pct, compute_savings_rate_pct,
+    fiscal_year_start_date, path_group_prefix, resolve_fx_conversion,
+    resolve_fx_conversion_with_pref, resolve_fx_rate_decimal,
 };
-
-use serde::Serialize;
-use specta::Type;
-
-/// Basic diagnostic metadata for the core domain crate.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Type)]
-pub struct CrateInfo {
-    /// Crate name.
-    pub name: &'static str,
-    /// Semantic version string.
-    pub version: &'static str,
-}
-
-/// Returns diagnostic metadata for `finnca-core`.
-#[must_use]
-pub const fn crate_info() -> CrateInfo {
-    CrateInfo {
-        name: env!("CARGO_PKG_NAME"),
-        version: env!("CARGO_PKG_VERSION"),
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::crate_info;
-
-    #[test]
-    fn crate_info_is_populated() {
-        let info = crate_info();
-        assert_eq!(info.name, "finnca-core");
-        assert_ne!(info.version, "");
-    }
-}

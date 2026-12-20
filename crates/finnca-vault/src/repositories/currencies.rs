@@ -3,8 +3,8 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use finnca_core::{
-    AccountType, FinncaError, FxRateType, resolve_fx_conversion, resolve_fx_rate_decimal,
-    validate_custom_exponent, validate_iso_date,
+    AccountType, FinncaError, FxRatePreference, FxRateType, validate_custom_exponent,
+    validate_iso_date,
 };
 use rusqlite::types::Value as SqlValue;
 use rusqlite::{Connection, OptionalExtension, params, params_from_iter};
@@ -14,10 +14,7 @@ use uuid::Uuid;
 
 use crate::settings::load_settings;
 
-use super::{
-    account_type_from_str, load_active_fx_rate_points, lookup_currency, map_sqlite_error,
-    parse_exponent_i64,
-};
+use super::{account_type_from_str, lookup_currency, map_sqlite_error, parse_exponent_i64};
 
 const DEFAULT_FX_LIST_LIMIT: u32 = 100;
 const MAX_FX_LIST_LIMIT: u32 = 500;
@@ -395,7 +392,7 @@ pub fn list_fx_rates(
         "(fx.source != 'transaction' OR EXISTS (
             SELECT 1 FROM postings p
             JOIN journal_entries je ON je.id = p.entry_id
-            WHERE p.fx_rate_id = fx.id AND je.status != 'Draft'
+            WHERE p.fx_rate_id = fx.id AND je.status = 'Posted'
         ))"
         .to_string(),
     ];
@@ -544,11 +541,36 @@ pub fn delete_fx_rate(conn: &Connection, rate_id: &str) -> Result<(), FinncaErro
 /// # Errors
 ///
 /// Returns [`FinncaError::CurrencyNotFound`], [`FinncaError::InvalidFxRate`], or [`FinncaError::StorageError`].
+/// Computes net asset/liability/trading exposure per currency converted at latest market rates.
+///
+/// # Errors
+///
+/// Returns [`FinncaError::CurrencyNotFound`], [`FinncaError::InvalidFxRate`], or [`FinncaError::StorageError`].
 pub fn get_fx_exposure(conn: &Connection) -> Result<FxExposureReport, FinncaError> {
+    get_fx_exposure_as_of(conn, None)
+}
+
+/// Computes net asset/liability/trading exposure per currency as of optional `as_of_date`.
+///
+/// # Errors
+///
+/// Returns [`FinncaError::CurrencyNotFound`], [`FinncaError::InvalidFxRate`], or [`FinncaError::StorageError`].
+pub fn get_fx_exposure_as_of(
+    conn: &Connection,
+    as_of_date: Option<&str>,
+) -> Result<FxExposureReport, FinncaError> {
     let settings = load_settings(conn)?;
     let base_meta = lookup_currency(conn, &settings.base_currency)?;
-    let rates = load_active_fx_rate_points(conn)?;
-    let by_currency = load_exposure_by_currency(conn)?;
+    let (resolved_cutoff, pref) = match as_of_date.map(str::trim).filter(|s| !s.is_empty()) {
+        Some(date) => {
+            validate_iso_date(date)?;
+            (Some(date.to_string()), FxRatePreference::Closing)
+        }
+        None => (None, FxRatePreference::Spot),
+    };
+    let rate_cutoff = resolved_cutoff.as_deref().unwrap_or("9999-12-31");
+    let graph = super::load_active_fx_graph(conn)?;
+    let by_currency = load_exposure_by_currency(conn, resolved_cutoff.as_deref())?;
 
     let mut items = Vec::with_capacity(by_currency.len());
     let mut missing_set = BTreeSet::new();
@@ -562,24 +584,19 @@ pub fn get_fx_exposure(conn: &Connection) -> Result<FxExposureReport, FinncaErro
                 reason: "net native FX exposure overflowed i64".to_string(),
             })?;
 
-        let base_equivalent_minor = resolve_fx_conversion(
+        let base_equivalent_minor = graph.resolve_conversion(
             net_native_minor,
             &code,
             acc.exponent,
             &base_meta.code,
             base_meta.exponent,
-            "9999-12-31",
-            &rates,
+            rate_cutoff,
             &base_meta.code,
+            pref,
         );
-        let latest_rate_decimal = resolve_fx_rate_decimal(
-            &code,
-            &base_meta.code,
-            "9999-12-31",
-            &rates,
-            &base_meta.code,
-        )
-        .map(|rate| rate.to_string());
+        let latest_rate_decimal = graph
+            .resolve_rate_decimal(&code, &base_meta.code, rate_cutoff, &base_meta.code, pref)
+            .map(|rate| rate.to_string());
 
         if code != base_meta.code && base_equivalent_minor.is_none() {
             missing_set.insert(code.clone());
@@ -617,6 +634,7 @@ struct ExposureAccumulator {
 
 fn load_exposure_by_currency(
     conn: &Connection,
+    date_to: Option<&str>,
 ) -> Result<BTreeMap<String, ExposureAccumulator>, FinncaError> {
     let mut stmt = conn
         .prepare(
@@ -631,6 +649,7 @@ fn load_exposure_by_currency(
              JOIN accounts a ON a.id = p.account_id
              JOIN currencies c ON c.code = p.currency_code
              WHERE je.status != 'Draft'
+               AND (?1 IS NULL OR je.entry_date <= ?1)
                AND a.account_type IN ('Asset', 'Liability', 'Trading')
              GROUP BY p.currency_code, c.symbol, c.exponent, a.account_type
              ORDER BY p.currency_code ASC",
@@ -638,7 +657,7 @@ fn load_exposure_by_currency(
         .map_err(|err| map_sqlite_error("failed to prepare FX exposure query", &err))?;
 
     let rows = stmt
-        .query_map([], |row| {
+        .query_map(params![date_to], |row| {
             Ok((
                 row.get::<_, String>(0)?,
                 row.get::<_, String>(1)?,

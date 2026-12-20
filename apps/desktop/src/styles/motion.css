@@ -1,5 +1,3 @@
-/* Zero-flicker GPU-composited floating UI transitions bound to Radix state attributes */
-
 @keyframes finnca-overlay-in {
   from {
     opacity: 0;
@@ -84,35 +82,26 @@
   }
 }
 
-.finnca-overlay {
-  will-change: opacity;
-}
-
 .finnca-overlay[data-state="open"] {
-  animation: finnca-overlay-in 160ms var(--ease-snappy) both;
+  animation: finnca-overlay-in 170ms var(--ease-smooth) both;
 }
 
 .finnca-overlay[data-state="closed"] {
-  animation: finnca-overlay-out 120ms var(--ease-exit) both;
-}
-
-.finnca-dialog {
-  will-change: transform, opacity;
+  animation: finnca-overlay-out 130ms var(--ease-exit) both;
 }
 
 .finnca-dialog[data-state="open"] {
-  animation: finnca-dialog-in 180ms var(--ease-snappy) both;
+  animation: finnca-dialog-in 200ms var(--ease-smooth) both;
 }
 
 .finnca-dialog[data-state="closed"] {
-  animation: finnca-dialog-out 130ms var(--ease-exit) both;
+  animation: finnca-dialog-out 140ms var(--ease-exit) both;
 }
 
 .finnca-popover,
 .finnca-tooltip {
   --finnca-slide-x: 0px;
   --finnca-slide-y: -2px;
-  will-change: transform, opacity;
 }
 
 .finnca-popover[data-side="top"],

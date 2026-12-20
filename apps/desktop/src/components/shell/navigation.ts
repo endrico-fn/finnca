@@ -20,7 +20,6 @@ export interface ShellNavItem {
   section: "primary" | "footer";
 }
 
-/** Canonical navigation routes shared by the Sidebar rail and Command Palette. */
 export const SHELL_NAV_ITEMS: readonly ShellNavItem[] = [
   {
     route: "overview",
@@ -88,7 +87,6 @@ const LOCK_REASON_LABELS: Record<LockReason, string> = {
   Deleted: "Active vault was deleted",
 };
 
-/** Maps a backend `LockReason` enum to a concise English status subtitle. */
 export function formatLockReason(reason: LockReason | null): string {
   if (!reason) {
     return "Vault session is locked";

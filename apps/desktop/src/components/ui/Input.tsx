@@ -1,3 +1,4 @@
+import { cva } from "class-variance-authority";
 import type {
   HTMLAttributes,
   InputHTMLAttributes,
@@ -6,6 +7,31 @@ import type {
   Ref,
 } from "react";
 import { cn } from "@/lib/cn";
+
+const inputContainerVariants = cva(
+  "flex items-center gap-2 rounded-xs border bg-canvas transition-colors duration-100",
+  {
+    variants: {
+      inputSize: {
+        sm: "h-7 px-2 text-xs",
+        md: "h-8 px-2.5 text-[13px]",
+      },
+      invalid: {
+        true: "border-negative focus-within:border-negative",
+        false: "border-hairline-strong focus-within:border-accent",
+      },
+      disabled: {
+        true: "cursor-not-allowed bg-surface opacity-50",
+        false: "",
+      },
+    },
+    defaultVariants: {
+      inputSize: "md",
+      invalid: false,
+      disabled: false,
+    },
+  },
+);
 
 export interface InputProps extends Omit<InputHTMLAttributes<HTMLInputElement>, "size"> {
   leadingSlot?: ReactNode;
@@ -17,9 +43,6 @@ export interface InputProps extends Omit<InputHTMLAttributes<HTMLInputElement>, 
   ref?: Ref<HTMLInputElement>;
 }
 
-/**
- * Utilitarian 1px-bordered text input with cyan-green focus border and optional slots.
- */
 export function Input({
   leadingSlot,
   trailingSlot,
@@ -35,12 +58,11 @@ export function Input({
   return (
     <div
       className={cn(
-        "flex items-center gap-2 rounded-xs border bg-canvas transition-colors duration-100",
-        invalid
-          ? "border-negative focus-within:border-negative"
-          : "border-hairline-strong focus-within:border-accent",
-        disabled && "cursor-not-allowed bg-surface opacity-50",
-        inputSize === "sm" ? "h-7 px-2 text-xs" : "h-8 px-2.5 text-[13px]",
+        inputContainerVariants({
+          inputSize,
+          invalid,
+          disabled: Boolean(disabled),
+        }),
         containerClassName,
       )}
     >
@@ -71,9 +93,6 @@ export interface FieldLabelProps extends LabelHTMLAttributes<HTMLLabelElement> {
   ref?: Ref<HTMLLabelElement>;
 }
 
-/**
- * Form field label with optional required marker and right-aligned hint.
- */
 export function FieldLabel({
   htmlFor,
   required = false,
@@ -112,9 +131,6 @@ export interface FieldErrorProps extends HTMLAttributes<HTMLParagraphElement> {
   ref?: Ref<HTMLParagraphElement>;
 }
 
-/**
- * Inline validation error line rendered below a form control.
- */
 export function FieldError({ className, children, ref, ...props }: FieldErrorProps) {
   if (!children) {
     return null;

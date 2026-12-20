@@ -1,11 +1,14 @@
 export { AccountPathDisplay, type AccountPathDisplayProps } from "./AccountPathDisplay";
 export { AccountPathPicker, type AccountPathPickerProps } from "./AccountPathPicker";
+export { AlertBanner, type AlertBannerProps, type AlertBannerTone } from "./AlertBanner";
 export { Badge, type BadgeProps, type BadgeTone } from "./Badge";
 export { Button, type ButtonProps, type ButtonSize, type ButtonVariant } from "./Button";
+export { Combobox, type ComboboxOption, type ComboboxProps } from "./Combobox";
+export { ConfirmDialog, type ConfirmDialogProps } from "./ConfirmDialog";
+export { DateInput, type DateInputProps } from "./DateInput";
 export {
   Dialog,
   DialogBody,
-  DialogClose,
   DialogContent,
   type DialogContentProps,
   DialogDescription,
@@ -16,8 +19,13 @@ export {
   type DialogSize,
   DialogTitle,
   type DialogTitleProps,
-  DialogTrigger,
 } from "./Dialog";
+export {
+  EmptyState,
+  type EmptyStateProps,
+  LoadingState,
+  type LoadingStateProps,
+} from "./EmptyState";
 export { FinncaChart, type FinncaChartOption, type FinncaChartProps } from "./FinncaChart";
 export {
   FieldError,
@@ -28,6 +36,7 @@ export {
   type InputProps,
 } from "./Input";
 export { InspectorDrawer, type InspectorDrawerProps } from "./InspectorDrawer";
+export { KpiCard, type KpiCardProps } from "./KpiCard";
 export {
   Panel,
   PanelBody,
@@ -37,24 +46,22 @@ export {
   type PanelProps,
 } from "./Panel";
 export {
-  Combobox,
-  type ComboboxOption,
-  type ComboboxProps,
+  SegmentedControl,
+  type SegmentedControlProps,
+  type SegmentedOption,
+} from "./SegmentedControl";
+export {
   Select,
   SelectContent,
   type SelectContentProps,
-  SelectGroup,
   SelectItem,
   type SelectItemProps,
-  SelectLabel,
-  type SelectLabelProps,
-  SelectSeparator,
-  type SelectSeparatorProps,
   SelectTrigger,
   type SelectTriggerProps,
   SelectValue,
 } from "./Select";
 export { Status, type StatusProps, type StatusTone } from "./Status";
+export { TablePagination, type TablePaginationProps } from "./TablePagination";
 export {
   Tabs,
   TabsContent,
@@ -67,7 +74,7 @@ export {
   type TabsVariant,
 } from "./Tabs";
 export { TagInput, type TagInputProps } from "./TagInput";
-export { ToastCard, type ToastCardProps, ToastViewport, type ToastViewportProps } from "./Toast";
+export { ToastViewport, type ToastViewportProps } from "./Toast";
 export { ToggleSwitch, type ToggleSwitchProps } from "./ToggleSwitch";
 export {
   Tooltip,

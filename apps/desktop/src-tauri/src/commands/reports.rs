@@ -3,7 +3,8 @@
 use finnca_core::FinncaError;
 use finnca_vault::{
     BalanceSheetReport, CashFlowStatementReport, CashflowSeries, IncomeStatementReport,
-    NetWorthSeries, OverviewMetrics, TimeRange, TrialBalanceReport, VisualAnalyticsReport,
+    MultiPeriodPnlReport, NetWorthSeries, OverviewMetrics, TimeRange, TrialBalanceReport,
+    VisualAnalyticsReport,
 };
 use tauri::State;
 
@@ -21,6 +22,24 @@ pub async fn get_overview_metrics(
 ) -> Result<OverviewMetrics, FinncaError> {
     state
         .run_vault(move |manager| manager.get_overview_metrics(as_of_date.as_deref()))
+        .await
+}
+
+/// Computes executive overview metrics scoped to `range` as of `as_of_date` (defaults to today UTC).
+///
+/// # Errors
+///
+/// Returns [`FinncaError::VaultLocked`] if locked, or propagates date, FX, or storage errors.
+#[tauri::command]
+pub async fn get_overview_metrics_for_range(
+    state: State<'_, AppState>,
+    range: TimeRange,
+    as_of_date: Option<String>,
+) -> Result<OverviewMetrics, FinncaError> {
+    state
+        .run_vault(move |manager| {
+            manager.get_overview_metrics_for_range(range, as_of_date.as_deref())
+        })
         .await
 }
 
@@ -73,6 +92,33 @@ pub async fn get_income_statement(
         .await
 }
 
+/// Computes the Income Statement over `[date_from, date_to]` optionally filtered by tag name and currency code.
+///
+/// # Errors
+///
+/// Returns [`FinncaError::VaultLocked`] if locked, or propagates date, FX, or storage errors.
+#[tauri::command]
+pub async fn get_income_statement_filtered(
+    state: State<'_, AppState>,
+    date_from: String,
+    date_to: String,
+    compare_prior: bool,
+    tag_name: Option<String>,
+    currency_code: Option<String>,
+) -> Result<IncomeStatementReport, FinncaError> {
+    state
+        .run_vault(move |manager| {
+            manager.get_income_statement_filtered(
+                &date_from,
+                &date_to,
+                compare_prior,
+                tag_name.as_deref(),
+                currency_code.as_deref(),
+            )
+        })
+        .await
+}
+
 /// Computes the multi-currency Balance Sheet as of `as_of_date`.
 ///
 /// # Errors
@@ -104,6 +150,31 @@ pub async fn get_cash_flow_statement(
         .await
 }
 
+/// Computes the direct Cash Flow Statement over `[date_from, date_to]` optionally filtered by tag and currency.
+///
+/// # Errors
+///
+/// Returns [`FinncaError::VaultLocked`] if locked, or propagates date, FX, or storage errors.
+#[tauri::command]
+pub async fn get_cash_flow_statement_filtered(
+    state: State<'_, AppState>,
+    date_from: String,
+    date_to: String,
+    tag_name: Option<String>,
+    currency_code: Option<String>,
+) -> Result<CashFlowStatementReport, FinncaError> {
+    state
+        .run_vault(move |manager| {
+            manager.get_cash_flow_statement_filtered(
+                &date_from,
+                &date_to,
+                tag_name.as_deref(),
+                currency_code.as_deref(),
+            )
+        })
+        .await
+}
+
 /// Computes the native per-currency Trial Balance as of `as_of_date`.
 ///
 /// # Errors
@@ -132,5 +203,55 @@ pub async fn get_visual_analytics(
 ) -> Result<VisualAnalyticsReport, FinncaError> {
     state
         .run_vault(move |manager| manager.get_visual_analytics(&date_from, &date_to))
+        .await
+}
+
+/// Computes visual spending analytics over `[date_from, date_to]` optionally filtered by tag and currency.
+///
+/// # Errors
+///
+/// Returns [`FinncaError::VaultLocked`] if locked, or propagates date, FX, or storage errors.
+#[tauri::command]
+pub async fn get_visual_analytics_filtered(
+    state: State<'_, AppState>,
+    date_from: String,
+    date_to: String,
+    tag_name: Option<String>,
+    currency_code: Option<String>,
+) -> Result<VisualAnalyticsReport, FinncaError> {
+    state
+        .run_vault(move |manager| {
+            manager.get_visual_analytics_filtered(
+                &date_from,
+                &date_to,
+                tag_name.as_deref(),
+                currency_code.as_deref(),
+            )
+        })
+        .await
+}
+
+/// Computes a multi-month horizontal Profit & Loss matrix over `[date_from, date_to]`.
+///
+/// # Errors
+///
+/// Returns [`FinncaError::VaultLocked`] if locked, or propagates date, span, FX, or storage errors.
+#[tauri::command]
+pub async fn get_multi_period_income_statement(
+    state: State<'_, AppState>,
+    date_from: String,
+    date_to: String,
+    tag_name: Option<String>,
+    currency_code: Option<String>,
+) -> Result<MultiPeriodPnlReport, FinncaError> {
+    state
+        .run_vault(move |manager| {
+            manager.get_multi_period_income_statement(
+                &date_from,
+                &date_to,
+                tag_name.as_deref(),
+                currency_code.as_deref(),
+            )
+        })
         .await
 }

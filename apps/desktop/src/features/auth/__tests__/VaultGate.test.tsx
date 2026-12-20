@@ -11,7 +11,7 @@ import {
   commands,
   events,
   type VaultLocked,
-  type VaultSessionInfo,
+  type VaultSessionInfo_Serialize,
   type VaultSettings_Serialize,
   type VaultSummary_Serialize,
 } from "@/lib/bindings";
@@ -117,13 +117,14 @@ describe("VaultGate, Auth Flows, VaultManagerModal & Settings", () => {
     const user = userEvent.setup();
     stubTauriEventListeners();
 
-    const createdSession: VaultSessionInfo = {
+    const createdSession: VaultSessionInfo_Serialize = {
       vaultId: "vault-new",
       vaultName: "Studio Books",
       filePath: "/tmp/studio-books.finnca",
       baseCurrency: "IDR",
       timeoutSeconds: 900,
-      accountCount: 6,
+      accountCount: 29,
+      settings: makeSettings({ baseCurrency: "IDR" }),
     };
 
     const listVaultsSpy = vi
@@ -179,7 +180,6 @@ describe("VaultGate, Auth Flows, VaultManagerModal & Settings", () => {
     const confirmInput = screen.getByLabelText(/^Confirm Password/i);
     await user.clear(confirmInput);
     await user.type(confirmInput, "StrongVault!2026");
-    await user.click(screen.getByRole("radio", { name: /Empty Ledger/i }));
 
     await user.click(screen.getByRole("button", { name: "Create Encrypted Vault" }));
 
@@ -189,7 +189,7 @@ describe("VaultGate, Auth Flows, VaultManagerModal & Settings", () => {
         password: "StrongVault!2026",
         confirmPassword: "StrongVault!2026",
         baseCurrency: "IDR",
-        template: "EmptyLedger",
+        template: "StandardUniversal",
         customDir: null,
       });
     });
@@ -275,13 +275,14 @@ describe("VaultGate, Auth Flows, VaultManagerModal & Settings", () => {
     const user = userEvent.setup();
     stubTauriEventListeners();
 
-    const unlockedSession: VaultSessionInfo = {
+    const unlockedSession: VaultSessionInfo_Serialize = {
       vaultId: ACTIVE_VAULT.id,
       vaultName: ACTIVE_VAULT.name,
       filePath: ACTIVE_VAULT.filePath,
       baseCurrency: "USD",
       timeoutSeconds: 900,
       accountCount: 6,
+      settings: makeSettings({ baseCurrency: "USD" }),
     };
 
     const initialSettings = makeSettings({
@@ -372,6 +373,7 @@ describe("VaultGate, Auth Flows, VaultManagerModal & Settings", () => {
         baseCurrency: "EUR",
         timeoutSeconds: 900,
         accountCount: 6,
+        settings: makeSettings({ baseCurrency: "EUR" }),
       },
     });
     const pickOpenSpy = vi.spyOn(commands, "pickOpenFile").mockResolvedValue({
@@ -447,6 +449,7 @@ describe("VaultGate, Auth Flows, VaultManagerModal & Settings", () => {
         baseCurrency: "USD",
         timeoutSeconds: 900,
         accountCount: 6,
+        settings: makeSettings(),
       },
     });
     vi.spyOn(commands, "getSettings").mockResolvedValue({
@@ -566,6 +569,7 @@ describe("VaultGate, Auth Flows, VaultManagerModal & Settings", () => {
         baseCurrency: "USD",
         timeoutSeconds: 900,
         accountCount: 6,
+        settings: makeSettings(),
       },
     });
     vi.spyOn(commands, "getSettings").mockResolvedValue({
@@ -623,6 +627,7 @@ describe("VaultGate, Auth Flows, VaultManagerModal & Settings", () => {
         baseCurrency: "USD",
         timeoutSeconds: 900,
         accountCount: 6,
+        settings: makeSettings(),
       },
     });
     vi.spyOn(commands, "getSettings").mockResolvedValue({
@@ -713,6 +718,7 @@ describe("VaultGate, Auth Flows, VaultManagerModal & Settings", () => {
         baseCurrency: "USD",
         timeoutSeconds: 900,
         accountCount: 6,
+        settings: makeSettings(),
       },
     });
     vi.spyOn(commands, "registerExistingVault").mockImplementation(async () => {
@@ -726,6 +732,7 @@ describe("VaultGate, Auth Flows, VaultManagerModal & Settings", () => {
           baseCurrency: "EUR",
           timeoutSeconds: 300,
           accountCount: 6,
+          settings: makeSettings({ baseCurrency: "EUR", timeoutSeconds: 300 }),
         },
       };
     });
@@ -829,10 +836,12 @@ describe("VaultGate, Auth Flows, VaultManagerModal & Settings", () => {
     );
 
     expect(await screen.findByText("LOCKED WORKSPACE")).toBeInTheDocument();
-    expect(screen.getByText("Locked automatically after inactivity")).toBeInTheDocument();
-    expect(screen.getByText("SQLCipher AES-256")).toBeInTheDocument();
-    expect(screen.getByText("FILE MISSING")).toBeInTheDocument();
-    expect(screen.getByText("…/vaults/archived.finnca")).toBeInTheDocument();
+    expect(
+      screen.getAllByText("Locked automatically after inactivity").length,
+    ).toBeGreaterThanOrEqual(1);
+    expect(screen.getAllByText("SQLCipher AES-256").length).toBeGreaterThanOrEqual(1);
+    expect(screen.getAllByText("FILE MISSING").length).toBeGreaterThanOrEqual(1);
+    expect(screen.getAllByText("…/vaults/archived.finnca").length).toBeGreaterThanOrEqual(1);
     expect(screen.getByLabelText(/Master Passphrase/i)).toBeDisabled();
     expect(screen.getByRole("button", { name: "Unlock Vault" })).toBeDisabled();
 
@@ -847,5 +856,50 @@ describe("VaultGate, Auth Flows, VaultManagerModal & Settings", () => {
     expect(screen.getByText("VAULT INITIALIZATION")).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Open existing .finnca file" })).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Back to Unlock" })).toBeInTheDocument();
+  });
+
+  it("left_rail_registered_vault_selector_switches_unlock_target_without_writing_config", async () => {
+    const user = userEvent.setup();
+    stubTauriEventListeners();
+
+    const switchSpy = vi.spyOn(commands, "switchVault");
+    const unlockSpy = vi.spyOn(commands, "unlockVault").mockResolvedValue({
+      status: "ok",
+      data: {
+        vaultId: SECONDARY_VAULT.id,
+        vaultName: SECONDARY_VAULT.name,
+        filePath: SECONDARY_VAULT.filePath,
+        baseCurrency: "EUR",
+        timeoutSeconds: 900,
+        accountCount: 10,
+        settings: makeSettings({ baseCurrency: "EUR" }),
+      },
+    });
+
+    useSessionStore.setState({
+      status: "locked",
+      vaults: [ACTIVE_VAULT, SECONDARY_VAULT],
+      activeVaultId: ACTIVE_VAULT.id,
+      session: null,
+      warningSeconds: null,
+      lockReason: null,
+    });
+
+    render(
+      <QueryClientProvider client={queryClient}>
+        <VaultGate />
+      </QueryClientProvider>,
+    );
+
+    const listbox = await screen.findByRole("listbox", { name: "Registered vaults" });
+    await user.click(listbox.querySelectorAll('[role="option"]')[1] as HTMLElement);
+    expect(switchSpy).not.toHaveBeenCalled();
+
+    await user.type(screen.getByLabelText(/Master Passphrase/i), "studio-pass");
+    await user.click(screen.getByRole("button", { name: "Unlock Vault" }));
+
+    await waitFor(() => {
+      expect(unlockSpy).toHaveBeenCalledWith(SECONDARY_VAULT.id, "studio-pass");
+    });
   });
 });

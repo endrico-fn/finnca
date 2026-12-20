@@ -1,7 +1,8 @@
+mod common;
+use common::fast_test_kdf;
 use finnca_core::{
     AccountType, FinncaError, JournalStatus, QuickEntryKind, ReconcileState, StarterTemplate,
 };
-use finnca_vault::crypto::KdfParams;
 use finnca_vault::repositories::accounts::{
     AccountDetail, AccountFilter, AccountListItem, AccountPostingSummary, CreateAccountInput,
     CurrencyBalance, UpdateAccountInput, archive_account, create_account, delete_account,
@@ -30,8 +31,7 @@ fn setup_empty_vault(
     dir: &std::path::Path,
     base_currency: &str,
 ) -> Result<VaultManager, Box<dyn std::error::Error>> {
-    let mut manager =
-        VaultManager::with_kdf_params(dir.to_path_buf(), KdfParams::fast_for_tests())?;
+    let mut manager = VaultManager::with_kdf_params(dir.to_path_buf(), fast_test_kdf())?;
     manager.create_vault(CreateVaultInput {
         name: "Ledger Test Vault".to_string(),
         password: "strong-test-password".to_string(),
@@ -51,6 +51,7 @@ fn account_input(path: &str, currency_code: Option<&str>, description: &str) -> 
         opening_balance_expression: None,
         opening_balance_date: None,
         opening_balance_currency: None,
+        is_placeholder: false,
     }
 }
 
@@ -69,6 +70,7 @@ fn opening_input(
         opening_balance_expression: Some(expr.to_string()),
         opening_balance_date: Some(date.to_string()),
         opening_balance_currency: ob_currency.map(str::to_string),
+        is_placeholder: false,
     }
 }
 
@@ -509,6 +511,9 @@ fn update_input(id: &str, path: &str, description: &str) -> UpdateAccountInput {
         id: id.to_string(),
         path: path.to_string(),
         description: description.to_string(),
+        is_placeholder: None,
+        currency_code: None,
+        cascade_children: true,
     }
 }
 
@@ -950,6 +955,8 @@ fn delete_account_rejects_accounts_referenced_by_postings_reconciliations_schedu
             },
             auto_post: false,
             is_active: true,
+            anchor_day: None,
+            end_date: None,
         },
     )?;
     assert!(matches!(
@@ -990,13 +997,13 @@ fn vault_manager_with_separated_xdg_paths_splits_registry_and_vault_files()
         cache_dir: root.path().join("cache/finnca"),
     };
 
-    let mut manager = VaultManager::with_paths(paths.clone(), KdfParams::fast_for_tests())?;
+    let mut manager = VaultManager::with_paths(paths.clone(), fast_test_kdf())?;
     let session = manager.create_vault(CreateVaultInput {
         name: "XDG Personal".to_string(),
         password: "strong-test-password".to_string(),
         confirm_password: "strong-test-password".to_string(),
         base_currency: "USD".to_string(),
-        template: StarterTemplate::MinimalStarter,
+        template: StarterTemplate::StandardUniversal,
         custom_dir: None,
     })?;
 
@@ -1005,5 +1012,399 @@ fn vault_manager_with_separated_xdg_paths_splits_registry_and_vault_files()
     let created_path = std::path::PathBuf::from(&session.file_path);
     assert!(created_path.is_file());
     assert!(created_path.starts_with(paths.vaults_dir()));
+    Ok(())
+}
+
+#[test]
+#[allow(clippy::too_many_lines)]
+fn account_register_computes_exact_running_balances_and_reconcile_summaries()
+-> Result<(), Box<dyn std::error::Error>> {
+    use finnca_core::{QuickEntryKind, ReconcileState};
+    use finnca_vault::{
+        AccountRegisterFilter, CreateQuickEntryInput, CreateSplitEntryInput, SplitLineInput,
+    };
+
+    let dir = tempdir()?;
+    let mut manager = setup_empty_vault(dir.path(), "USD")?;
+
+    let checking = manager.create_account(CreateAccountInput {
+        path: "Assets:Bank:Checking".to_string(),
+        currency_code: Some("USD".to_string()),
+        description: "Primary checking".to_string(),
+        opening_balance_expression: Some("1000.00".to_string()),
+        opening_balance_date: Some("2026-01-01".to_string()),
+        opening_balance_currency: None,
+        is_placeholder: false,
+    })?;
+    let salary = manager.create_account(CreateAccountInput {
+        path: "Income:Salary".to_string(),
+        currency_code: None,
+        description: String::new(),
+        opening_balance_expression: None,
+        opening_balance_date: None,
+        opening_balance_currency: None,
+        is_placeholder: false,
+    })?;
+    let groceries = manager.create_account(CreateAccountInput {
+        path: "Expenses:Food:Groceries".to_string(),
+        currency_code: None,
+        description: String::new(),
+        opening_balance_expression: None,
+        opening_balance_date: None,
+        opening_balance_currency: None,
+        is_placeholder: false,
+    })?;
+    let tax = manager.create_account(CreateAccountInput {
+        path: "Expenses:Tax:Income".to_string(),
+        currency_code: None,
+        description: String::new(),
+        opening_balance_expression: None,
+        opening_balance_date: None,
+        opening_balance_currency: None,
+        is_placeholder: false,
+    })?;
+
+    // Entry 2: Split paycheck (+2500 checking, +500 tax, -3000 salary) on 2026-01-10
+    let paycheck = manager.create_split_entry(CreateSplitEntryInput {
+        entry_date: "2026-01-10".to_string(),
+        description: "January Paycheck".to_string(),
+        payee: "Acme Corp".to_string(),
+        save_as_draft: false,
+        tags: vec![],
+        reference_no: None,
+        idempotency_key: None,
+        lines: vec![
+            SplitLineInput {
+                account_id: checking.id.clone(),
+                currency_code: "USD".to_string(),
+                debit_expression: Some("2500.00".to_string()),
+                credit_expression: None,
+                memo: "Net deposit".to_string(),
+            },
+            SplitLineInput {
+                account_id: tax.id.clone(),
+                currency_code: "USD".to_string(),
+                debit_expression: Some("500.00".to_string()),
+                credit_expression: None,
+                memo: "Withholding".to_string(),
+            },
+            SplitLineInput {
+                account_id: salary.id.clone(),
+                currency_code: "USD".to_string(),
+                debit_expression: None,
+                credit_expression: Some("3000.00".to_string()),
+                memo: "Gross".to_string(),
+            },
+        ],
+    })?;
+
+    // Mark paycheck checking posting as Cleared
+    let paycheck_checking_posting = paycheck
+        .postings
+        .iter()
+        .find(|p| p.account_id == checking.id)
+        .ok_or("missing checking posting")?;
+    manager.update_posting_reconcile_state(
+        std::slice::from_ref(&paycheck_checking_posting.id),
+        ReconcileState::Cleared,
+    )?;
+
+    // Entry 3: Groceries expense (-125.50) on 2026-01-15
+    manager.create_quick_entry(CreateQuickEntryInput {
+        kind: QuickEntryKind::Expense,
+        entry_date: "2026-01-15".to_string(),
+        description: "Weekly Groceries".to_string(),
+        payee: "Fresh Mart".to_string(),
+        from_account_id: checking.id.clone(),
+        to_account_id: groceries.id.clone(),
+        amount_expression: "125.50".to_string(),
+        currency_code: Some("USD".to_string()),
+        target_amount_expression: None,
+        fx_rate_decimal: None,
+        save_as_draft: false,
+        tags: vec![],
+        reference_no: None,
+        idempotency_key: None,
+    })?;
+
+    let register = manager.get_account_register(&checking.id, &AccountRegisterFilter::default())?;
+    assert_eq!(register.total_count, 3);
+    assert_eq!(register.summaries.len(), 1);
+    let usd = &register.summaries[0];
+    assert_eq!(usd.currency_code, "USD");
+    assert_eq!(usd.total_minor, 337_450); // 1000 + 2500 - 125.50 = 3374.50
+    assert_eq!(usd.cleared_minor, 250_000); // Only paycheck is Cleared
+    assert_eq!(usd.reconciled_minor, 0);
+    assert_eq!(usd.uncleared_count, 2); // Opening + Groceries
+
+    // Newest-first display order with exact chronological running balances:
+    assert_eq!(register.rows[0].entry_date, "2026-01-15");
+    assert_eq!(register.rows[0].amount_minor, -12_550);
+    assert_eq!(register.rows[0].running_balance_minor, 337_450);
+    assert_eq!(
+        register.rows[0].counter_account_path.as_deref(),
+        Some("Expenses:Food:Groceries")
+    );
+    assert!(!register.rows[0].is_split);
+
+    assert_eq!(register.rows[1].entry_date, "2026-01-10");
+    assert_eq!(register.rows[1].amount_minor, 250_000);
+    assert_eq!(register.rows[1].running_balance_minor, 350_000);
+    assert!(register.rows[1].is_split);
+    assert_eq!(register.rows[1].splits.len(), 3);
+
+    assert_eq!(register.rows[2].entry_date, "2026-01-01");
+    assert_eq!(register.rows[2].amount_minor, 100_000);
+    assert_eq!(register.rows[2].running_balance_minor, 100_000);
+
+    // Search filter preserves exact running balance of the matched row!
+    let filtered = manager.get_account_register(
+        &checking.id,
+        &AccountRegisterFilter {
+            search: Some("Groceries".to_string()),
+            ..AccountRegisterFilter::default()
+        },
+    )?;
+    assert_eq!(filtered.total_count, 1);
+    assert_eq!(filtered.rows[0].running_balance_minor, 337_450);
+
+    Ok(())
+}
+
+#[test]
+fn placeholder_rollup_and_unused_currency_edit() -> Result<(), Box<dyn std::error::Error>> {
+    let dir = tempdir()?;
+    let mut manager = setup_empty_vault(dir.path(), "USD")?;
+    manager.set_currency_active("EUR", true)?;
+
+    assert!(matches!(
+        manager.create_account(CreateAccountInput {
+            path: "Assets:Bank".to_string(),
+            currency_code: None,
+            description: "Bank group".to_string(),
+            opening_balance_expression: Some("100.00".to_string()),
+            opening_balance_date: None,
+            opening_balance_currency: None,
+            is_placeholder: true,
+        }),
+        Err(FinncaError::InvalidAccountPath { .. })
+    ));
+
+    let bank_group = manager.create_account(CreateAccountInput {
+        path: "Assets:Bank".to_string(),
+        currency_code: None,
+        description: "All bank accounts".to_string(),
+        opening_balance_expression: None,
+        opening_balance_date: None,
+        opening_balance_currency: None,
+        is_placeholder: true,
+    })?;
+    assert!(bank_group.is_placeholder);
+    assert_eq!(bank_group.currency_code, None);
+
+    let checking = manager.create_account(CreateAccountInput {
+        path: "Assets:Bank:Checking".to_string(),
+        currency_code: Some("USD".to_string()),
+        description: "Main checking".to_string(),
+        opening_balance_expression: Some("1200.00".to_string()),
+        opening_balance_date: Some("2026-01-01".to_string()),
+        opening_balance_currency: None,
+        is_placeholder: false,
+    })?;
+    let _savings = manager.create_account(CreateAccountInput {
+        path: "Assets:Bank:Reserve:EUR".to_string(),
+        currency_code: Some("EUR".to_string()),
+        description: "Euro savings".to_string(),
+        opening_balance_expression: Some("300.00".to_string()),
+        opening_balance_date: Some("2026-01-01".to_string()),
+        opening_balance_currency: None,
+        is_placeholder: false,
+    })?;
+    let expense = manager.create_account(account_input("Expenses:Office:SaaS", None, "Cloud"))?;
+
+    assert!(matches!(
+        manager.create_quick_entry(CreateQuickEntryInput {
+            kind: QuickEntryKind::Expense,
+            entry_date: "2026-01-05".to_string(),
+            description: "Blocked placeholder posting".to_string(),
+            payee: "Vendor".to_string(),
+            from_account_id: bank_group.id.clone(),
+            to_account_id: expense.id.clone(),
+            amount_expression: "10.00".to_string(),
+            currency_code: None,
+            target_amount_expression: None,
+            fx_rate_decimal: None,
+            save_as_draft: false,
+            tags: vec![],
+            reference_no: None,
+            idempotency_key: None,
+        }),
+        Err(FinncaError::InvalidAccountPath { .. })
+    ));
+
+    let updated_exp = manager.update_account(UpdateAccountInput {
+        id: expense.id.clone(),
+        path: "Expenses:Office:SaaS".to_string(),
+        description: "Cloud".to_string(),
+        is_placeholder: None,
+        currency_code: Some("USD".to_string()),
+        cascade_children: true,
+    })?;
+    assert_eq!(updated_exp.currency_code.as_deref(), Some("USD"));
+    assert!(matches!(
+        manager.update_account(UpdateAccountInput {
+            id: checking.id.clone(),
+            path: checking.path.clone(),
+            description: checking.description.clone(),
+            is_placeholder: None,
+            currency_code: Some("EUR".to_string()),
+            cascade_children: true,
+        }),
+        Err(FinncaError::AccountInUse { .. })
+    ));
+
+    let listed = manager.list_accounts(&AccountFilter::default())?;
+    let rolled_bank = listed
+        .iter()
+        .find(|a| a.id == bank_group.id)
+        .ok_or("missing bank group")?;
+    assert_eq!(rolled_bank.child_count, 2);
+    assert_eq!(rolled_bank.balances.len(), 0);
+    assert_eq!(rolled_bank.rollup_balances.len(), 2);
+    assert_eq!(rolled_bank.rollup_balances[0].currency_code, "EUR");
+    assert_eq!(rolled_bank.rollup_balances[0].amount_minor, 30_000);
+    assert_eq!(rolled_bank.rollup_balances[1].currency_code, "USD");
+    assert_eq!(rolled_bank.rollup_balances[1].amount_minor, 120_000);
+
+    Ok(())
+}
+
+#[test]
+fn cascade_rename_archive_and_delete_guards() -> Result<(), Box<dyn std::error::Error>> {
+    use finnca_vault::repositories::accounts::archive_account_with_options;
+    use finnca_vault::repositories::planning::{
+        BudgetPeriod, UpsertBudgetInput, list_budgets, upsert_budget,
+    };
+
+    let dir = tempdir()?;
+    let mut manager = setup_empty_vault(dir.path(), "USD")?;
+    manager.set_currency_active("EUR", true)?;
+
+    let bank_group = manager.create_account(CreateAccountInput {
+        path: "Assets:Bank".to_string(),
+        currency_code: None,
+        description: "All bank accounts".to_string(),
+        opening_balance_expression: None,
+        opening_balance_date: None,
+        opening_balance_currency: None,
+        is_placeholder: true,
+    })?;
+    let checking = manager.create_account(account_input(
+        "Assets:Bank:Checking",
+        Some("USD"),
+        "Main checking",
+    ))?;
+    let savings = manager.create_account(account_input(
+        "Assets:Bank:Reserve:EUR",
+        Some("EUR"),
+        "Euro savings",
+    ))?;
+
+    assert!(matches!(
+        manager.delete_account(&bank_group.id),
+        Err(FinncaError::AccountInUse { .. })
+    ));
+
+    {
+        let conn = manager.active_connection_mut()?.conn_mut();
+        let _ = upsert_budget(
+            conn,
+            UpsertBudgetInput {
+                id: None,
+                account_path_prefix: "Assets:Bank:Reserve".to_string(),
+                currency_code: "EUR".to_string(),
+                limit_expression: "500.00".to_string(),
+                period_type: BudgetPeriod::Monthly,
+                rollover: false,
+                is_active: true,
+                start_date: None,
+            },
+        )?;
+    }
+
+    let renamed = manager.update_account(UpdateAccountInput {
+        id: bank_group.id.clone(),
+        path: "Assets:Banking".to_string(),
+        description: "All banking".to_string(),
+        is_placeholder: None,
+        currency_code: None,
+        cascade_children: true,
+    })?;
+    assert_eq!(renamed.path, "Assets:Banking");
+    assert_eq!(renamed.child_count, 2);
+
+    let after = manager.list_accounts(&AccountFilter::default())?;
+    assert!(
+        after
+            .iter()
+            .any(|a| a.id == checking.id && a.path == "Assets:Banking:Checking")
+    );
+    assert!(
+        after
+            .iter()
+            .any(|a| a.id == savings.id && a.path == "Assets:Banking:Reserve:EUR")
+    );
+
+    let conn = manager.active_connection_mut()?.conn_mut();
+    let budgets = list_budgets(conn, None)?;
+    assert!(
+        budgets
+            .iter()
+            .any(|b| b.account_path_prefix == "Assets:Banking:Reserve")
+    );
+
+    let _ = archive_account_with_options(conn, &bank_group.id, true, true)?;
+    assert!(matches!(
+        archive_account_with_options(conn, &checking.id, false, false),
+        Err(FinncaError::AccountArchived { .. })
+    ));
+    assert!(matches!(
+        create_account(
+            conn,
+            account_input("Assets:Banking:Vault", Some("USD"), "New child")
+        ),
+        Err(FinncaError::AccountArchived { .. })
+    ));
+
+    Ok(())
+}
+
+#[test]
+fn delete_account_guards_exact_budgets() -> Result<(), Box<dyn std::error::Error>> {
+    use finnca_vault::repositories::planning::{BudgetPeriod, UpsertBudgetInput, upsert_budget};
+
+    let dir = tempdir()?;
+    let mut manager = setup_empty_vault(dir.path(), "USD")?;
+    let conn = manager.active_connection_mut()?.conn_mut();
+
+    let unused = create_account(conn, account_input("Expenses:Temp", None, "Temp"))?;
+    let _ = upsert_budget(
+        conn,
+        UpsertBudgetInput {
+            id: None,
+            account_path_prefix: "Expenses:Temp".to_string(),
+            currency_code: "USD".to_string(),
+            limit_expression: "100.00".to_string(),
+            period_type: BudgetPeriod::Monthly,
+            rollover: false,
+            is_active: true,
+            start_date: None,
+        },
+    )?;
+    assert!(matches!(
+        delete_account(conn, &unused.id),
+        Err(FinncaError::AccountInUse { .. })
+    ));
+
     Ok(())
 }

@@ -232,6 +232,131 @@ pub async fn list_tags(state: State<'_, AppState>) -> Result<Vec<TagItem>, Finnc
     state.run_vault(|manager| manager.list_tags()).await
 }
 
+/// Renames an existing tag and optionally updates its accent color token, then emits [`LedgerMutated`](crate::events::LedgerMutated).
+///
+/// # Errors
+///
+/// Returns [`FinncaError::VaultLocked`] if locked, or [`FinncaError::StorageError`] if invalid or duplicate.
+#[tauri::command]
+#[allow(clippy::needless_pass_by_value)]
+pub async fn update_tag(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    tag_id: String,
+    name: String,
+    color_token: Option<String>,
+) -> Result<TagItem, FinncaError> {
+    let updated = state
+        .run_vault(move |manager| manager.update_tag(&tag_id, &name, color_token.as_deref()))
+        .await?;
+    emit_ledger_mutated(&app, Vec::new(), "tag_updated");
+    Ok(updated)
+}
+
+/// Merges `source_tag_id` into `target_tag_id`, migrating entry tags and automation rules, then emits [`LedgerMutated`](crate::events::LedgerMutated).
+///
+/// # Errors
+///
+/// Returns [`FinncaError::VaultLocked`] if locked, or [`FinncaError::StorageError`] if missing or identical.
+#[tauri::command]
+#[allow(clippy::needless_pass_by_value)]
+pub async fn merge_tags(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    source_tag_id: String,
+    target_tag_id: String,
+) -> Result<(), FinncaError> {
+    state
+        .run_vault(move |manager| manager.merge_tags(&source_tag_id, &target_tag_id))
+        .await?;
+    emit_ledger_mutated(&app, Vec::new(), "tags_merged");
+    Ok(())
+}
+
+/// Deletes a tag, clearing entry links and automation rule references, then emits [`LedgerMutated`](crate::events::LedgerMutated).
+///
+/// # Errors
+///
+/// Returns [`FinncaError::VaultLocked`] if locked, or [`FinncaError::StorageError`] on missing tag or I/O errors.
+#[tauri::command]
+#[allow(clippy::needless_pass_by_value)]
+pub async fn delete_tag(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    tag_id: String,
+) -> Result<(), FinncaError> {
+    state
+        .run_vault(move |manager| manager.delete_tag(&tag_id))
+        .await?;
+    emit_ledger_mutated(&app, Vec::new(), "tag_deleted");
+    Ok(())
+}
+
+/// Lists distinct payees from non-draft entries matching `search`, ranked by frequency and recency.
+///
+/// # Errors
+///
+/// Returns [`FinncaError::VaultLocked`] if locked, or propagates storage errors.
+#[tauri::command]
+#[allow(clippy::needless_pass_by_value)]
+pub async fn list_payees(
+    state: State<'_, AppState>,
+    search: Option<String>,
+    limit: Option<u32>,
+) -> Result<Vec<String>, FinncaError> {
+    state
+        .run_vault(move |manager| manager.list_payees(search.as_deref(), limit))
+        .await
+}
+
+/// Atomically posts multiple `Draft` entries in a single transaction and emits [`LedgerMutated`](crate::events::LedgerMutated).
+///
+/// # Errors
+///
+/// Returns [`FinncaError::VaultLocked`] if locked, [`FinncaError::EntryNotFound`],
+/// [`FinncaError::ImmutableEntry`], [`FinncaError::LockedPeriod`], or balance/storage errors.
+#[tauri::command]
+#[allow(clippy::needless_pass_by_value)]
+pub async fn bulk_post_drafts(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    entry_ids: Vec<String>,
+) -> Result<Vec<String>, FinncaError> {
+    let affected_accounts = state
+        .run_vault(move |manager| manager.bulk_post_drafts(&entry_ids))
+        .await?;
+    if !affected_accounts.is_empty() {
+        emit_ledger_mutated(&app, affected_accounts.clone(), "bulk_drafts_posted");
+    }
+    Ok(affected_accounts)
+}
+
+/// Atomically adds or replaces tags across multiple journal entries and emits [`LedgerMutated`](crate::events::LedgerMutated).
+///
+/// # Errors
+///
+/// Returns [`FinncaError::VaultLocked`] if locked, [`FinncaError::EntryNotFound`],
+/// [`FinncaError::ImmutableEntry`], or storage errors.
+#[tauri::command]
+#[allow(clippy::needless_pass_by_value)]
+pub async fn bulk_tag_entries(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    entry_ids: Vec<String>,
+    tag_names: Vec<String>,
+    replace_existing: bool,
+) -> Result<Vec<String>, FinncaError> {
+    let affected_accounts = state
+        .run_vault(move |manager| {
+            manager.bulk_tag_entries(&entry_ids, &tag_names, replace_existing)
+        })
+        .await?;
+    if !affected_accounts.is_empty() {
+        emit_ledger_mutated(&app, affected_accounts.clone(), "bulk_entries_tagged");
+    }
+    Ok(affected_accounts)
+}
+
 /// Safely evaluates an arithmetic amount expression and formats it for `exponent` (`0..=8`).
 ///
 /// # Errors
@@ -396,7 +521,7 @@ mod tests {
                     password: "correct-horse-battery".to_string(),
                     confirm_password: "correct-horse-battery".to_string(),
                     base_currency: "USD".to_string(),
-                    template: StarterTemplate::MinimalStarter,
+                    template: StarterTemplate::StandardUniversal,
                     custom_dir: None,
                 })
             })
@@ -405,12 +530,13 @@ mod tests {
         let checking = state
             .run_vault(|mgr| {
                 mgr.create_account(CreateAccountInput {
-                    path: "Assets:Bank:Checking".to_string(),
+                    path: "Assets:Bank:TestChecking".to_string(),
                     currency_code: Some("USD".to_string()),
                     description: "Checking".to_string(),
                     opening_balance_expression: None,
                     opening_balance_date: None,
                     opening_balance_currency: None,
+                    is_placeholder: false,
                 })
             })
             .await?;

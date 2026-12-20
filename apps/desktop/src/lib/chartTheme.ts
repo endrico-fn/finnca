@@ -1,8 +1,3 @@
-/**
- * Centered ECharts theme resolver reading live CSS custom properties from `tokens.css`
- * with jsdom-safe fallback literals matching the neutral-black + cyan-green palette.
- */
-
 export interface FinncaChartTheme {
   canvas: string;
   surface: string;
@@ -56,9 +51,6 @@ function readCssToken(styles: CSSStyleDeclaration | null, name: string, fallback
   return value.length > 0 ? value : fallback;
 }
 
-/**
- * Resolves ECharts palette and font tokens from `document.documentElement` CSS custom properties.
- */
 export function getFinncaChartTheme(): FinncaChartTheme {
   const styles =
     typeof window !== "undefined" && typeof document !== "undefined"
@@ -90,9 +82,6 @@ export function getFinncaChartTheme(): FinncaChartTheme {
   };
 }
 
-/**
- * Applies an opacity alpha channel (`0..1`) to a CSS `#rgb` / `#rrggbb` color token.
- */
 export function withAlpha(hexColor: string, alpha: number): string {
   const clamped = Math.max(0, Math.min(1, alpha));
   const raw = hexColor.trim().replace(/^#/, "");
@@ -114,11 +103,6 @@ export function withAlpha(hexColor: string, alpha: number): string {
   return hexColor;
 }
 
-/**
- * Converts exact minor-unit integer values into major-unit float coordinates
- * strictly for visual chart axis plotting. Tooltips must always render exact
- * `formatMinorMoney` strings from original integer minor units.
- */
 export function minorToAxisDisplay(minor: number, exponent: number): number {
   if (!Number.isFinite(minor)) {
     return 0;
@@ -127,9 +111,6 @@ export function minorToAxisDisplay(minor: number, exponent: number): number {
   return minor / 10 ** safeExp;
 }
 
-/**
- * Formats chart Y-axis ticks concisely while respecting Privacy Mode.
- */
 export function formatCompactAxisMoney(
   value: number,
   symbol: string,
@@ -161,9 +142,6 @@ export function formatCompactAxisMoney(
   return `${sign}${prefix}${abs.toFixed(2)}`;
 }
 
-/**
- * Escapes user-derived strings before embedding them into ECharts HTML tooltip strings.
- */
 export function escapeChartHtml(value: string): string {
   return value
     .replaceAll("&", "&amp;")
@@ -173,9 +151,6 @@ export function escapeChartHtml(value: string): string {
     .replaceAll("'", "&#39;");
 }
 
-/**
- * Shared neutral-black elevated tooltip styling aligned with `tokens.css`.
- */
 export function buildChartTooltipStyle(theme: FinncaChartTheme) {
   return {
     backgroundColor: theme.elevated,
@@ -192,9 +167,6 @@ export function buildChartTooltipStyle(theme: FinncaChartTheme) {
   };
 }
 
-/**
- * Ordered categorical accent palette derived from `FinncaChartTheme`.
- */
 export function getChartSeriesColors(theme: FinncaChartTheme): string[] {
   return [
     theme.accent,

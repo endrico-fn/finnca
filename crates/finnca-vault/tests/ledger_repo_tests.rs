@@ -1,8 +1,9 @@
+mod common;
+use common::fast_test_kdf;
 use finnca_core::{
     AccountType, FinncaError, FxRateType, JournalStatus, QuickEntryKind, ReconcileState,
     StarterTemplate,
 };
-use finnca_vault::crypto::KdfParams;
 use finnca_vault::repositories::accounts::{AccountFilter, CreateAccountInput, list_accounts};
 use finnca_vault::repositories::ledger::{
     CreateQuickEntryInput, CreateSplitEntryInput, FxSnapshotInfo, LedgerEntryDetail,
@@ -37,8 +38,7 @@ fn setup_empty_vault(
     dir: &std::path::Path,
     base_currency: &str,
 ) -> Result<VaultManager, Box<dyn std::error::Error>> {
-    let mut manager =
-        VaultManager::with_kdf_params(dir.to_path_buf(), KdfParams::fast_for_tests())?;
+    let mut manager = VaultManager::with_kdf_params(dir.to_path_buf(), fast_test_kdf())?;
     manager.create_vault(CreateVaultInput {
         name: "Ledger Repo Test Vault".to_string(),
         password: "strong-test-password".to_string(),
@@ -63,6 +63,7 @@ fn create_acct(
         opening_balance_expression: None,
         opening_balance_date: None,
         opening_balance_currency: None,
+        is_placeholder: false,
     })?;
     Ok(item.id)
 }

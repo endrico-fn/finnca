@@ -1,7 +1,8 @@
 use std::fs;
 
+mod common;
+use common::fast_test_kdf;
 use finnca_core::{FinncaError, QuickEntryKind, ReconcileState, StarterTemplate};
-use finnca_vault::crypto::KdfParams;
 use finnca_vault::db::VaultConnection;
 use finnca_vault::portability::{
     BackupSummary, CsvColumnMapping, ExecuteImportInput, ExportFormat, ExportProgress,
@@ -61,8 +62,7 @@ fn setup_empty_vault(
     name: &str,
     base_currency: &str,
 ) -> Result<VaultManager, Box<dyn std::error::Error>> {
-    let mut manager =
-        VaultManager::with_kdf_params(dir.to_path_buf(), KdfParams::fast_for_tests())?;
+    let mut manager = VaultManager::with_kdf_params(dir.to_path_buf(), fast_test_kdf())?;
     manager.create_vault(CreateVaultInput {
         name: name.to_string(),
         password: "strong-test-password".to_string(),
@@ -88,6 +88,7 @@ fn create_acct(
         opening_balance_expression: ob_expr.map(str::to_string),
         opening_balance_date: ob_date.map(str::to_string),
         opening_balance_currency: None,
+        is_placeholder: false,
     })?;
     Ok(item.id)
 }
@@ -174,6 +175,7 @@ fn prefix_budget_rolls_up_child_paths_and_computes_rollover()
         period_type: BudgetPeriod::Monthly,
         rollover: true,
         is_active: true,
+        start_date: None,
     })?;
     assert_eq!(created.limit_minor, 30_000);
     assert_january_budget_progress(&manager)?;
@@ -207,6 +209,7 @@ fn prefix_budget_rolls_up_child_paths_and_computes_rollover()
         period_type: BudgetPeriod::Quarterly,
         rollover: false,
         is_active: true,
+        start_date: None,
     })?;
     assert_eq!(q_budget.period_type, BudgetPeriod::Quarterly);
     manager.delete_budget(&q_budget.id)?;
@@ -299,6 +302,8 @@ fn scheduled_entry_posts_and_advances_due_date_and_skips() -> Result<(), Box<dyn
         },
         auto_post: false,
         is_active: true,
+        anchor_day: None,
+        end_date: None,
     })?;
 
     assert_eq!(manager.count_due_scheduled(Some("2026-01-30"))?, 0);
@@ -345,6 +350,8 @@ fn scheduled_entry_posts_and_advances_due_date_and_skips() -> Result<(), Box<dyn
         },
         auto_post: false,
         is_active: true,
+        anchor_day: None,
+        end_date: None,
     })?;
     let leap_skipped = manager.skip_scheduled(&leap_sched.id)?;
     assert_eq!(leap_skipped.next_due_date, "2024-02-29");
@@ -607,6 +614,8 @@ fn automation_rules_match_by_priority_and_apply_during_csv_import_with_dedup()
         currency_col: None,
         has_header: true,
         delimiter: None,
+        date_format: None,
+        decimal_separator: None,
     };
 
     let preview1 = manager.preview_import(&PreviewImportInput {
@@ -933,6 +942,8 @@ fn import_and_scheduled_posting_reject_currency_mismatch_and_locked_period()
             },
             auto_post: false,
             is_active: true,
+            anchor_day: None,
+            end_date: None,
         }),
         Err(FinncaError::CurrencyMismatch { .. })
     ));
@@ -968,6 +979,8 @@ fn scheduled_template_rejects_cross_currency_income_and_transfer_pairs()
             },
             auto_post: false,
             is_active: true,
+            anchor_day: None,
+            end_date: None,
         }),
         Err(FinncaError::CurrencyMismatch { .. })
     ));
@@ -991,6 +1004,8 @@ fn scheduled_template_rejects_cross_currency_income_and_transfer_pairs()
             },
             auto_post: false,
             is_active: true,
+            anchor_day: None,
+            end_date: None,
         }),
         Err(FinncaError::CurrencyMismatch { .. })
     ));

@@ -12,23 +12,18 @@ export interface AuthSplitLayoutProps {
   eyebrow: string;
   subtitle?: string;
   statusBlock?: ReactNode;
+  vaultSelector?: ReactNode;
   specs: readonly AuthSpecRow[];
   asideFooter?: ReactNode;
   children: ReactNode;
   className?: string;
 }
 
-/**
- * Asymmetric obsidian split-pane layout for unauthenticated vault registration
- * and unlock flows. Uses `my-auto` inside the scrollable right action pane so
- * content centers cleanly without ever clipping top controls on compact viewports,
- * and positions the single footer slot in the left rail on desktop or bottom bar
- * on narrow viewports without duplicating interactive DOM nodes.
- */
 export function AuthSplitLayout({
   eyebrow,
   subtitle = "Double-entry accounting workbench",
   statusBlock,
+  vaultSelector,
   specs,
   asideFooter,
   children,
@@ -41,18 +36,7 @@ export function AuthSplitLayout({
         className,
       )}
     >
-      <aside className="relative hidden min-h-0 flex-col justify-between overflow-y-auto border-r border-hairline bg-surface p-7 md:col-start-1 md:row-start-1 md:flex lg:p-8">
-        <span
-          aria-hidden="true"
-          className="pointer-events-none absolute top-3 left-3 h-2.5 w-2.5 border-t border-l border-hairline-strong"
-        />
-        {!asideFooter && (
-          <span
-            aria-hidden="true"
-            className="pointer-events-none absolute right-3 bottom-3 h-2.5 w-2.5 border-r border-b border-hairline-strong"
-          />
-        )}
-
+      <aside className="hidden min-h-0 flex-col justify-between overflow-y-auto border-r border-hairline bg-surface p-7 md:col-start-1 md:row-start-1 md:flex lg:p-8">
         <div className="space-y-6">
           <div className="space-y-4">
             <p className="font-mono text-[10px] font-medium uppercase tracking-[0.14em] text-accent">
@@ -73,6 +57,8 @@ export function AuthSplitLayout({
           </div>
 
           {statusBlock && <div>{statusBlock}</div>}
+
+          {vaultSelector && <div>{vaultSelector}</div>}
 
           <dl className="divide-y divide-hairline border-y border-hairline">
             {specs.map((spec) => (
@@ -98,15 +84,14 @@ export function AuthSplitLayout({
       </aside>
 
       <section className="flex min-h-0 flex-col overflow-y-auto bg-canvas px-6 py-6 md:col-start-2 md:row-span-2 md:row-start-1 md:px-10 lg:px-14">
-        <div className="mx-auto my-auto w-full max-w-[540px]">{children}</div>
+        <div className="mx-auto my-auto w-full max-w-[540px]">
+          {statusBlock && <div className="mb-4 md:hidden">{statusBlock}</div>}
+          {children}
+        </div>
       </section>
 
       {asideFooter && (
-        <div className="relative shrink-0 border-t border-hairline bg-surface px-6 py-3.5 md:col-start-1 md:row-start-2 md:border-r md:border-r-hairline md:px-7 md:py-4 lg:px-8">
-          <span
-            aria-hidden="true"
-            className="pointer-events-none absolute right-3 bottom-3 hidden h-2.5 w-2.5 border-r border-b border-hairline-strong md:block"
-          />
+        <div className="shrink-0 border-t border-hairline bg-surface px-6 py-3.5 md:col-start-1 md:row-start-2 md:border-r md:border-r-hairline md:px-7 md:py-4 lg:px-8">
           {asideFooter}
         </div>
       )}

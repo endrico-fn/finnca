@@ -1,12 +1,12 @@
 //! Pure financial report helpers, fiscal calendar math, and FX graph conversion resolver.
 
 use std::cmp::Ordering;
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 
 use rust_decimal::{Decimal, RoundingStrategy};
 use serde::{Deserialize, Serialize};
 
-use crate::accounting::validate_iso_date;
+use crate::accounting::{FxRateType, validate_iso_date};
 use crate::currency::{MAX_CUSTOM_EXPONENT, parse_decimal_to_minor};
 use crate::error::FinncaError;
 
@@ -22,6 +22,21 @@ pub struct FxRatePoint {
     pub rate_decimal: String,
     /// ISO observation date (`YYYY-MM-DD`).
     pub observed_at: String,
+    /// Recorded rate classification (`Closing`, `Average`, `Spot`, `Executed`) for statement selection.
+    #[serde(default)]
+    pub rate_type: Option<FxRateType>,
+}
+
+/// Rate classification preference when multiple FX observations exist on the same date.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum FxRatePreference {
+    /// Prefer market spot rates (live account valuations & transaction-date fallback).
+    #[default]
+    Spot,
+    /// Prefer period-end closing rates (Balance Sheet & net-worth snapshots).
+    Closing,
+    /// Prefer period-average rates (Income Statement & Cash Flow flow items).
+    Average,
 }
 
 #[derive(Debug, Clone, Copy)]
@@ -36,27 +51,270 @@ impl RateHop {
     }
 }
 
-struct ParsedRate<'a> {
-    from: String,
-    to: String,
+#[derive(Debug, Clone)]
+struct IndexedRate {
+    forward: bool,
     rate: Decimal,
-    observed_at: &'a str,
+    observed_at: String,
+    rate_type: Option<FxRateType>,
 }
 
-/// Converts `amount_minor` from `from_ccy` (`from_exp`) to `to_ccy` (`to_exp`) as of `as_of_date`.
-///
-/// Resolution priority:
-/// 1. Same currency returns `Some(amount_minor)` (when `from_exp == to_exp`).
-/// 2. Historical rates with `observed_at <= as_of_date`:
-///    - Best direct `(from -> to)` or exact inverse `(to -> from)` using `from_major / rate`,
-///      selecting the most recent `observed_at` and preferring direct over inverse on ties.
-///    - Otherwise 1-hop triangulation through `pivot_ccy`, then through any other intermediate
-///      currency present in `rates`, multiplying before dividing to avoid premature truncation.
-/// 3. Fallback to the latest available rate in `rates` using the same direct/inverse and 1-hop
-///    precedence if no rate exists on or before `as_of_date`.
-///
-/// Returns `None` if exponents exceed `8`, currencies are empty/mismatched, no reachable FX path
-/// exists, or conversion overflows `i64` minor units.
+/// Pre-indexed FX conversion graph avoiding repeated O(N) parsing across statement postings.
+#[derive(Debug, Clone, Default)]
+pub struct FxGraph {
+    pairs: BTreeMap<(String, String), Vec<IndexedRate>>,
+    currencies: BTreeSet<String>,
+}
+
+impl FxGraph {
+    /// Compiles and sorts all valid positive FX observations once for repeated historical queries.
+    #[must_use]
+    pub fn new(rates: &[FxRatePoint]) -> Self {
+        let mut pairs: BTreeMap<(String, String), Vec<IndexedRate>> = BTreeMap::new();
+        let mut currencies = BTreeSet::new();
+
+        for point in rates {
+            let from = point.from_currency.trim().to_ascii_uppercase();
+            let to = point.to_currency.trim().to_ascii_uppercase();
+            if from.is_empty() || to.is_empty() || from == to {
+                continue;
+            }
+            let observed = point.observed_at.trim();
+            if validate_iso_date(observed).is_err() {
+                continue;
+            }
+            let raw_rate = point.rate_decimal.trim();
+            if raw_rate.is_empty() || raw_rate.contains('_') {
+                continue;
+            }
+            let Ok(rate) = Decimal::from_str_exact(raw_rate) else {
+                continue;
+            };
+            if rate <= Decimal::ZERO {
+                continue;
+            }
+
+            currencies.insert(from.clone());
+            currencies.insert(to.clone());
+            let (key, forward) = if from < to {
+                ((from, to), true)
+            } else {
+                ((to, from), false)
+            };
+            pairs.entry(key).or_default().push(IndexedRate {
+                forward,
+                rate,
+                observed_at: observed.to_string(),
+                rate_type: point.rate_type,
+            });
+        }
+
+        for list in pairs.values_mut() {
+            list.sort_by(|a, b| a.observed_at.cmp(&b.observed_at));
+        }
+
+        Self { pairs, currencies }
+    }
+
+    /// Converts `amount_minor` using strict historical `observed_at <= as_of_date` resolution
+    /// and the specified [`FxRatePreference`].
+    #[must_use]
+    #[allow(clippy::too_many_arguments)]
+    pub fn resolve_conversion(
+        &self,
+        amount_minor: i64,
+        from_ccy: &str,
+        from_exp: u8,
+        to_ccy: &str,
+        to_exp: u8,
+        as_of_date: &str,
+        pivot_ccy: &str,
+        pref: FxRatePreference,
+    ) -> Option<i64> {
+        if from_exp > MAX_CUSTOM_EXPONENT || to_exp > MAX_CUSTOM_EXPONENT {
+            return None;
+        }
+        let from = from_ccy.trim().to_ascii_uppercase();
+        let to = to_ccy.trim().to_ascii_uppercase();
+        if from.is_empty() || to.is_empty() {
+            return None;
+        }
+        if from == to {
+            return (from_exp == to_exp).then_some(amount_minor);
+        }
+
+        let (first, second) = self.resolve_hops(&from, &to, as_of_date, pivot_ccy, pref)?;
+        let from_major = Decimal::new(amount_minor, u32::from(from_exp));
+        let converted_major = apply_path_to_decimal(from_major, first, second)?;
+        let rounded = converted_major
+            .round_dp_with_strategy(u32::from(to_exp), RoundingStrategy::MidpointAwayFromZero);
+        parse_decimal_to_minor(&rounded.to_string(), to_exp).ok()
+    }
+
+    /// Resolves the effective `Decimal` rate (`1 from_ccy = rate to_ccy`) strictly on or before `as_of_date`.
+    #[must_use]
+    pub fn resolve_rate_decimal(
+        &self,
+        from_ccy: &str,
+        to_ccy: &str,
+        as_of_date: &str,
+        pivot_ccy: &str,
+        pref: FxRatePreference,
+    ) -> Option<Decimal> {
+        let from = from_ccy.trim().to_ascii_uppercase();
+        let to = to_ccy.trim().to_ascii_uppercase();
+        if from.is_empty() || to.is_empty() {
+            return None;
+        }
+        if from == to {
+            return Some(Decimal::ONE);
+        }
+        let (first, second) = self.resolve_hops(&from, &to, as_of_date, pivot_ccy, pref)?;
+        apply_path_to_decimal(Decimal::ONE, first, second).map(|d| d.normalize())
+    }
+
+    fn resolve_hops(
+        &self,
+        from: &str,
+        to: &str,
+        as_of_date: &str,
+        pivot_ccy: &str,
+        pref: FxRatePreference,
+    ) -> Option<(RateHop, Option<RateHop>)> {
+        let as_of = as_of_date.trim();
+        if validate_iso_date(as_of).is_err() || self.pairs.is_empty() {
+            return None;
+        }
+        let pivot = pivot_ccy.trim().to_ascii_uppercase();
+        self.find_conversion_path(from, to, &pivot, as_of, pref, false)
+            .or_else(|| self.find_conversion_path(from, to, &pivot, as_of, pref, true))
+    }
+
+    fn find_best_hop<'a>(
+        &'a self,
+        from: &str,
+        to: &str,
+        cutoff: &str,
+        pref: FxRatePreference,
+        allow_executed: bool,
+    ) -> Option<(RateHop, &'a str, u8)> {
+        if from == to {
+            return None;
+        }
+        let ask_forward = from < to;
+        let key = if ask_forward {
+            (from.to_string(), to.to_string())
+        } else {
+            (to.to_string(), from.to_string())
+        };
+        let list = self.pairs.get(&key)?;
+        let end = list.partition_point(|r| r.observed_at.as_str() <= cutoff);
+        if end == 0 {
+            return None;
+        }
+
+        let mut best: Option<(RateHop, &'a str, u8)> = None;
+        for item in &list[..end] {
+            if !allow_executed && item.rate_type == Some(FxRateType::Executed) {
+                continue;
+            }
+            let hop = if item.forward == ask_forward {
+                RateHop::Direct(item.rate)
+            } else {
+                RateHop::Inverse(item.rate)
+            };
+            let score = score_rate_type(item.rate_type, pref);
+            let replace = match best {
+                None => true,
+                Some((best_hop, best_date, best_score)) => {
+                    match item.observed_at.as_str().cmp(best_date) {
+                        Ordering::Greater => true,
+                        Ordering::Equal => match score.cmp(&best_score) {
+                            Ordering::Greater => true,
+                            Ordering::Equal => hop.is_direct() && !best_hop.is_direct(),
+                            Ordering::Less => false,
+                        },
+                        Ordering::Less => false,
+                    }
+                }
+            };
+            if replace {
+                best = Some((hop, item.observed_at.as_str(), score));
+            }
+        }
+        best
+    }
+
+    fn find_conversion_path(
+        &self,
+        from: &str,
+        to: &str,
+        pivot: &str,
+        cutoff: &str,
+        pref: FxRatePreference,
+        allow_executed: bool,
+    ) -> Option<(RateHop, Option<RateHop>)> {
+        if let Some((hop, _, _)) = self.find_best_hop(from, to, cutoff, pref, allow_executed) {
+            return Some((hop, None));
+        }
+
+        if !pivot.is_empty()
+            && pivot != from
+            && pivot != to
+            && let (Some((h1, _, _)), Some((h2, _, _))) = (
+                self.find_best_hop(from, pivot, cutoff, pref, allow_executed),
+                self.find_best_hop(pivot, to, cutoff, pref, allow_executed),
+            )
+        {
+            return Some((h1, Some(h2)));
+        }
+
+        let mut best_triangulation: Option<((&str, &str), u8, RateHop, RateHop)> = None;
+        for mid in &self.currencies {
+            let mid_str = mid.as_str();
+            if mid_str == from || mid_str == to || mid_str == pivot {
+                continue;
+            }
+            let (Some((h1, d1, s1)), Some((h2, d2, s2))) = (
+                self.find_best_hop(from, mid_str, cutoff, pref, allow_executed),
+                self.find_best_hop(mid_str, to, cutoff, pref, allow_executed),
+            ) else {
+                continue;
+            };
+            let freshness = if d1 <= d2 { (d1, d2) } else { (d2, d1) };
+            let min_score = s1.min(s2);
+            let replace = match best_triangulation {
+                None => true,
+                Some((best_freshness, best_score, _, _)) => match freshness.cmp(&best_freshness) {
+                    Ordering::Greater => true,
+                    Ordering::Equal => min_score > best_score,
+                    Ordering::Less => false,
+                },
+            };
+            if replace {
+                best_triangulation = Some((freshness, min_score, h1, h2));
+            }
+        }
+
+        best_triangulation.map(|(_, _, h1, h2)| (h1, Some(h2)))
+    }
+}
+
+const fn score_rate_type(rate_type: Option<FxRateType>, pref: FxRatePreference) -> u8 {
+    match (pref, rate_type) {
+        (FxRatePreference::Closing, Some(FxRateType::Closing))
+        | (FxRatePreference::Average, Some(FxRateType::Average))
+        | (FxRatePreference::Spot, Some(FxRateType::Spot)) => 4,
+        (FxRatePreference::Closing | FxRatePreference::Average, Some(FxRateType::Spot))
+        | (FxRatePreference::Spot, Some(FxRateType::Closing)) => 3,
+        (_, Some(FxRateType::Closing | FxRateType::Average)) => 2,
+        (_, None) => 1,
+        (_, Some(FxRateType::Executed)) => 0,
+    }
+}
+
+/// Converts `amount_minor` from `from_ccy` (`from_exp`) to `to_ccy` (`to_exp`) strictly on or
+/// before `as_of_date`, using [`FxRatePreference::Spot`] ordering.
 #[must_use]
 #[allow(clippy::too_many_arguments)]
 pub fn resolve_fx_conversion(
@@ -69,29 +327,45 @@ pub fn resolve_fx_conversion(
     rates: &[FxRatePoint],
     pivot_ccy: &str,
 ) -> Option<i64> {
-    if from_exp > MAX_CUSTOM_EXPONENT || to_exp > MAX_CUSTOM_EXPONENT {
-        return None;
-    }
-
-    let from = from_ccy.trim().to_ascii_uppercase();
-    let to = to_ccy.trim().to_ascii_uppercase();
-    if from.is_empty() || to.is_empty() {
-        return None;
-    }
-
-    if from == to {
-        return (from_exp == to_exp).then_some(amount_minor);
-    }
-
-    let (first, second) = resolve_fx_hops(&from, &to, as_of_date, rates, pivot_ccy)?;
-    let from_major = Decimal::new(amount_minor, u32::from(from_exp));
-    let converted_major = apply_path_to_decimal(from_major, first, second)?;
-    let rounded = converted_major
-        .round_dp_with_strategy(u32::from(to_exp), RoundingStrategy::MidpointAwayFromZero);
-    parse_decimal_to_minor(&rounded.to_string(), to_exp).ok()
+    FxGraph::new(rates).resolve_conversion(
+        amount_minor,
+        from_ccy,
+        from_exp,
+        to_ccy,
+        to_exp,
+        as_of_date,
+        pivot_ccy,
+        FxRatePreference::Spot,
+    )
 }
 
-/// Resolves the effective `Decimal` rate (`1 from_ccy = rate to_ccy`) as of `as_of_date`.
+/// Converts `amount_minor` strictly on or before `as_of_date` honoring statement [`FxRatePreference`].
+#[must_use]
+#[allow(clippy::too_many_arguments)]
+pub fn resolve_fx_conversion_with_pref(
+    amount_minor: i64,
+    from_ccy: &str,
+    from_exp: u8,
+    to_ccy: &str,
+    to_exp: u8,
+    as_of_date: &str,
+    rates: &[FxRatePoint],
+    pivot_ccy: &str,
+    pref: FxRatePreference,
+) -> Option<i64> {
+    FxGraph::new(rates).resolve_conversion(
+        amount_minor,
+        from_ccy,
+        from_exp,
+        to_ccy,
+        to_exp,
+        as_of_date,
+        pivot_ccy,
+        pref,
+    )
+}
+
+/// Resolves the effective `Decimal` rate (`1 from_ccy = rate to_ccy`) strictly on or before `as_of_date`.
 #[must_use]
 pub fn resolve_fx_rate_decimal(
     from_ccy: &str,
@@ -100,17 +374,13 @@ pub fn resolve_fx_rate_decimal(
     rates: &[FxRatePoint],
     pivot_ccy: &str,
 ) -> Option<Decimal> {
-    let from = from_ccy.trim().to_ascii_uppercase();
-    let to = to_ccy.trim().to_ascii_uppercase();
-    if from.is_empty() || to.is_empty() {
-        return None;
-    }
-    if from == to {
-        return Some(Decimal::ONE);
-    }
-
-    let (first, second) = resolve_fx_hops(&from, &to, as_of_date, rates, pivot_ccy)?;
-    apply_path_to_decimal(Decimal::ONE, first, second).map(|d| d.normalize())
+    FxGraph::new(rates).resolve_rate_decimal(
+        from_ccy,
+        to_ccy,
+        as_of_date,
+        pivot_ccy,
+        FxRatePreference::Spot,
+    )
 }
 
 /// Computes the inclusive `YYYY-MM-01` start date of the fiscal year containing `as_of_date`.
@@ -219,154 +489,6 @@ pub fn path_group_prefix(path: &str, max_depth: usize) -> String {
         .join(":")
 }
 
-fn resolve_fx_hops(
-    from: &str,
-    to: &str,
-    as_of_date: &str,
-    rates: &[FxRatePoint],
-    pivot_ccy: &str,
-) -> Option<(RateHop, Option<RateHop>)> {
-    let as_of = as_of_date.trim();
-    if validate_iso_date(as_of).is_err() {
-        return None;
-    }
-
-    let parsed = parse_valid_rates(rates);
-    if parsed.is_empty() {
-        return None;
-    }
-
-    let pivot = pivot_ccy.trim().to_ascii_uppercase();
-    find_conversion_path(from, to, &parsed, &pivot, Some(as_of))
-        .or_else(|| find_conversion_path(from, to, &parsed, &pivot, None))
-}
-
-fn parse_valid_rates(rates: &[FxRatePoint]) -> Vec<ParsedRate<'_>> {
-    let mut out = Vec::with_capacity(rates.len());
-    for point in rates {
-        let from = point.from_currency.trim().to_ascii_uppercase();
-        let to = point.to_currency.trim().to_ascii_uppercase();
-        if from.is_empty() || to.is_empty() || from == to {
-            continue;
-        }
-        let observed = point.observed_at.trim();
-        if validate_iso_date(observed).is_err() {
-            continue;
-        }
-        let raw_rate = point.rate_decimal.trim();
-        if raw_rate.is_empty() || raw_rate.contains('_') {
-            continue;
-        }
-        let Ok(rate) = Decimal::from_str_exact(raw_rate) else {
-            continue;
-        };
-        if rate <= Decimal::ZERO {
-            continue;
-        }
-        out.push(ParsedRate {
-            from,
-            to,
-            rate,
-            observed_at: observed,
-        });
-    }
-    out
-}
-
-fn find_best_hop<'a>(
-    from: &str,
-    to: &str,
-    parsed: &[ParsedRate<'a>],
-    max_date: Option<&str>,
-) -> Option<(RateHop, &'a str)> {
-    let mut best: Option<(RateHop, &'a str)> = None;
-    for candidate in parsed {
-        if let Some(cutoff) = max_date
-            && candidate.observed_at > cutoff
-        {
-            continue;
-        }
-        let hop = if candidate.from == from && candidate.to == to {
-            RateHop::Direct(candidate.rate)
-        } else if candidate.from == to && candidate.to == from {
-            RateHop::Inverse(candidate.rate)
-        } else {
-            continue;
-        };
-
-        let replace = match best {
-            None => true,
-            Some((best_hop, best_date)) => match candidate.observed_at.cmp(best_date) {
-                Ordering::Greater => true,
-                Ordering::Equal => hop.is_direct() && !best_hop.is_direct(),
-                Ordering::Less => false,
-            },
-        };
-        if replace {
-            best = Some((hop, candidate.observed_at));
-        }
-    }
-    best
-}
-
-fn find_conversion_path(
-    from: &str,
-    to: &str,
-    parsed: &[ParsedRate<'_>],
-    pivot: &str,
-    max_date: Option<&str>,
-) -> Option<(RateHop, Option<RateHop>)> {
-    if let Some((hop, _)) = find_best_hop(from, to, parsed, max_date) {
-        return Some((hop, None));
-    }
-
-    if !pivot.is_empty()
-        && pivot != from
-        && pivot != to
-        && let (Some((h1, _)), Some((h2, _))) = (
-            find_best_hop(from, pivot, parsed, max_date),
-            find_best_hop(pivot, to, parsed, max_date),
-        )
-    {
-        return Some((h1, Some(h2)));
-    }
-
-    let mut intermediates = BTreeSet::new();
-    for rate in parsed {
-        if let Some(cutoff) = max_date
-            && rate.observed_at > cutoff
-        {
-            continue;
-        }
-        if rate.from != from && rate.from != to && rate.from != pivot {
-            intermediates.insert(rate.from.as_str());
-        }
-        if rate.to != from && rate.to != to && rate.to != pivot {
-            intermediates.insert(rate.to.as_str());
-        }
-    }
-
-    let mut best_triangulation: Option<((&str, &str), RateHop, RateHop)> = None;
-    for mid in intermediates {
-        let (Some((h1, d1)), Some((h2, d2))) = (
-            find_best_hop(from, mid, parsed, max_date),
-            find_best_hop(mid, to, parsed, max_date),
-        ) else {
-            continue;
-        };
-        let freshness = if d1 <= d2 { (d1, d2) } else { (d2, d1) };
-        let replace = match best_triangulation {
-            None => true,
-            Some((best_freshness, _, _)) => freshness > best_freshness,
-        };
-        if replace {
-            best_triangulation = Some((freshness, h1, h2));
-        }
-    }
-
-    best_triangulation.map(|(_, h1, h2)| (h1, Some(h2)))
-}
-
 fn apply_path_to_decimal(
     from_major: Decimal,
     first: RateHop,
@@ -396,9 +518,11 @@ fn apply_path_to_decimal(
 
 #[cfg(test)]
 mod tests {
+    use crate::accounting::FxRateType;
+
     use super::{
-        FxRatePoint, compute_delta_pct, compute_savings_rate_pct, fiscal_year_start_date,
-        path_group_prefix, resolve_fx_conversion, resolve_fx_rate_decimal,
+        FxGraph, FxRatePoint, FxRatePreference, compute_delta_pct, compute_savings_rate_pct,
+        fiscal_year_start_date, path_group_prefix, resolve_fx_conversion, resolve_fx_rate_decimal,
     };
 
     fn assert_specta_type<T: specta::Type>() {}
@@ -409,6 +533,7 @@ mod tests {
             to_currency: to.to_string(),
             rate_decimal: val.to_string(),
             observed_at: observed_at.to_string(),
+            rate_type: None,
         }
     }
 
@@ -476,10 +601,10 @@ mod tests {
             Some(1_350)
         );
 
-        // Fallback to latest rate when all observed_at > as_of_date
+        // Strict historical boundary: rates observed after as_of_date must never leak backward
         assert_eq!(
             resolve_fx_conversion(10_000, "USD", 2, "IDR", 0, "2025-12-01", &rates, "USD"),
-            Some(1_600_000)
+            None
         );
 
         // Missing / invalid rate returns None even when amount is zero
@@ -498,6 +623,51 @@ mod tests {
             Some(rust_decimal::Decimal::ONE)
         );
         assert!(resolve_fx_rate_decimal("EUR", "IDR", "2026-02-15", &rates, "USD").is_some());
+    }
+
+    #[test]
+    fn fx_graph_honors_rate_type_preferences() {
+        let typed_rates = vec![
+            FxRatePoint {
+                rate_type: Some(FxRateType::Average),
+                ..rate("USD", "IDR", "15500", "2026-04-01")
+            },
+            FxRatePoint {
+                rate_type: Some(FxRateType::Closing),
+                ..rate("USD", "IDR", "16200", "2026-04-01")
+            },
+            FxRatePoint {
+                rate_type: Some(FxRateType::Executed),
+                ..rate("USD", "IDR", "16900", "2026-04-05")
+            },
+        ];
+        let graph = FxGraph::new(&typed_rates);
+        assert_eq!(
+            graph.resolve_conversion(
+                100,
+                "USD",
+                2,
+                "IDR",
+                0,
+                "2026-04-10",
+                "USD",
+                FxRatePreference::Closing
+            ),
+            Some(16_200)
+        );
+        assert_eq!(
+            graph.resolve_conversion(
+                100,
+                "USD",
+                2,
+                "IDR",
+                0,
+                "2026-04-10",
+                "USD",
+                FxRatePreference::Average
+            ),
+            Some(15_500)
+        );
     }
 
     #[test]

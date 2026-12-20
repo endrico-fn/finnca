@@ -3,12 +3,13 @@
 //! Stores strictly non-sensitive local vault shortcuts (`id`, `name`, `file_path`,
 //! `created_at`, `last_opened_at`, `is_active`). Never persists passwords, keys, or salts.
 
-use std::fs::{self, OpenOptions};
-use std::io::Write;
+use std::fs;
 use std::path::{Path, PathBuf};
 
 use finnca_core::FinncaError;
 use serde::{Deserialize, Serialize};
+
+use crate::fs_perms::atomic_write_owner_only;
 
 const REGISTRY_FILE_NAME: &str = "registry.json";
 const REGISTRY_TEMP_NAME: &str = "registry.json.tmp";
@@ -111,21 +112,6 @@ impl VaultRegistry {
         })
     }
 
-    /// Returns the full path to `registry.json`.
-    #[must_use]
-    pub fn path(&self) -> &Path {
-        &self.path
-    }
-
-    /// Persists the current in-memory registry entries atomically via `registry.json.tmp`, `sync_all`, and `rename`.
-    ///
-    /// # Errors
-    ///
-    /// Returns [`FinncaError::StorageError`] if serialization, writing, syncing, or renaming fails.
-    pub fn save(&self) -> Result<(), FinncaError> {
-        save_entries(&self.path, &self.entries)
-    }
-
     /// Returns live [`VaultSummary`] records with dynamic `file_exists` status checks.
     #[must_use]
     pub fn list_summaries(&self) -> Vec<VaultSummary> {
@@ -142,6 +128,7 @@ impl VaultRegistry {
     }
 
     /// Returns the vault ID marked active in the registry, if any.
+    #[cfg(test)]
     #[must_use]
     pub fn active_vault_id(&self) -> Option<&str> {
         self.entries
@@ -273,6 +260,49 @@ impl VaultRegistry {
         self.entries = next;
         Ok(next_active)
     }
+
+    /// Renames `vault_id` in the local registry after verifying non-empty and unique naming.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`FinncaError::VaultNotFound`] if missing, or [`FinncaError::StorageError`] if
+    /// `new_name` is blank, collides with another vault, or persisting fails.
+    pub fn rename_vault(
+        &mut self,
+        vault_id: &str,
+        new_name: &str,
+    ) -> Result<VaultSummary, FinncaError> {
+        let trimmed = new_name.trim();
+        if trimmed.is_empty() {
+            return Err(FinncaError::StorageError {
+                message: "Vault name cannot be empty".to_string(),
+            });
+        }
+
+        let lower = trimmed.to_ascii_lowercase();
+        let collision = self
+            .entries
+            .iter()
+            .any(|e| e.id != vault_id && e.name.trim().to_ascii_lowercase() == lower);
+        if collision {
+            return Err(FinncaError::StorageError {
+                message: format!("Another vault named '{trimmed}' already exists"),
+            });
+        }
+
+        let mut next = self.entries.clone();
+        let Some(idx) = next.iter().position(|e| e.id == vault_id) else {
+            return Err(FinncaError::VaultNotFound {
+                id: vault_id.to_string(),
+            });
+        };
+        next[idx].name = trimmed.to_string();
+
+        save_entries(&self.path, &next)?;
+        let summary = next[idx].to_summary();
+        self.entries = next;
+        Ok(summary)
+    }
 }
 
 fn normalize_path_for_compare(path: &Path) -> PathBuf {
@@ -280,15 +310,6 @@ fn normalize_path_for_compare(path: &Path) -> PathBuf {
 }
 
 fn save_entries(path: &Path, entries: &[RegistryEntry]) -> Result<(), FinncaError> {
-    if let Some(parent) = path.parent() {
-        fs::create_dir_all(parent).map_err(|err| FinncaError::StorageError {
-            message: format!(
-                "failed to create registry directory {}: {err}",
-                parent.display()
-            ),
-        })?;
-    }
-
     let payload =
         serde_json::to_vec_pretty(&RegistryFileRef { vaults: entries }).map_err(|err| {
             FinncaError::StorageError {
@@ -296,51 +317,7 @@ fn save_entries(path: &Path, entries: &[RegistryEntry]) -> Result<(), FinncaErro
             }
         })?;
 
-    let tmp_path = path.with_file_name(REGISTRY_TEMP_NAME);
-    let write_result = (|| -> Result<(), FinncaError> {
-        let mut file = OpenOptions::new()
-            .create(true)
-            .write(true)
-            .truncate(true)
-            .open(&tmp_path)
-            .map_err(|err| FinncaError::StorageError {
-                message: format!(
-                    "failed to open temporary registry {}: {err}",
-                    tmp_path.display()
-                ),
-            })?;
-
-        file.write_all(&payload)
-            .map_err(|err| FinncaError::StorageError {
-                message: format!(
-                    "failed to write temporary registry {}: {err}",
-                    tmp_path.display()
-                ),
-            })?;
-
-        file.sync_all().map_err(|err| FinncaError::StorageError {
-            message: format!(
-                "failed to sync temporary registry {}: {err}",
-                tmp_path.display()
-            ),
-        })?;
-
-        Ok(())
-    })();
-
-    if let Err(err) = write_result {
-        let _ = fs::remove_file(&tmp_path);
-        return Err(err);
-    }
-
-    if let Err(err) = fs::rename(&tmp_path, path) {
-        let _ = fs::remove_file(&tmp_path);
-        return Err(FinncaError::StorageError {
-            message: format!("failed to replace vault registry {}: {err}", path.display()),
-        });
-    }
-
-    Ok(())
+    atomic_write_owner_only(path, REGISTRY_TEMP_NAME, &payload)
 }
 
 #[cfg(test)]

@@ -1,11 +1,12 @@
 //! OS-native directory layout resolution (strict XDG on Linux) and non-destructive legacy migration.
 
 use std::ffi::OsStr;
-use std::fs::{self, OpenOptions};
-use std::io::Write;
+use std::fs;
 use std::path::{Path, PathBuf};
 
 use finnca_core::FinncaError;
+
+use crate::fs_perms::{atomic_write_owner_only, ensure_private_dir_all, paths_refer_to_same_file};
 
 const REGISTRY_FILE_NAME: &str = "registry.json";
 const MIGRATION_TEMP_NAME: &str = "registry.json.migrate.tmp";
@@ -120,7 +121,7 @@ impl VaultPaths {
             return Ok(false);
         }
 
-        if paths_refer_to_same_location(&legacy_path, &target_path) {
+        if paths_refer_to_same_file(&legacy_path, &target_path) {
             return Ok(false);
         }
 
@@ -131,14 +132,8 @@ impl VaultPaths {
             ),
         })?;
 
-        fs::create_dir_all(&self.config_dir).map_err(|err| FinncaError::StorageError {
-            message: format!(
-                "failed to create config directory {}: {err}",
-                self.config_dir.display()
-            ),
-        })?;
-
-        atomic_write_file(&target_path, MIGRATION_TEMP_NAME, &payload)?;
+        ensure_private_dir_all(&self.config_dir)?;
+        atomic_write_owner_only(&target_path, MIGRATION_TEMP_NAME, &payload)?;
         Ok(true)
     }
 }
@@ -253,71 +248,6 @@ fn non_empty_path(value: Option<&OsStr>) -> Option<PathBuf> {
     } else {
         Some(PathBuf::from(raw))
     }
-}
-
-fn paths_refer_to_same_location(a: &Path, b: &Path) -> bool {
-    if a == b {
-        return true;
-    }
-    match (fs::canonicalize(a), fs::canonicalize(b)) {
-        (Ok(ca), Ok(cb)) => ca == cb,
-        _ => false,
-    }
-}
-
-fn atomic_write_file(
-    target_path: &Path,
-    temp_name: &str,
-    payload: &[u8],
-) -> Result<(), FinncaError> {
-    let tmp_path = target_path.with_file_name(temp_name);
-    let write_result = (|| -> Result<(), FinncaError> {
-        let mut file = OpenOptions::new()
-            .create(true)
-            .write(true)
-            .truncate(true)
-            .open(&tmp_path)
-            .map_err(|err| FinncaError::StorageError {
-                message: format!(
-                    "failed to open temporary file {}: {err}",
-                    tmp_path.display()
-                ),
-            })?;
-
-        file.write_all(payload)
-            .map_err(|err| FinncaError::StorageError {
-                message: format!(
-                    "failed to write temporary file {}: {err}",
-                    tmp_path.display()
-                ),
-            })?;
-
-        file.sync_all().map_err(|err| FinncaError::StorageError {
-            message: format!(
-                "failed to sync temporary file {}: {err}",
-                tmp_path.display()
-            ),
-        })?;
-
-        Ok(())
-    })();
-
-    if let Err(err) = write_result {
-        let _ = fs::remove_file(&tmp_path);
-        return Err(err);
-    }
-
-    if let Err(err) = fs::rename(&tmp_path, target_path) {
-        let _ = fs::remove_file(&tmp_path);
-        return Err(FinncaError::StorageError {
-            message: format!(
-                "failed to atomically replace {}: {err}",
-                target_path.display()
-            ),
-        });
-    }
-
-    Ok(())
 }
 
 #[cfg(test)]

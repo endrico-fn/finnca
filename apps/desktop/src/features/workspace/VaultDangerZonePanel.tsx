@@ -24,10 +24,6 @@ import { queryClient } from "@/lib/queryClient";
 import { useSessionStore } from "@/stores/sessionStore";
 import { useUiStore } from "@/stores/uiStore";
 
-/**
- * Truncates long filesystem paths from the middle while preserving the
- * leading root and trailing vault filename for compact monospace display.
- */
 function shortenVaultPath(filePath: string, maxLength = 64): string {
   if (filePath.length <= maxLength) {
     return filePath;
@@ -37,10 +33,6 @@ function shortenVaultPath(filePath: string, maxLength = 64): string {
   return `${filePath.slice(0, keepHead)}…${filePath.slice(-keepTail)}`;
 }
 
-/**
- * Dedicated Settings Danger Zone panel for permanently deleting the currently
- * active encrypted `.finnca` vault with exact-name and passphrase verification.
- */
 export function VaultDangerZonePanel() {
   const session = useSessionStore((state) => state.session);
   const vaults = useSessionStore((state) => state.vaults);

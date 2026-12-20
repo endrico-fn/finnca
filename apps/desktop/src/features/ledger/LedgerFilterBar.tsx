@@ -3,8 +3,8 @@ import { useId, useMemo } from "react";
 import {
   Badge,
   Button,
+  DateInput,
   Input,
-  Panel,
   Select,
   SelectContent,
   SelectItem,
@@ -45,9 +45,6 @@ export const DEFAULT_LEDGER_FILTER: LedgerFilterState = {
   dateTo: "",
 };
 
-/**
- * Counts how many non-default filter facets are currently active.
- */
 export function countActiveLedgerFilters(filter: LedgerFilterState): number {
   let count = 0;
   if (filter.search.trim().length > 0) count += 1;
@@ -60,9 +57,6 @@ export function countActiveLedgerFilters(filter: LedgerFilterState): number {
   return count;
 }
 
-/**
- * Serializes UI filter state into the IPC `LedgerQueryFilter` contract.
- */
 export function toLedgerQueryFilter(
   filter: LedgerFilterState,
   limit: number,
@@ -93,20 +87,14 @@ export interface LedgerFilterBarProps {
   accounts: readonly AccountListItem[];
   currencies: readonly CurrencyDef[];
   tags: readonly TagItem[];
-  embedded?: boolean;
 }
 
-/**
- * Compact utilitarian multi-facet ledger filter strip supporting search,
- * account path prefixes, currency, lifecycle status, date range, and tags.
- */
 export function LedgerFilterBar({
   value,
   onChange,
   accounts,
   currencies,
   tags,
-  embedded = false,
 }: LedgerFilterBarProps) {
   const prefixDatalistId = useId();
   const activeCount = countActiveLedgerFilters(value);
@@ -225,25 +213,25 @@ export function LedgerFilterBar({
       </div>
 
       <div className="flex items-center gap-1">
-        <div className="w-[100px]">
-          <Input
+        <div className="w-[124px]">
+          <DateInput
             inputSize="sm"
-            mono
             value={value.dateFrom}
-            onChange={(event) => updateField("dateFrom", event.target.value)}
+            onValueChange={(nextDate) => updateField("dateFrom", nextDate)}
             placeholder="YYYY-MM-DD"
-            aria-label="From date"
+            ariaLabel="From date"
+            containerClassName="w-full"
           />
         </div>
         <span className="font-mono text-[10px] text-ink-muted">–</span>
-        <div className="w-[100px]">
-          <Input
+        <div className="w-[124px]">
+          <DateInput
             inputSize="sm"
-            mono
             value={value.dateTo}
-            onChange={(event) => updateField("dateTo", event.target.value)}
+            onValueChange={(nextDate) => updateField("dateTo", nextDate)}
             placeholder="YYYY-MM-DD"
-            aria-label="To date"
+            ariaLabel="To date"
+            containerClassName="w-full"
           />
         </div>
       </div>
@@ -268,9 +256,5 @@ export function LedgerFilterBar({
     </div>
   );
 
-  if (embedded) {
-    return filterContent;
-  }
-
-  return <Panel className="px-3 py-2.5">{filterContent}</Panel>;
+  return filterContent;
 }

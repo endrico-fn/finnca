@@ -23,11 +23,6 @@ function matchesToken(lowerPath: string, pathSegments: string[], token: string):
   return false;
 }
 
-/**
- * Matches a colon-delimited account path against a search query supporting
- * case-insensitive substrings, colon-segmented prefix shorthands (`a:b:bca`),
- * and space-separated multi-token filtering (`bank usd`).
- */
 export function matchesFuzzyPath(path: string, query: string): boolean {
   const normalizedQuery = query.trim().toLowerCase();
   if (normalizedQuery.length === 0) {
@@ -48,9 +43,6 @@ export function matchesFuzzyPath(path: string, query: string): boolean {
   return tokens.every((token) => matchesToken(lowerPath, pathSegments, token));
 }
 
-/**
- * Extracts deduplicated, sorted parent path prefixes for flat-path autocomplete hints.
- */
 export function extractPathPrefixes(paths: readonly string[]): string[] {
   const prefixes = new Set<string>();
 

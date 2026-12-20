@@ -1,7 +1,9 @@
 use std::fs;
 
+mod common;
+use common::fast_test_kdf;
 use finnca_core::{FinncaError, iso4217_catalog};
-use finnca_vault::crypto::{KdfParams, VAULT_HEADER_SIZE, VAULT_MAGIC, VaultHeader};
+use finnca_vault::crypto::{VAULT_HEADER_SIZE, VAULT_MAGIC, VaultHeader};
 use finnca_vault::db::{CURRENT_SCHEMA_VERSION, VaultConnection, apply_migrations};
 use rusqlite::params;
 use tempfile::tempdir;
@@ -13,8 +15,7 @@ fn reopen_existing_encrypted_vault_from_embedded_header() -> Result<(), Box<dyn 
     let vault_path = dir.path().join("ledger.finnca");
     let password = "correct-horse-battery-staple";
 
-    let mut vault =
-        VaultConnection::create_new(&vault_path, password, KdfParams::fast_for_tests())?;
+    let mut vault = VaultConnection::create_new(&vault_path, password, fast_test_kdf())?;
     let version = apply_migrations(vault.conn_mut())?;
     assert_eq!(version, CURRENT_SCHEMA_VERSION);
 
@@ -40,7 +41,7 @@ fn reopen_existing_encrypted_vault_from_embedded_header() -> Result<(), Box<dyn 
     let mut header_buf = [0u8; VAULT_HEADER_SIZE];
     header_buf.copy_from_slice(&raw_bytes[0..VAULT_HEADER_SIZE]);
     let decoded_header = VaultHeader::decode(&header_buf)?;
-    assert_eq!(decoded_header.kdf_params, KdfParams::fast_for_tests());
+    assert_eq!(decoded_header.kdf_params, fast_test_kdf());
 
     let copy_dir = tempdir()?;
     let copied_path = copy_dir.path().join("portable.finnca");
@@ -109,11 +110,7 @@ fn wrong_passphrase_rejected_on_open() -> Result<(), Box<dyn std::error::Error>>
     let dir = tempdir()?;
     let vault_path = dir.path().join("auth.finnca");
 
-    let vault = VaultConnection::create_new(
-        &vault_path,
-        "correct-horse-battery",
-        KdfParams::fast_for_tests(),
-    )?;
+    let vault = VaultConnection::create_new(&vault_path, "correct-horse-battery", fast_test_kdf())?;
     drop(vault);
 
     let result = VaultConnection::open_existing(&vault_path, "wrong-passphrase");
@@ -129,8 +126,7 @@ fn rekey_rotates_encryption_key_atomically() -> Result<(), Box<dyn std::error::E
     let password_a = "alpha-passphrase";
     let password_b = "bravo-passphrase";
 
-    let mut vault =
-        VaultConnection::create_new(&source_path, password_a, KdfParams::fast_for_tests())?;
+    let mut vault = VaultConnection::create_new(&source_path, password_a, fast_test_kdf())?;
     apply_migrations(vault.conn_mut())?;
     vault.conn().execute(
         "INSERT INTO vault_meta (key, value) VALUES (?1, ?2)",
@@ -138,7 +134,7 @@ fn rekey_rotates_encryption_key_atomically() -> Result<(), Box<dyn std::error::E
     )?;
     let old_header = *vault.header();
 
-    let new_header = vault.export_rekeyed(&dest_path, password_b, KdfParams::fast_for_tests())?;
+    let new_header = vault.export_rekeyed(&dest_path, password_b, fast_test_kdf())?;
     assert_ne!(new_header.salt, old_header.salt);
     drop(vault);
 
@@ -188,11 +184,8 @@ fn rekey_rotates_encryption_key_atomically() -> Result<(), Box<dyn std::error::E
 fn migrations_are_idempotent_and_seed_iso4217() -> Result<(), Box<dyn std::error::Error>> {
     let dir = tempdir()?;
     let vault_path = dir.path().join("schema.finnca");
-    let mut vault = VaultConnection::create_new(
-        &vault_path,
-        "schema-test-password",
-        KdfParams::fast_for_tests(),
-    )?;
+    let mut vault =
+        VaultConnection::create_new(&vault_path, "schema-test-password", fast_test_kdf())?;
 
     assert_eq!(apply_migrations(vault.conn_mut())?, CURRENT_SCHEMA_VERSION);
     assert_eq!(apply_migrations(vault.conn_mut())?, CURRENT_SCHEMA_VERSION);
@@ -340,10 +333,9 @@ fn multi_page_wal_writes_and_error_guards_behave_cleanly() -> Result<(), Box<dyn
         Err(FinncaError::StorageError { .. })
     ));
 
-    let mut vault =
-        VaultConnection::create_new(&vault_path, password, KdfParams::fast_for_tests())?;
+    let mut vault = VaultConnection::create_new(&vault_path, password, fast_test_kdf())?;
     assert!(matches!(
-        VaultConnection::create_new(&vault_path, password, KdfParams::fast_for_tests()),
+        VaultConnection::create_new(&vault_path, password, fast_test_kdf()),
         Err(FinncaError::VaultAlreadyExists { .. })
     ));
 

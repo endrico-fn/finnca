@@ -18,9 +18,13 @@ const SAMPLE_ACCOUNTS: AccountListItem[] = [
     currencyCode: "IDR",
     description: "Primary checking account",
     isSystem: false,
+    isPlaceholder: false,
     isArchived: false,
+    childCount: 0,
     createdAt: "2026-01-01T00:00:00Z",
     balances: [],
+    rollupBalances: [],
+    rollupBaseTotalMinor: null,
     postingCount: 12,
     lastActivityDate: "2026-03-01",
   },
@@ -31,9 +35,13 @@ const SAMPLE_ACCOUNTS: AccountListItem[] = [
     currencyCode: "USD",
     description: "International USD wallet",
     isSystem: false,
+    isPlaceholder: false,
     isArchived: false,
+    childCount: 0,
     createdAt: "2026-01-01T00:00:00Z",
     balances: [],
+    rollupBalances: [],
+    rollupBaseTotalMinor: null,
     postingCount: 4,
     lastActivityDate: "2026-03-02",
   },
@@ -44,9 +52,13 @@ const SAMPLE_ACCOUNTS: AccountListItem[] = [
     currencyCode: null,
     description: "Production infrastructure hosting",
     isSystem: false,
+    isPlaceholder: false,
     isArchived: false,
+    childCount: 0,
     createdAt: "2026-01-01T00:00:00Z",
     balances: [],
+    rollupBalances: [],
+    rollupBaseTotalMinor: null,
     postingCount: 2,
     lastActivityDate: null,
   },
@@ -57,9 +69,13 @@ const SAMPLE_ACCOUNTS: AccountListItem[] = [
     currencyCode: "IDR",
     description: "Archived legacy account",
     isSystem: false,
+    isPlaceholder: false,
     isArchived: true,
+    childCount: 0,
     createdAt: "2026-01-01T00:00:00Z",
     balances: [],
+    rollupBalances: [],
+    rollupBaseTotalMinor: null,
     postingCount: 0,
     lastActivityDate: null,
   },
@@ -70,9 +86,13 @@ const SAMPLE_ACCOUNTS: AccountListItem[] = [
     currencyCode: "USD",
     description: "System FX trading bridge",
     isSystem: true,
+    isPlaceholder: false,
     isArchived: false,
+    childCount: 0,
     createdAt: "2026-01-01T00:00:00Z",
     balances: [],
+    rollupBalances: [],
+    rollupBaseTotalMinor: null,
     postingCount: 1,
     lastActivityDate: null,
   },
@@ -135,12 +155,10 @@ describe("AccountPathPicker", () => {
       const listbox = screen.getByRole("listbox");
       expect(trigger).toHaveAttribute("aria-controls", listbox.id);
 
-      // Archived & system accounts excluded by default; multi-currency shows MULTI badge
       expect(screen.queryByText("OldClosed")).not.toBeInTheDocument();
       expect(screen.queryByText("Trading")).not.toBeInTheDocument();
       expect(screen.getByText("MULTI")).toBeInTheDocument();
 
-      // Zero tree roles anywhere
       expect(screen.queryByRole("tree")).not.toBeInTheDocument();
       expect(screen.queryAllByRole("treeitem")).toHaveLength(0);
 
@@ -272,25 +290,21 @@ describe("TagInput", () => {
 
     const input = screen.getByRole("textbox");
 
-    // Add via Enter
     await user.type(input, "  travel  {Enter}");
     expect(handleChange).toHaveBeenLastCalledWith(["travel"]);
     rerender(
       <TagInput value={tags} onChange={handleChange} suggestions={SAMPLE_TAGS} id="entry-tags" />,
     );
 
-    // Case-insensitive duplicate is ignored
     await user.type(input, "TRAVEL{Enter}");
     expect(handleChange).toHaveBeenCalledTimes(1);
 
-    // Add via comma
     await user.type(input, "business,");
     expect(handleChange).toHaveBeenLastCalledWith(["travel", "business"]);
     rerender(
       <TagInput value={tags} onChange={handleChange} suggestions={SAMPLE_TAGS} id="entry-tags" />,
     );
 
-    // Clickable suggestion chip adds tag
     await user.type(input, "reim");
     await user.click(screen.getByRole("button", { name: /\+?\s*reimbursable/i }));
     expect(handleChange).toHaveBeenLastCalledWith(["travel", "business", "reimbursable"]);
@@ -298,14 +312,12 @@ describe("TagInput", () => {
       <TagInput value={tags} onChange={handleChange} suggestions={SAMPLE_TAGS} id="entry-tags" />,
     );
 
-    // Backspace on empty input removes last tag
     await user.keyboard("{Backspace}");
     expect(handleChange).toHaveBeenLastCalledWith(["travel", "business"]);
     rerender(
       <TagInput value={tags} onChange={handleChange} suggestions={SAMPLE_TAGS} id="entry-tags" />,
     );
 
-    // Remove button removes specific tag
     await user.click(screen.getByRole("button", { name: "Remove tag travel" }));
     expect(handleChange).toHaveBeenLastCalledWith(["business"]);
   });

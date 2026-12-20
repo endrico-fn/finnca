@@ -159,6 +159,12 @@ const SAMPLE_CASH_FLOW: CashFlowStatementReport_Serialize = {
   totalInflowMinor: 9_000_00,
   totalOutflowMinor: 2_000_00,
   netCashChangeMinor: 7_000_00,
+  beginningCashMinor: 8_000_00,
+  endingCashMinor: 15_000_00,
+  operatingNetMinor: 7_000_00,
+  investingNetMinor: 0,
+  financingNetMinor: 0,
+  fxEffectMinor: 0,
   missingFxCurrencies: [],
 };
 
@@ -260,8 +266,15 @@ function renderReportsPage() {
 }
 
 describe("ReportsPage Financial Statements & Visual Analytics", () => {
+  const originalHasPointerCapture = Element.prototype.hasPointerCapture;
+  const originalReleasePointerCapture = Element.prototype.releasePointerCapture;
+  const originalScrollIntoView = HTMLElement.prototype.scrollIntoView;
+
   beforeEach(() => {
     queryClient.clear();
+    Element.prototype.hasPointerCapture = () => false;
+    Element.prototype.releasePointerCapture = () => {};
+    HTMLElement.prototype.scrollIntoView = () => {};
 
     useSessionStore.setState({
       status: "unlocked",
@@ -272,6 +285,7 @@ describe("ReportsPage Financial Statements & Visual Analytics", () => {
         baseCurrency: "USD",
         timeoutSeconds: 900,
         accountCount: 6,
+        settings: DEFAULT_SETTINGS,
       },
       vaults: [],
       activeVaultId: "vault-1",
@@ -300,7 +314,13 @@ describe("ReportsPage Financial Statements & Visual Analytics", () => {
       status: "ok",
       data: DEFAULT_SETTINGS,
     });
-    vi.spyOn(commands, "getIncomeStatement").mockImplementation(
+    vi.spyOn(commands, "listAccounts").mockResolvedValue({ status: "ok", data: [] });
+    vi.spyOn(commands, "listTags").mockResolvedValue({ status: "ok", data: [] });
+    vi.spyOn(commands, "listCurrencies").mockResolvedValue({
+      status: "ok",
+      data: [{ code: "USD", name: "US Dollar", symbol: "$", exponent: 2, isCustom: false }],
+    });
+    vi.spyOn(commands, "getIncomeStatementFiltered").mockImplementation(
       async (_from, _to, comparePrior) => ({
         status: "ok",
         data: comparePrior
@@ -323,7 +343,7 @@ describe("ReportsPage Financial Statements & Visual Analytics", () => {
       status: "ok",
       data: SAMPLE_BALANCE_SHEET,
     });
-    vi.spyOn(commands, "getCashFlowStatement").mockResolvedValue({
+    vi.spyOn(commands, "getCashFlowStatementFiltered").mockResolvedValue({
       status: "ok",
       data: SAMPLE_CASH_FLOW,
     });
@@ -331,7 +351,7 @@ describe("ReportsPage Financial Statements & Visual Analytics", () => {
       status: "ok",
       data: SAMPLE_TRIAL_BALANCE,
     });
-    vi.spyOn(commands, "getVisualAnalytics").mockResolvedValue({
+    vi.spyOn(commands, "getVisualAnalyticsFiltered").mockResolvedValue({
       status: "ok",
       data: SAMPLE_ANALYTICS,
     });
@@ -340,6 +360,9 @@ describe("ReportsPage Financial Statements & Visual Analytics", () => {
   afterEach(() => {
     vi.restoreAllMocks();
     queryClient.clear();
+    Element.prototype.hasPointerCapture = originalHasPointerCapture;
+    Element.prototype.releasePointerCapture = originalReleasePointerCapture;
+    HTMLElement.prototype.scrollIntoView = originalScrollIntoView;
   });
 
   it("uses_vault_scoped_query_keys_under_reports_prefix", () => {
@@ -366,16 +389,17 @@ describe("ReportsPage Financial Statements & Visual Analytics", () => {
     await user.click(screen.getByRole("button", { name: /Compare Prior Period/i }));
 
     await waitFor(() => {
-      expect(commands.getIncomeStatement).toHaveBeenCalledWith(
+      expect(commands.getIncomeStatementFiltered).toHaveBeenCalledWith(
         expect.any(String),
         expect.any(String),
         true,
+        null,
+        null,
       );
       expect(screen.getByText("+40.0%")).toBeInTheDocument();
       expect(screen.getByText("+28.6%")).toBeInTheDocument();
     });
 
-    // Privacy Mode hides all statement numbers
     act(() => {
       useUiStore.getState().setPrivacyMode(true);
     });
@@ -391,32 +415,27 @@ describe("ReportsPage Financial Statements & Visual Analytics", () => {
 
     await screen.findAllByText("$9,000.00");
 
-    // Balance Sheet tab
     await user.click(screen.getByRole("tab", { name: "Balance Sheet" }));
     expect(await screen.findByText("A = L + E ✓ Balanced")).toBeInTheDocument();
     expect(screen.getByText("Virtual Retained Earnings (Prior Fiscal Years)")).toBeInTheDocument();
     expect(screen.getByText("+$1,000.00")).toBeInTheDocument();
 
-    // Cash Flow tab
     await user.click(screen.getByRole("tab", { name: "Cash Flow" }));
     expect(await screen.findByText("Cash & Asset Accounts Net Movement")).toBeInTheDocument();
     expect(screen.getByText("Inflow Category Breakdown")).toBeInTheDocument();
     expect(screen.getByText("Outflow Category Breakdown")).toBeInTheDocument();
 
-    // Trial Balance tab
     await user.click(screen.getByRole("tab", { name: "Trial Balance" }));
     expect(await screen.findByText("All Currencies Balanced ✓")).toBeInTheDocument();
     expect(screen.getByText("SYSTEM")).toBeInTheDocument();
     expect(screen.getByTitle("Trading:FX:USD")).toBeInTheDocument();
 
-    // Filter Trial Balance rows
     await user.type(screen.getByPlaceholderText("Filter account path or currency..."), "Mercury");
     await waitFor(() => {
       expect(screen.getByTitle("Assets:Bank:Mercury")).toBeInTheDocument();
       expect(screen.queryByTitle("Trading:FX:USD")).not.toBeInTheDocument();
     });
 
-    // Visual Analytics tab + Missing FX warning banner
     await user.click(screen.getByRole("tab", { name: "Visual Analytics" }));
     expect(await screen.findByText("$1,000.00")).toBeInTheDocument();
     expect(screen.getByText("15.0 mo")).toBeInTheDocument();
@@ -433,7 +452,6 @@ describe("ReportsPage Financial Statements & Visual Analytics", () => {
       "true",
     );
 
-    // Toggle Expense Breakdown to Treemap
     await user.click(screen.getByRole("button", { name: "Treemap" }));
 
     const fxBanner = screen.getByRole("status", { name: "Missing FX rates warning" });
@@ -448,7 +466,6 @@ describe("ReportsPage Financial Statements & Visual Analytics", () => {
       .spyOn(HTMLAnchorElement.prototype, "click")
       .mockImplementation(() => {});
 
-    // Pure export helper unit checks
     expect(formatMinorPlainDecimal(125_050, 2)).toBe("1250.50");
     expect(formatMinorPlainDecimal(-500, 0)).toBe("-500");
 
@@ -531,7 +548,13 @@ describe("ReportsPage Financial Statements & Visual Analytics", () => {
 
     await waitFor(() => {
       expect(screen.getByLabelText("From Date")).toHaveValue(expectedFyStart);
-      expect(commands.getIncomeStatement).toHaveBeenLastCalledWith(expectedFyStart, today, false);
+      expect(commands.getIncomeStatementFiltered).toHaveBeenLastCalledWith(
+        expectedFyStart,
+        today,
+        false,
+        null,
+        null,
+      );
     });
 
     await user.click(screen.getByRole("button", { name: "MTD" }));
@@ -539,5 +562,80 @@ describe("ReportsPage Financial Statements & Visual Analytics", () => {
 
     await user.click(screen.getByRole("button", { name: "YTD" }));
     expect(screen.getByLabelText("From Date")).toHaveValue(expectedFyStart);
+  });
+
+  it("switches_to_monthly_pnl_matrix_applies_tag_and_currency_filters_and_exports_via_ipc", async () => {
+    const user = userEvent.setup();
+    vi.spyOn(commands, "listTags").mockResolvedValue({
+      status: "ok",
+      data: [{ id: "tag-infra", name: "infra", colorToken: "accent" }],
+    });
+    const multiSpy = vi.spyOn(commands, "getMultiPeriodIncomeStatement").mockResolvedValue({
+      status: "ok",
+      data: {
+        baseCurrency: "USD",
+        baseSymbol: "$",
+        baseExponent: 2,
+        dateFrom: "2026-01-01",
+        dateTo: "2026-03-31",
+        months: ["2026-01", "2026-02", "2026-03"],
+        incomeRows: [
+          {
+            accountId: "acc-sal",
+            groupPrefix: "Income:Salary",
+            path: "Income:Salary",
+            monthlyMinors: [300_000, 300_000, 300_000],
+            totalMinor: 900_000,
+          },
+        ],
+        expenseRows: [],
+        monthlyIncomeTotals: [300_000, 300_000, 300_000],
+        monthlyExpenseTotals: [0, 0, 0],
+        monthlyNetTotals: [300_000, 300_000, 300_000],
+        missingFxCurrencies: [],
+      },
+    });
+    const pickSaveSpy = vi.spyOn(commands, "pickSaveFile").mockResolvedValue({
+      status: "ok",
+      data: "/tmp/monthly-pnl.csv",
+    });
+    const exportTextSpy = vi.spyOn(commands, "exportTextFile").mockResolvedValue({
+      status: "ok",
+      data: "/tmp/monthly-pnl.csv",
+    });
+
+    renderReportsPage();
+
+    await screen.findByText("+$7,000.00");
+    await user.click(screen.getByRole("button", { name: "Monthly Matrix" }));
+    expect(
+      await screen.findByText("Monthly Income & Expense Comparison Matrix"),
+    ).toBeInTheDocument();
+
+    await user.click(screen.getByRole("combobox", { name: "Filter report by tag" }));
+    await user.click(screen.getByRole("option", { name: "#infra" }));
+
+    await waitFor(() => {
+      expect(multiSpy).toHaveBeenLastCalledWith(
+        expect.any(String),
+        expect.any(String),
+        "infra",
+        null,
+      );
+    });
+
+    await user.click(screen.getByRole("button", { name: "Export CSV" }));
+    await waitFor(() => {
+      expect(pickSaveSpy).toHaveBeenCalled();
+      expect(exportTextSpy).toHaveBeenCalledWith(
+        "/tmp/monthly-pnl.csv",
+        expect.stringContaining("2026-01"),
+      );
+    });
+
+    await user.click(screen.getByRole("tab", { name: "Cash Flow" }));
+    expect(await screen.findByText("Operating Net")).toBeInTheDocument();
+    expect(screen.getByText("Beginning Cash")).toBeInTheDocument();
+    expect(screen.getByText("Ending Cash")).toBeInTheDocument();
   });
 });

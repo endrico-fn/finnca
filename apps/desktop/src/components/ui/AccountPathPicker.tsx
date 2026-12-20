@@ -6,6 +6,7 @@ import { cn } from "@/lib/cn";
 import { matchesFuzzyPath } from "@/lib/pathFilter";
 import { AccountPathDisplay } from "./AccountPathDisplay";
 import { Badge } from "./Badge";
+import { handleListNavigationKeyDown } from "./listNav";
 
 export interface AccountPathPickerProps {
   accounts: readonly AccountListItem[];
@@ -15,6 +16,7 @@ export interface AccountPathPickerProps {
   excludeAccountIds?: readonly string[];
   includeArchived?: boolean;
   includeSystem?: boolean;
+  includePlaceholders?: boolean;
   placeholder?: string;
   searchPlaceholder?: string;
   emptyMessage?: string;
@@ -55,10 +57,6 @@ function findInitialIndex(accounts: readonly AccountListItem[], selectedId: stri
   return 0;
 }
 
-/**
- * Searchable flat-path account picker using colon-prefix fuzzy filtering
- * (`a:b:bca`) and full keyboard navigation without nested tree UI.
- */
 export function AccountPathPicker({
   accounts,
   value,
@@ -67,6 +65,7 @@ export function AccountPathPicker({
   excludeAccountIds,
   includeArchived = false,
   includeSystem = false,
+  includePlaceholders = false,
   placeholder = "Select account...",
   searchPlaceholder = "Filter accounts (e.g. a:b:bca or wise)...",
   emptyMessage = "No matching accounts",
@@ -98,6 +97,9 @@ export function AccountPathPicker({
       if (!includeSystem && account.isSystem) {
         return false;
       }
+      if (!includePlaceholders && account.isPlaceholder) {
+        return false;
+      }
       if (allowedSet && !allowedSet.has(account.accountType)) {
         return false;
       }
@@ -106,7 +108,14 @@ export function AccountPathPicker({
       }
       return true;
     });
-  }, [accounts, allowedTypes, excludeAccountIds, includeArchived, includeSystem]);
+  }, [
+    accounts,
+    allowedTypes,
+    excludeAccountIds,
+    includeArchived,
+    includePlaceholders,
+    includeSystem,
+  ]);
 
   const selectedAccount = useMemo(
     () => accounts.find((account) => account.id === value),
@@ -153,51 +162,14 @@ export function AccountPathPicker({
   };
 
   const handleSearchKeyDown = (event: KeyboardEvent<HTMLInputElement>) => {
-    if (event.key === "Escape") {
-      event.preventDefault();
-      event.stopPropagation();
-      handleOpenChange(false);
-      return;
-    }
-
-    if (filteredAccounts.length === 0) {
-      return;
-    }
-
-    switch (event.key) {
-      case "ArrowDown": {
-        event.preventDefault();
-        const nextIndex = activeIndex < 0 ? 0 : (activeIndex + 1) % filteredAccounts.length;
-        moveHighlight(nextIndex);
-        break;
-      }
-      case "ArrowUp": {
-        event.preventDefault();
-        const prevIndex = activeIndex <= 0 ? filteredAccounts.length - 1 : activeIndex - 1;
-        moveHighlight(prevIndex);
-        break;
-      }
-      case "Home": {
-        event.preventDefault();
-        moveHighlight(0);
-        break;
-      }
-      case "End": {
-        event.preventDefault();
-        moveHighlight(filteredAccounts.length - 1);
-        break;
-      }
-      case "Enter": {
-        event.preventDefault();
-        const activeAccount = activeIndex >= 0 ? filteredAccounts[activeIndex] : undefined;
-        if (activeAccount) {
-          selectAccount(activeAccount);
-        }
-        break;
-      }
-      default:
-        break;
-    }
+    handleListNavigationKeyDown(event, {
+      items: filteredAccounts,
+      activeIndex,
+      onMove: moveHighlight,
+      onSelect: selectAccount,
+      onClose: () => handleOpenChange(false),
+      stopEscapePropagation: true,
+    });
   };
 
   return (
@@ -329,6 +301,11 @@ export function AccountPathPicker({
                     </span>
 
                     <span className="flex shrink-0 items-center gap-1.5">
+                      {account.isPlaceholder && (
+                        <Badge tone="neutral" mono size="xs">
+                          GROUP
+                        </Badge>
+                      )}
                       <Badge
                         tone={account.currencyCode ? "neutral" : "accent"}
                         mono

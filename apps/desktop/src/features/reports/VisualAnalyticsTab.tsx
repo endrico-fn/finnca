@@ -6,6 +6,7 @@ import {
   Panel,
   PanelBody,
   PanelHeader,
+  SegmentedControl,
 } from "@/components/ui";
 import type { VisualAnalyticsReport_Serialize } from "@/lib/bindings";
 import {
@@ -33,9 +34,6 @@ export interface VisualAnalyticsTabProps {
 
 type BreakdownChartMode = "bar" | "treemap";
 
-/**
- * Visual Spending Analytics, Burn Rate, Cash Runway, Daily Heatmap, and FX Exposure charts.
- */
 export function VisualAnalyticsTab({
   report,
   isLoading,
@@ -316,7 +314,7 @@ export function VisualAnalyticsTab({
   }, [report, privacyMode]);
 
   return (
-    <div className="space-y-3.5">
+    <div className="flex min-h-0 flex-1 flex-col gap-3">
       {isError && (
         <ReportErrorAlert
           message={errorMessage ?? "Failed to compute Visual Analytics."}
@@ -326,7 +324,7 @@ export function VisualAnalyticsTab({
 
       {report && (
         <>
-          <div className="grid grid-cols-2 gap-2.5 lg:grid-cols-4">
+          <div className="grid shrink-0 grid-cols-2 gap-2.5 lg:grid-cols-4">
             <ReportKpiCard
               label="Avg Monthly Burn"
               value={formatMinorMoney(
@@ -370,111 +368,99 @@ export function VisualAnalyticsTab({
             />
           </div>
 
-          <div className="grid grid-cols-1 gap-3.5 lg:grid-cols-2">
-            <Panel className="overflow-hidden">
-              <PanelHeader
-                title={
-                  <span className="inline-flex items-center gap-2">
-                    <span>Expense Breakdown</span>
-                    <Badge tone="neutral" mono size="xs">
-                      {report.expenseBreakdown.length}
-                    </Badge>
-                  </span>
-                }
-                actions={
-                  <div className="inline-flex items-center rounded-xs border border-hairline bg-canvas p-0.5">
-                    <button
-                      type="button"
-                      onClick={() => setBreakdownMode("bar")}
-                      className={
-                        breakdownMode === "bar"
-                          ? "h-5 rounded-xs bg-elevated px-2 text-[11px] font-medium text-ink shadow-[inset_0_0_0_1px_var(--color-hairline-strong)] cursor-pointer"
-                          : "h-5 rounded-xs px-2 text-[11px] text-ink-muted hover:text-ink cursor-pointer"
-                      }
-                    >
-                      Bar
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => setBreakdownMode("treemap")}
-                      className={
-                        breakdownMode === "treemap"
-                          ? "h-5 rounded-xs bg-elevated px-2 text-[11px] font-medium text-ink shadow-[inset_0_0_0_1px_var(--color-hairline-strong)] cursor-pointer"
-                          : "h-5 rounded-xs px-2 text-[11px] text-ink-muted hover:text-ink cursor-pointer"
-                      }
-                    >
-                      Treemap
-                    </button>
-                  </div>
-                }
-              />
-              <PanelBody className="p-3">
-                <FinncaChart
-                  option={expenseBreakdownOption}
-                  ariaLabel="Expense breakdown chart"
-                  height={235}
-                  loading={isLoading}
-                  empty={!isLoading && report.expenseBreakdown.length === 0}
-                  emptyMessage="No posted expense categories in this date range."
-                  testId="analytics-expense-chart"
+          <div className="min-h-0 flex-1 space-y-3 overflow-y-auto pr-0.5">
+            <div className="grid grid-cols-1 gap-3 lg:grid-cols-2">
+              <Panel className="overflow-hidden">
+                <PanelHeader
+                  title={
+                    <span className="inline-flex items-center gap-2">
+                      <span>Expense Breakdown</span>
+                      <Badge tone="neutral" mono size="xs">
+                        {report.expenseBreakdown.length}
+                      </Badge>
+                    </span>
+                  }
+                  actions={
+                    <SegmentedControl
+                      ariaLabel="Expense breakdown chart mode"
+                      size="xs"
+                      value={breakdownMode}
+                      onValueChange={setBreakdownMode}
+                      options={[
+                        { value: "bar", label: "Bar" },
+                        { value: "treemap", label: "Treemap" },
+                      ]}
+                    />
+                  }
                 />
-              </PanelBody>
-            </Panel>
+                <PanelBody className="p-3">
+                  <FinncaChart
+                    option={expenseBreakdownOption}
+                    ariaLabel="Expense breakdown chart"
+                    height={235}
+                    loading={isLoading}
+                    empty={!isLoading && report.expenseBreakdown.length === 0}
+                    emptyMessage="No posted expense categories in this date range."
+                    testId="analytics-expense-chart"
+                  />
+                </PanelBody>
+              </Panel>
+
+              <Panel className="overflow-hidden">
+                <PanelHeader
+                  title={
+                    <span className="inline-flex items-center gap-2">
+                      <span>Currency Exposure</span>
+                      <Badge tone="neutral" mono size="xs">
+                        {report.currencyExposure.length}
+                      </Badge>
+                    </span>
+                  }
+                  actions={
+                    <span className="font-mono text-[10px] text-ink-muted">
+                      Net valuation ({report.baseCurrency})
+                    </span>
+                  }
+                />
+                <PanelBody className="p-3">
+                  <FinncaChart
+                    option={exposureOption}
+                    ariaLabel="Currency exposure chart"
+                    height={235}
+                    loading={isLoading}
+                    empty={
+                      !isLoading &&
+                      report.currencyExposure.every((item) => item.baseEquivalentMinor === null)
+                    }
+                    emptyMessage="No convertible multi-currency positions recorded."
+                    testId="analytics-exposure-chart"
+                  />
+                </PanelBody>
+              </Panel>
+            </div>
 
             <Panel className="overflow-hidden">
               <PanelHeader
-                title={
-                  <span className="inline-flex items-center gap-2">
-                    <span>Currency Exposure</span>
-                    <Badge tone="neutral" mono size="xs">
-                      {report.currencyExposure.length}
-                    </Badge>
-                  </span>
-                }
+                title="Daily Spending Heatmap"
                 actions={
-                  <span className="font-mono text-[10px] text-ink-muted">
-                    Net valuation ({report.baseCurrency})
+                  <span className="font-mono text-[10px] text-ink-muted tabular-nums">
+                    {report.dateFrom} → {report.dateTo}
                   </span>
                 }
               />
               <PanelBody className="p-3">
                 <FinncaChart
-                  option={exposureOption}
-                  ariaLabel="Currency exposure chart"
-                  height={235}
+                  option={heatmapOption}
+                  ariaLabel="Daily spending heatmap chart"
+                  height={168}
                   loading={isLoading}
-                  empty={
-                    !isLoading &&
-                    report.currencyExposure.every((item) => item.baseEquivalentMinor === null)
-                  }
-                  emptyMessage="No convertible multi-currency positions recorded."
-                  testId="analytics-exposure-chart"
+                  empty={!isLoading && report.dailySpending.length === 0}
+                  emptyMessage="No daily spending records in this period."
+                  testId="analytics-heatmap-chart"
                 />
               </PanelBody>
             </Panel>
           </div>
-
-          <Panel className="overflow-hidden">
-            <PanelHeader
-              title="Daily Spending Heatmap"
-              actions={
-                <span className="font-mono text-[10px] text-ink-muted tabular-nums">
-                  {report.dateFrom} → {report.dateTo}
-                </span>
-              }
-            />
-            <PanelBody className="p-3">
-              <FinncaChart
-                option={heatmapOption}
-                ariaLabel="Daily spending heatmap chart"
-                height={168}
-                loading={isLoading}
-                empty={!isLoading && report.dailySpending.length === 0}
-                emptyMessage="No daily spending records in this period."
-                testId="analytics-heatmap-chart"
-              />
-            </PanelBody>
-          </Panel>
         </>
       )}
 

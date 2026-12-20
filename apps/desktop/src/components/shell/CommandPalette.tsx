@@ -83,15 +83,12 @@ async function runVaultIntegrityAudit(): Promise<void> {
   }
 }
 
-/**
- * Keyboard-first `Ctrl/Cmd+K` command palette for instant route switching,
- * privacy mode toggling, manual locking, vault switching, and integrity audits.
- */
 export function CommandPalette({ onLock }: CommandPaletteProps) {
   const open = useUiStore((state) => state.commandPaletteOpen);
   const privacyMode = useUiStore((state) => state.privacyMode);
   const setCommandPaletteOpen = useUiStore((state) => state.setCommandPaletteOpen);
   const setActiveRoute = useUiStore((state) => state.setActiveRoute);
+  const closeAccountRegister = useUiStore((state) => state.closeAccountRegister);
   const togglePrivacyMode = useUiStore((state) => state.togglePrivacyMode);
   const toggleSidebar = useUiStore((state) => state.toggleSidebar);
   const setVaultManagerOpen = useUiStore((state) => state.setVaultManagerOpen);
@@ -124,6 +121,9 @@ export function CommandPalette({ onLock }: CommandPaletteProps) {
       shortcut: item.shortcut,
       icon: item.icon,
       execute: () => {
+        if (item.route === "accounts") {
+          closeAccountRegister();
+        }
         setActiveRoute(item.route);
       },
     }));
@@ -208,6 +208,7 @@ export function CommandPalette({ onLock }: CommandPaletteProps) {
 
     return [...navItems, ...actionItems];
   }, [
+    closeAccountRegister,
     onLock,
     privacyMode,
     requestCreateAccount,

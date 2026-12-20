@@ -191,7 +191,7 @@ mod tests {
                     password: "correct-horse-battery".to_string(),
                     confirm_password: "correct-horse-battery".to_string(),
                     base_currency: "USD".to_string(),
-                    template: StarterTemplate::MinimalStarter,
+                    template: StarterTemplate::StandardUniversal,
                     custom_dir: None,
                 })
             })

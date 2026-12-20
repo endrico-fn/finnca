@@ -86,9 +86,9 @@ pub async fn unlock_vault(
 ///
 /// Currently infallible; returns [`FinncaError`] only to keep a uniform IPC result contract.
 #[tauri::command]
-#[allow(clippy::needless_pass_by_value, clippy::unused_async)]
+#[allow(clippy::needless_pass_by_value)]
 pub async fn lock_vault(app: AppHandle, state: State<'_, AppState>) -> Result<(), FinncaError> {
-    state.lock_with_reason(&app, LockReason::Manual);
+    state.lock_with_reason_async(&app, LockReason::Manual).await;
     Ok(())
 }
 
@@ -114,6 +114,7 @@ pub async fn switch_vault(
 
     if was_unlocked {
         state.stop_watchdog();
+        state.mark_locked();
         let _ = VaultLocked {
             reason: LockReason::Switched,
         }
@@ -148,6 +149,7 @@ pub async fn delete_vault(
 
     if deleted_active {
         state.stop_watchdog();
+        state.mark_locked();
         let _ = VaultLocked {
             reason: LockReason::Deleted,
         }
@@ -187,10 +189,13 @@ pub async fn rekey_vault(
 ///
 /// # Errors
 ///
-/// Currently infallible; returns [`FinncaError`] only to preserve a uniform IPC result contract.
+/// Returns [`FinncaError::VaultLocked`] if the vault session is currently locked.
 #[tauri::command]
 #[allow(clippy::unused_async)]
 pub async fn heartbeat_activity(state: State<'_, AppState>) -> Result<(), FinncaError> {
+    if !state.is_unlocked() {
+        return Err(FinncaError::VaultLocked);
+    }
     state.heartbeat();
     Ok(())
 }
@@ -205,4 +210,51 @@ pub async fn audit_vault_integrity(
     state: State<'_, AppState>,
 ) -> Result<IntegrityReport, FinncaError> {
     state.run_vault(|manager| manager.audit_integrity()).await
+}
+
+/// Renames a registered vault in the local vault registry.
+///
+/// # Errors
+///
+/// Returns [`FinncaError::VaultNotFound`] or [`FinncaError::StorageError`] on duplicate/blank names.
+#[tauri::command]
+#[allow(clippy::needless_pass_by_value)]
+pub async fn rename_vault(
+    state: State<'_, AppState>,
+    vault_id: String,
+    new_name: String,
+) -> Result<VaultSummary, FinncaError> {
+    state
+        .run_vault(move |manager| manager.rename_vault(&vault_id, &new_name))
+        .await
+}
+
+/// Returns newest-first immutable audit log entries from the unlocked vault.
+///
+/// # Errors
+///
+/// Returns [`FinncaError::VaultLocked`] if locked, or [`FinncaError::StorageError`] on read errors.
+#[tauri::command]
+pub async fn list_audit_logs(
+    state: State<'_, AppState>,
+    limit: Option<u32>,
+    offset: Option<u32>,
+) -> Result<finnca_vault::AuditLogPage, FinncaError> {
+    state
+        .run_vault(move |manager| manager.list_audit_logs(limit, offset))
+        .await
+}
+
+/// Computes compact vault status telemetry (books balanced, account/entry counts, due scheduled items).
+///
+/// # Errors
+///
+/// Returns [`FinncaError::VaultLocked`] if locked, or [`FinncaError::StorageError`] on read errors.
+#[tauri::command]
+pub async fn get_vault_telemetry(
+    state: State<'_, AppState>,
+) -> Result<finnca_vault::VaultTelemetry, FinncaError> {
+    state
+        .run_vault(|manager| manager.get_vault_telemetry())
+        .await
 }

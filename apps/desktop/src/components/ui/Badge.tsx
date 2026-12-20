@@ -1,7 +1,37 @@
+import { cva, type VariantProps } from "class-variance-authority";
 import type { HTMLAttributes, Ref } from "react";
 import { cn } from "@/lib/cn";
 
-export type BadgeTone = "neutral" | "accent" | "positive" | "negative" | "warning" | "info";
+const badgeVariants = cva(
+  "inline-flex items-center gap-1 rounded-xs border font-medium leading-none whitespace-nowrap select-none",
+  {
+    variants: {
+      tone: {
+        neutral: "bg-elevated text-ink-secondary border-hairline-strong",
+        accent: "bg-accent-subtle text-accent border-accent-border",
+        positive: "bg-positive-subtle text-positive border-positive-border",
+        negative: "bg-negative-subtle text-negative border-negative-border",
+        warning: "bg-warning-subtle text-warning border-warning-border",
+        info: "bg-info-subtle text-info border-info-border",
+      },
+      size: {
+        xs: "px-1.5 py-0.5 text-[10px]",
+        sm: "px-2 py-0.5 text-[11px]",
+      },
+      mono: {
+        true: "font-mono tabular-nums",
+        false: "",
+      },
+    },
+    defaultVariants: {
+      tone: "neutral",
+      size: "sm",
+      mono: false,
+    },
+  },
+);
+
+export type BadgeTone = NonNullable<VariantProps<typeof badgeVariants>["tone"]>;
 
 export interface BadgeProps extends HTMLAttributes<HTMLSpanElement> {
   tone?: BadgeTone;
@@ -10,23 +40,6 @@ export interface BadgeProps extends HTMLAttributes<HTMLSpanElement> {
   ref?: Ref<HTMLSpanElement>;
 }
 
-const TONE_CLASSES: Record<BadgeTone, string> = {
-  neutral: "bg-elevated text-ink-secondary border-hairline-strong",
-  accent: "bg-accent-subtle text-accent border-accent-border",
-  positive: "bg-positive-subtle text-positive border-positive-border",
-  negative: "bg-negative-subtle text-negative border-negative-border",
-  warning: "bg-warning-subtle text-warning border-warning-border",
-  info: "bg-info-subtle text-info border-info-border",
-};
-
-const SIZE_CLASSES: Record<"xs" | "sm", string> = {
-  xs: "px-1.5 py-0.5 text-[10px]",
-  sm: "px-2 py-0.5 text-[11px]",
-};
-
-/**
- * Compact semantic pill badge for currency codes, policies, and status indicators.
- */
 export function Badge({
   tone = "neutral",
   mono = false,
@@ -36,16 +49,6 @@ export function Badge({
   ...props
 }: BadgeProps) {
   return (
-    <span
-      ref={ref}
-      className={cn(
-        "inline-flex items-center gap-1 rounded-xs border font-medium leading-none whitespace-nowrap select-none",
-        TONE_CLASSES[tone],
-        SIZE_CLASSES[size],
-        mono && "font-mono tabular-nums",
-        className,
-      )}
-      {...props}
-    />
+    <span ref={ref} className={cn(badgeVariants({ tone, size, mono }), className)} {...props} />
   );
 }

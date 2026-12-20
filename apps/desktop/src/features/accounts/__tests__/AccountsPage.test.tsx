@@ -8,14 +8,29 @@ import {
   computeSortableBalanceValue,
 } from "@/features/accounts/accountMeta";
 import {
-  type AccountDetail_Serialize,
   type AccountListItem_Serialize,
   type CurrencyDef,
   commands,
+  type VaultSettings_Serialize,
 } from "@/lib/bindings";
 import { queryClient } from "@/lib/queryClient";
 import { useSessionStore } from "@/stores/sessionStore";
 import { useUiStore } from "@/stores/uiStore";
+
+const TEST_SETTINGS: VaultSettings_Serialize = {
+  baseCurrency: "IDR",
+  fiscalYearStartMonth: 1,
+  dateFormat: "YYYY-MM-DD",
+  timeoutSeconds: 900,
+  lockOnMinimize: false,
+  lockOnSuspend: false,
+  accountingPolicy: "FlexiblePersonal",
+  lockBeforeDate: null,
+  defaultEntryMode: "Quick",
+  density: "Compact",
+  animationLevel: "Full",
+  privacyModeDefault: false,
+};
 
 const TEST_CURRENCIES: CurrencyDef[] = [
   { code: "IDR", name: "Indonesian Rupiah", symbol: "Rp", exponent: 0, isCustom: false },
@@ -31,7 +46,9 @@ const SAMPLE_ACCOUNTS: AccountListItem_Serialize[] = [
     currencyCode: "IDR",
     description: "Main Rupiah checking",
     isSystem: false,
+    isPlaceholder: false,
     isArchived: false,
+    childCount: 0,
     createdAt: "2026-01-01T00:00:00Z",
     balances: [
       {
@@ -42,6 +59,8 @@ const SAMPLE_ACCOUNTS: AccountListItem_Serialize[] = [
         baseEquivalentMinor: 15_000_000,
       },
     ],
+    rollupBalances: [],
+    rollupBaseTotalMinor: null,
     postingCount: 12,
     lastActivityDate: "2026-03-01",
   },
@@ -52,7 +71,9 @@ const SAMPLE_ACCOUNTS: AccountListItem_Serialize[] = [
     currencyCode: "USD",
     description: "International dollar treasury",
     isSystem: false,
+    isPlaceholder: false,
     isArchived: false,
+    childCount: 0,
     createdAt: "2026-01-02T00:00:00Z",
     balances: [
       {
@@ -63,6 +84,8 @@ const SAMPLE_ACCOUNTS: AccountListItem_Serialize[] = [
         baseEquivalentMinor: 4_000_000_000,
       },
     ],
+    rollupBalances: [],
+    rollupBaseTotalMinor: null,
     postingCount: 4,
     lastActivityDate: "2026-03-04",
   },
@@ -73,7 +96,9 @@ const SAMPLE_ACCOUNTS: AccountListItem_Serialize[] = [
     currencyCode: null,
     description: "Server hosting & compute",
     isSystem: false,
+    isPlaceholder: false,
     isArchived: false,
+    childCount: 0,
     createdAt: "2026-01-03T00:00:00Z",
     balances: [
       {
@@ -84,6 +109,8 @@ const SAMPLE_ACCOUNTS: AccountListItem_Serialize[] = [
         baseEquivalentMinor: 2_008_000,
       },
     ],
+    rollupBalances: [],
+    rollupBaseTotalMinor: null,
     postingCount: 6,
     lastActivityDate: "2026-03-05",
   },
@@ -96,9 +123,13 @@ const ARCHIVED_ACCOUNT: AccountListItem_Serialize = {
   currencyCode: "IDR",
   description: "Closed legacy account",
   isSystem: false,
+  isPlaceholder: false,
   isArchived: true,
+  childCount: 0,
   createdAt: "2025-12-01T00:00:00Z",
   balances: [],
+  rollupBalances: [],
+  rollupBaseTotalMinor: null,
   postingCount: 0,
   lastActivityDate: null,
 };
@@ -110,7 +141,9 @@ const SYSTEM_FX_ACCOUNT: AccountListItem_Serialize = {
   currencyCode: "USD",
   description: "Automated FX clearing account",
   isSystem: true,
+  isPlaceholder: false,
   isArchived: false,
+  childCount: 0,
   createdAt: "2026-01-01T00:00:00Z",
   balances: [
     {
@@ -121,6 +154,8 @@ const SYSTEM_FX_ACCOUNT: AccountListItem_Serialize = {
       baseEquivalentMinor: null,
     },
   ],
+  rollupBalances: [],
+  rollupBaseTotalMinor: null,
   postingCount: 2,
   lastActivityDate: "2026-03-04",
 };
@@ -156,6 +191,7 @@ describe("AccountsPage Flat Path Directory", () => {
         baseCurrency: "IDR",
         timeoutSeconds: 900,
         accountCount: 3,
+        settings: TEST_SETTINGS,
       },
       vaults: [],
       activeVaultId: "vault-1",
@@ -165,6 +201,7 @@ describe("AccountsPage Flat Path Directory", () => {
 
     useUiStore.setState({
       activeRoute: "accounts",
+      activeAccountRegisterId: null,
       sidebarCollapsed: false,
       privacyMode: false,
       commandPaletteOpen: false,
@@ -284,7 +321,9 @@ describe("AccountsPage Flat Path Directory", () => {
       currencyCode: "USD",
       description: "Multi-region treasury",
       isSystem: false,
+      isPlaceholder: false,
       isArchived: false,
+      childCount: 0,
       createdAt: "2026-03-06T00:00:00Z",
       balances: [
         {
@@ -295,6 +334,8 @@ describe("AccountsPage Flat Path Directory", () => {
           baseEquivalentMinor: null,
         },
       ],
+      rollupBalances: [],
+      rollupBaseTotalMinor: null,
       postingCount: 1,
       lastActivityDate: "2026-03-06",
     };
@@ -341,40 +382,17 @@ describe("AccountsPage Flat Path Directory", () => {
       openingBalanceExpression: "500.00",
       openingBalanceDate: expectedDate,
       openingBalanceCurrency: null,
+      isPlaceholder: false,
     });
   });
 
-  it("clicking_account_row_opens_inspector_drawer_with_rename_and_postings", async () => {
+  it("clicking_edit_button_opens_floating_drawer_with_rename_and_archive", async () => {
     const user = userEvent.setup();
     vi.spyOn(commands, "listAccounts").mockResolvedValue({
       status: "ok",
       data: SAMPLE_ACCOUNTS,
     });
 
-    const detailPayload: AccountDetail_Serialize = {
-      account: SAMPLE_ACCOUNTS[0] as AccountListItem_Serialize,
-      recentPostings: [
-        {
-          postingId: "post-1",
-          entryId: "entry-1",
-          entryDate: "2026-03-01",
-          description: "Client retainer settlement",
-          payee: "Acme Corp",
-          status: "Posted",
-          reconcileState: "Reconciled",
-          currencyCode: "IDR",
-          symbol: "Rp",
-          exponent: 0,
-          amountMinor: 15_000_000,
-          memo: "Invoice #2026-08",
-        },
-      ],
-    };
-
-    const getDetailSpy = vi.spyOn(commands, "getAccountDetail").mockResolvedValue({
-      status: "ok",
-      data: detailPayload,
-    });
     const updateAccountSpy = vi.spyOn(commands, "updateAccount").mockResolvedValue({
       status: "ok",
       data: {
@@ -397,18 +415,9 @@ describe("AccountsPage Flat Path Directory", () => {
       expect(container.querySelector('[title="Assets:Bank:BCA"]')).toBeInTheDocument();
     });
 
-    const bcaCell = container.querySelector('[title="Assets:Bank:BCA"]') as HTMLElement;
-    await user.click(bcaCell);
+    await user.click(screen.getByRole("button", { name: "Edit account Assets:Bank:BCA" }));
 
-    await waitFor(() => {
-      expect(getDetailSpy).toHaveBeenCalledWith("acc-bca", 50);
-    });
-
-    const drawer = screen.getByRole("complementary");
-    expect(within(drawer).getByText("Client retainer settlement")).toBeInTheDocument();
-    expect(within(drawer).getByText("+Rp 15,000,000")).toBeInTheDocument();
-    expect(within(drawer).getByText("Reconciled")).toBeInTheDocument();
-
+    const drawer = await screen.findByRole("complementary");
     const editPathInput = within(drawer).getByLabelText(/account path/i);
     await user.clear(editPathInput);
     await user.type(editPathInput, "Assets:Bank:BCA-Primary");
@@ -419,12 +428,15 @@ describe("AccountsPage Flat Path Directory", () => {
         id: "acc-bca",
         path: "Assets:Bank:BCA-Primary",
         description: "Main Rupiah checking",
+        isPlaceholder: false,
+        currencyCode: null,
+        cascadeChildren: true,
       });
     });
 
     await user.click(within(drawer).getByRole("button", { name: "Archive Account" }));
     await waitFor(() => {
-      expect(archiveAccountSpy).toHaveBeenCalledWith("acc-bca", true);
+      expect(archiveAccountSpy).toHaveBeenCalledWith("acc-bca", true, false);
     });
   });
 
@@ -542,6 +554,7 @@ describe("AccountsPage Flat Path Directory", () => {
         openingBalanceExpression: null,
         openingBalanceDate: null,
         openingBalanceCurrency: null,
+        isPlaceholder: false,
       });
     });
 
@@ -577,7 +590,7 @@ describe("AccountsPage Flat Path Directory", () => {
       expect(container.querySelector('[title="Trading:FX:USD"]')).toBeInTheDocument();
     });
 
-    await user.click(container.querySelector('[title="Trading:FX:USD"]') as HTMLElement);
+    await user.click(screen.getByRole("button", { name: "Edit account Trading:FX:USD" }));
 
     const drawer = await screen.findByRole("complementary");
     expect(within(drawer).getByText("System Locked")).toBeInTheDocument();
@@ -596,7 +609,9 @@ describe("AccountsPage Flat Path Directory", () => {
       currencyCode: "EUR",
       description: "Euro account without FX snapshot",
       isSystem: false,
+      isPlaceholder: false,
       isArchived: false,
+      childCount: 0,
       createdAt: "2026-01-04T00:00:00Z",
       balances: [
         {
@@ -607,6 +622,8 @@ describe("AccountsPage Flat Path Directory", () => {
           baseEquivalentMinor: null,
         },
       ],
+      rollupBalances: [],
+      rollupBaseTotalMinor: null,
       postingCount: 1,
       lastActivityDate: "2026-03-03",
     };
@@ -667,7 +684,6 @@ describe("AccountsPage Flat Path Directory", () => {
       "Assets:Bank:EuroVault",
     ]);
 
-    // Verify scale-safe separation between base/converted and unconvertible major-unit values
     const eurKey = computeSortableBalanceValue(unconvertibleEuroAccount.balances, "IDR");
     const jpySmallKey = computeSortableBalanceValue(
       [
@@ -687,34 +703,10 @@ describe("AccountsPage Flat Path Directory", () => {
   it("preserves_inspector_edits_and_error_during_background_refetch", async () => {
     const user = userEvent.setup();
     let currentAccounts = SAMPLE_ACCOUNTS;
-    vi.spyOn(commands, "listAccounts").mockImplementation(async () => ({
+    const listAccountsSpy = vi.spyOn(commands, "listAccounts").mockImplementation(async () => ({
       status: "ok",
       data: currentAccounts,
     }));
-
-    let resolveInitialDetail:
-      | ((value: { status: "ok"; data: AccountDetail_Serialize }) => void)
-      | null = null;
-    const initialDetailPromise = new Promise<{ status: "ok"; data: AccountDetail_Serialize }>(
-      (resolve) => {
-        resolveInitialDetail = resolve;
-      },
-    );
-
-    const getDetailSpy = vi
-      .spyOn(commands, "getAccountDetail")
-      .mockImplementationOnce(() => initialDetailPromise)
-      .mockResolvedValue({
-        status: "ok",
-        data: {
-          account: {
-            ...(SAMPLE_ACCOUNTS[0] as AccountListItem_Serialize),
-            postingCount: 15,
-            description: "Server-updated description",
-          },
-          recentPostings: [],
-        },
-      });
 
     const { container } = renderAccountsPage();
 
@@ -722,7 +714,7 @@ describe("AccountsPage Flat Path Directory", () => {
       expect(container.querySelector('[title="Assets:Bank:BCA"]')).toBeInTheDocument();
     });
 
-    await user.click(container.querySelector('[title="Assets:Bank:BCA"]') as HTMLElement);
+    await user.click(screen.getByRole("button", { name: "Edit account Assets:Bank:BCA" }));
 
     const drawer = await screen.findByRole("complementary");
     const pathInput = within(drawer).getByLabelText(/account path/i);
@@ -731,23 +723,6 @@ describe("AccountsPage Flat Path Directory", () => {
     await user.type(pathInput, "Expenses:WrongRoot");
     await user.click(within(drawer).getByRole("button", { name: "Save Changes" }));
 
-    expect(within(drawer).getByText('Root segment must remain "Assets".')).toBeInTheDocument();
-
-    await act(async () => {
-      resolveInitialDetail?.({
-        status: "ok",
-        data: {
-          account: {
-            ...(SAMPLE_ACCOUNTS[0] as AccountListItem_Serialize),
-            postingCount: 13,
-          },
-          recentPostings: [],
-        },
-      });
-      await Promise.resolve();
-    });
-
-    expect((pathInput as HTMLInputElement).value).toBe("Expenses:WrongRoot");
     expect(within(drawer).getByText('Root segment must remain "Assets".')).toBeInTheDocument();
 
     currentAccounts = [
@@ -764,28 +739,29 @@ describe("AccountsPage Flat Path Directory", () => {
     });
 
     await waitFor(() => {
-      expect(getDetailSpy).toHaveBeenCalledTimes(2);
+      expect(listAccountsSpy).toHaveBeenCalledTimes(2);
     });
 
     expect((pathInput as HTMLInputElement).value).toBe("Expenses:WrongRoot");
     expect(within(drawer).getByText('Root segment must remain "Assets".')).toBeInTheDocument();
   });
 
-  it("opens_create_modal_on_request_and_drills_down_from_inspector_to_ledger", async () => {
+  it("opens_register_on_row_click_and_prefills_create_modal_for_subaccount", async () => {
     const user = userEvent.setup();
     vi.spyOn(commands, "listAccounts").mockResolvedValue({
       status: "ok",
       data: SAMPLE_ACCOUNTS,
     });
-    vi.spyOn(commands, "getAccountDetail").mockResolvedValue({
+    const getRegisterSpy = vi.spyOn(commands, "getAccountRegister").mockResolvedValue({
       status: "ok",
       data: {
         account: SAMPLE_ACCOUNTS[0] as AccountListItem_Serialize,
-        recentPostings: [],
+        summaries: [],
+        rows: [],
+        totalCount: 0,
       },
     });
 
-    // Simulate a non-zero prior nonce without an active request -> modal stays closed on mount
     useUiStore.setState({ createAccountRequestNonce: 2 });
     const { container } = renderAccountsPage();
 
@@ -794,25 +770,23 @@ describe("AccountsPage Flat Path Directory", () => {
     });
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
 
-    // Trigger create account request while mounted -> modal opens
-    act(() => {
-      useUiStore.getState().requestCreateAccount();
-    });
+    await user.click(screen.getByRole("button", { name: "Add subaccount under Assets:Bank:BCA" }));
 
     const dialog = await screen.findByRole("dialog");
     expect(within(dialog).getByRole("heading", { name: "Create Account" })).toBeInTheDocument();
+    expect((within(dialog).getByLabelText(/account path/i) as HTMLInputElement).value).toBe(
+      "Assets:Bank:BCA:",
+    );
     await user.click(within(dialog).getByRole("button", { name: "Cancel" }));
     await waitFor(() => {
       expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
     });
 
-    // Open inspector for Assets:Bank:BCA and click "View in Ledger"
     await user.click(container.querySelector('[title="Assets:Bank:BCA"]') as HTMLElement);
-    const drawer = await screen.findByRole("complementary");
-    await user.click(within(drawer).getByRole("button", { name: /View in Ledger/i }));
-
-    expect(useUiStore.getState().activeRoute).toBe("ledger");
-    expect(useUiStore.getState().ledgerAccountPrefixFilter).toBe("Assets:Bank:BCA");
+    await waitFor(() => {
+      expect(getRegisterSpy).toHaveBeenCalledWith("acc-bca", expect.any(Object));
+    });
+    expect(useUiStore.getState().activeAccountRegisterId).toBe("acc-bca");
   });
 
   it("enables_delete_for_unused_accounts_and_disables_for_accounts_with_postings", async () => {
@@ -824,9 +798,13 @@ describe("AccountsPage Flat Path Directory", () => {
       currencyCode: "IDR",
       description: "Unused cash drawer",
       isSystem: false,
+      isPlaceholder: false,
       isArchived: false,
+      childCount: 0,
       createdAt: "2026-03-01T00:00:00Z",
       balances: [],
+      rollupBalances: [],
+      rollupBaseTotalMinor: null,
       postingCount: 0,
       lastActivityDate: null,
     };
@@ -834,19 +812,6 @@ describe("AccountsPage Flat Path Directory", () => {
     vi.spyOn(commands, "listAccounts").mockResolvedValue({
       status: "ok",
       data: [...SAMPLE_ACCOUNTS, unusedAccount],
-    });
-    vi.spyOn(commands, "getAccountDetail").mockImplementation(async (accountId) => {
-      const target =
-        accountId === "acc-unused"
-          ? unusedAccount
-          : (SAMPLE_ACCOUNTS[0] as AccountListItem_Serialize);
-      return {
-        status: "ok",
-        data: {
-          account: target,
-          recentPostings: [],
-        },
-      };
     });
     const deleteSpy = vi
       .spyOn(commands, "deleteAccount")
@@ -859,13 +824,12 @@ describe("AccountsPage Flat Path Directory", () => {
       expect(container.querySelector('[title="Assets:Cash:Petty"]')).toBeInTheDocument();
     });
 
-    // Account with recorded postings (postingCount = 12) disables Delete Account
-    await user.click(container.querySelector('[title="Assets:Bank:BCA"]') as HTMLElement);
+    await user.click(screen.getByRole("button", { name: "Edit account Assets:Bank:BCA" }));
     const bcaDrawer = await screen.findByRole("complementary");
     expect(within(bcaDrawer).getByRole("button", { name: "Delete Account" })).toBeDisabled();
 
-    // Unused account (postingCount = 0, !isSystem) enables Delete Account with inline confirmation
-    await user.click(container.querySelector('[title="Assets:Cash:Petty"]') as HTMLElement);
+    await user.click(within(bcaDrawer).getByRole("button", { name: /close/i }));
+    await user.click(screen.getByRole("button", { name: "Edit account Assets:Cash:Petty" }));
     const unusedDrawer = await screen.findByRole("complementary");
     const deleteBtn = within(unusedDrawer).getByRole("button", { name: "Delete Account" });
     expect(deleteBtn).toBeEnabled();

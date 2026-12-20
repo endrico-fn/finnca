@@ -2,7 +2,8 @@
 
 use finnca_core::FinncaError;
 use finnca_vault::{
-    AccountDetail, AccountFilter, AccountListItem, CreateAccountInput, UpdateAccountInput,
+    AccountDetail, AccountFilter, AccountListItem, AccountRegisterFilter, AccountRegisterResponse,
+    CreateAccountInput, UpdateAccountInput,
 };
 use tauri::{AppHandle, State};
 
@@ -42,6 +43,24 @@ pub async fn get_account_detail(
     let limit = recent_limit.unwrap_or(DEFAULT_RECENT_POSTINGS_LIMIT);
     state
         .run_vault(move |manager| manager.get_account_detail(&account_id, limit))
+        .await
+}
+
+/// Fetches a checkbook-style register for `account_id` with exact chronological per-currency
+/// running balances, reconciliation summaries, and inline split details.
+///
+/// # Errors
+///
+/// Returns [`FinncaError::VaultLocked`] if locked, [`FinncaError::AccountNotFound`] if the account
+/// does not exist, or propagates currency, FX, or storage errors.
+#[tauri::command]
+pub async fn get_account_register(
+    state: State<'_, AppState>,
+    account_id: String,
+    filter: AccountRegisterFilter,
+) -> Result<AccountRegisterResponse, FinncaError> {
+    state
+        .run_vault(move |manager| manager.get_account_register(&account_id, &filter))
         .await
 }
 
@@ -98,9 +117,13 @@ pub async fn archive_account(
     state: State<'_, AppState>,
     account_id: String,
     archived: bool,
+    cascade_children: Option<bool>,
 ) -> Result<AccountListItem, FinncaError> {
+    let cascade = cascade_children.unwrap_or(false);
     let updated = state
-        .run_vault(move |manager| manager.archive_account(&account_id, archived))
+        .run_vault(move |manager| {
+            manager.archive_account_with_options(&account_id, archived, cascade)
+        })
         .await?;
     let mutation_kind = if archived {
         "account_archived"

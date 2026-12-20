@@ -5,11 +5,13 @@ use std::collections::HashSet;
 use chrono::Utc;
 use finnca_core::{
     FinncaError, JournalStatus, ReconcileState, evaluate_expression, parse_decimal_to_minor,
-    validate_iso_date,
+    validate_iso_date, validate_safe_js_minor,
 };
 use rusqlite::{Connection, OptionalExtension, TransactionBehavior, params};
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
+
+use crate::settings::{AccountingPolicy, load_settings};
 
 use super::{
     CurrencyMeta, checked_add_i64, checked_sub_i64, lookup_currency, map_sqlite_error,
@@ -185,10 +187,16 @@ pub fn complete_reconciliation(
     let evaluated = evaluate_expression(&input.statement_balance_expression)?;
     let statement_balance_minor =
         parse_decimal_to_minor(&evaluated.to_string(), acct.currency.exponent)?;
+    let _ = validate_safe_js_minor(statement_balance_minor, &input.statement_balance_expression)?;
 
     let last_reconciled_balance_minor = query_reconciled_balance_minor(&tx, &input.account_id)?;
-    let (unique_posting_ids, selected_sum) =
-        collect_and_sum_selected_postings(&tx, &input.account_id, &acct, &input.posting_ids)?;
+    let (unique_posting_ids, selected_sum) = collect_and_sum_selected_postings(
+        &tx,
+        &input.account_id,
+        &acct,
+        &statement_date,
+        &input.posting_ids,
+    )?;
 
     let selected_balance_minor = checked_add_i64(
         last_reconciled_balance_minor,
@@ -247,6 +255,7 @@ fn collect_and_sum_selected_postings(
     tx: &rusqlite::Transaction<'_>,
     account_id: &str,
     acct: &ReconcilableAccount,
+    statement_date: &str,
     posting_ids: &[String],
 ) -> Result<(Vec<String>, i64), FinncaError> {
     let mut seen_postings = HashSet::new();
@@ -259,7 +268,7 @@ fn collect_and_sum_selected_postings(
 
     let mut lookup_stmt = tx
         .prepare(
-            "SELECT p.account_id, p.currency_code, p.amount_minor, p.reconcile_state, je.status, p.entry_id
+            "SELECT p.account_id, p.currency_code, p.amount_minor, p.reconcile_state, je.status, p.entry_id, je.entry_date
              FROM postings p
              JOIN journal_entries je ON je.id = p.entry_id
              WHERE p.id = ?1",
@@ -270,7 +279,7 @@ fn collect_and_sum_selected_postings(
 
     let mut selected_sum = 0_i64;
     for posting_id in &unique_posting_ids {
-        let row_opt: Option<(String, String, i64, String, String, String)> = lookup_stmt
+        let row_opt: Option<(String, String, i64, String, String, String, String)> = lookup_stmt
             .query_row(params![posting_id], |row| {
                 Ok((
                     row.get(0)?,
@@ -279,12 +288,15 @@ fn collect_and_sum_selected_postings(
                     row.get(3)?,
                     row.get(4)?,
                     row.get(5)?,
+                    row.get(6)?,
                 ))
             })
             .optional()
             .map_err(|err| map_sqlite_error("failed to query reconciliation posting", &err))?;
 
-        let Some((p_acct_id, p_ccy, amount_minor, rec_raw, status_raw, entry_id)) = row_opt else {
+        let Some((p_acct_id, p_ccy, amount_minor, rec_raw, status_raw, entry_id, entry_date)) =
+            row_opt
+        else {
             return Err(FinncaError::StorageError {
                 message: format!("Posting not found: {posting_id}"),
             });
@@ -294,6 +306,13 @@ fn collect_and_sum_selected_postings(
             return Err(FinncaError::StorageError {
                 message: format!(
                     "Posting '{posting_id}' does not belong to account '{account_id}'"
+                ),
+            });
+        }
+        if entry_date.as_str() > statement_date {
+            return Err(FinncaError::StorageError {
+                message: format!(
+                    "Posting '{posting_id}' ({entry_date}) is dated after statement date '{statement_date}'"
                 ),
             });
         }
@@ -405,20 +424,84 @@ pub fn list_reconciliations(
     Ok(records)
 }
 
+/// Unlocks postings from a completed reconciliation session and deletes the session record.
+///
+/// Only permitted when `accounting_policy` is `FlexiblePersonal`.
+///
+/// # Errors
+///
+/// Returns [`FinncaError::ImmutableEntry`] in `StrictAudit` mode, or [`FinncaError::StorageError`]
+/// if `reconciliation_id` is missing or database updates fail.
+pub fn undo_reconciliation(
+    conn: &mut Connection,
+    reconciliation_id: &str,
+) -> Result<u32, FinncaError> {
+    let id = reconciliation_id.trim();
+    if id.is_empty() {
+        return Err(FinncaError::StorageError {
+            message: "reconciliation_id cannot be empty".to_string(),
+        });
+    }
+
+    let tx = conn
+        .transaction_with_behavior(TransactionBehavior::Immediate)
+        .map_err(|err| map_sqlite_error("failed to start undo_reconciliation transaction", &err))?;
+
+    let settings = load_settings(&tx)?;
+    if settings.accounting_policy == AccountingPolicy::StrictAudit {
+        return Err(FinncaError::ImmutableEntry {
+            entry_id: id.to_string(),
+        });
+    }
+
+    let exists: bool = tx
+        .query_row(
+            "SELECT EXISTS(SELECT 1 FROM reconciliations WHERE id = ?1)",
+            params![id],
+            |row| row.get(0),
+        )
+        .map_err(|err| map_sqlite_error("failed to verify reconciliation record", &err))?;
+    if !exists {
+        return Err(FinncaError::StorageError {
+            message: format!("Reconciliation record not found: {id}"),
+        });
+    }
+
+    let unlocked = tx
+        .execute(
+            "UPDATE postings
+             SET reconcile_state = ?1, reconciliation_id = NULL
+             WHERE reconciliation_id = ?2",
+            params![ReconcileState::Cleared.as_str(), id],
+        )
+        .map_err(|err| map_sqlite_error("failed to revert reconciled postings", &err))?;
+
+    tx.execute("DELETE FROM reconciliations WHERE id = ?1", params![id])
+        .map_err(|err| map_sqlite_error("failed to delete reconciliation record", &err))?;
+
+    tx.commit().map_err(|err| {
+        map_sqlite_error("failed to commit undo_reconciliation transaction", &err)
+    })?;
+
+    u32::try_from(unlocked).map_err(|err| FinncaError::StorageError {
+        message: format!("reverted posting count exceeds u32: {err}"),
+    })
+}
+
 fn load_reconcilable_account(
     conn: &Connection,
     account_id: &str,
 ) -> Result<ReconcilableAccount, FinncaError> {
-    let row_opt: Option<(String, Option<String>, i64)> = conn
+    let row_opt: Option<(String, Option<String>, i64, i64)> = conn
         .query_row(
-            "SELECT path, currency_code, is_system FROM accounts WHERE id = ?1",
+            "SELECT path, currency_code, is_system, is_placeholder FROM accounts WHERE id = ?1",
             params![account_id],
-            |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
+            |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?)),
         )
         .optional()
         .map_err(|err| map_sqlite_error("failed to load account for reconciliation", &err))?;
 
-    let Some((path, currency_opt, is_system_i64)) = row_opt else {
+    let Some((path, currency_opt, is_system_i64, is_placeholder_i64)) = row_opt else {
         return Err(FinncaError::AccountNotFound {
             id: account_id.to_string(),
         });
@@ -428,6 +511,12 @@ fn load_reconcilable_account(
         return Err(FinncaError::InvalidAccountPath {
             path,
             reason: "system-managed accounts cannot be reconciled".to_string(),
+        });
+    }
+    if is_placeholder_i64 != 0 {
+        return Err(FinncaError::InvalidAccountPath {
+            path,
+            reason: "placeholder group accounts cannot be reconciled".to_string(),
         });
     }
 

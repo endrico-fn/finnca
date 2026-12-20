@@ -13,7 +13,7 @@ use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
 pub use backup::export_encrypted_backup;
-pub use export::export_ledger;
+pub use export::{export_ledger, export_ledger_range};
 pub use import::{execute_import, preview_import};
 
 /// Supported external ledger import file formats.
@@ -56,6 +56,12 @@ pub struct CsvColumnMapping {
     pub has_header: bool,
     /// Optional single-character delimiter (defaults to `","`; supports `"\t"` / `"\\t"`).
     pub delimiter: Option<String>,
+    /// Optional explicit date order hint (`"Auto"`, `"YYYY-MM-DD"`, `"MM/DD/YYYY"`, `"DD/MM/YYYY"`).
+    #[serde(default)]
+    pub date_format: Option<String>,
+    /// Optional explicit decimal separator (`"."` or `","`).
+    #[serde(default)]
+    pub decimal_separator: Option<String>,
 }
 
 /// Input payload for [`preview_import`].

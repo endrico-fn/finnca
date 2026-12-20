@@ -12,7 +12,6 @@ import {
   TabsList,
   TabsTrigger,
 } from "@/components/ui";
-import { getTodayIsoDate } from "@/features/accounts/accountMeta";
 import { accountListQueryKey } from "@/features/accounts/queryKeys";
 import {
   type CurrencyDef,
@@ -22,6 +21,8 @@ import {
 } from "@/lib/bindings";
 import { cn } from "@/lib/cn";
 import { currenciesCatalogQueryKey, fetchCurrenciesFromIpc } from "@/lib/currencies";
+import { getTodayIsoDate } from "@/lib/dates";
+import { isEditableKeyboardTarget } from "@/lib/dom";
 import { formatFinncaError } from "@/lib/format";
 import { queryClient as sharedQueryClient } from "@/lib/queryClient";
 import { useSessionStore } from "@/stores/sessionStore";
@@ -30,20 +31,6 @@ import { type QuickDraftSeed, QuickInputBar } from "./QuickInputBar";
 import { tagsQueryKey, vaultSettingsQueryKey } from "./queryKeys";
 import { type SplitDraftSeed, SplitJournalComposer } from "./SplitJournalComposer";
 import { formatMinorBigIntDecimal } from "./splitMath";
-
-function isEditableKeyboardTarget(target: EventTarget | null): boolean {
-  if (!(target instanceof HTMLElement)) {
-    return false;
-  }
-  if (target.isContentEditable) {
-    return true;
-  }
-  const tagName = target.tagName;
-  if (tagName === "INPUT" || tagName === "TEXTAREA" || tagName === "SELECT") {
-    return true;
-  }
-  return Boolean(target.closest('[contenteditable="true"], [role="textbox"]'));
-}
 
 function buildQuickDraftFromEntry(
   entry: LedgerEntryDetail_Serialize,
@@ -117,10 +104,6 @@ function buildSplitDraftFromEntry(
   };
 }
 
-/**
- * Global floating journal entry composer modal supporting both Quick Entry and
- * multi-line Split Journal capture from any workbench route without navigation.
- */
 export function NewEntryModal() {
   const status = useSessionStore((state) => state.status);
   const session = useSessionStore((state) => state.session);
@@ -146,7 +129,6 @@ export function NewEntryModal() {
   const [splitDraftSeed, setSplitDraftSeed] = useState<SplitDraftSeed | null>(null);
   const [quickFocusNonce, setQuickFocusNonce] = useState(0);
 
-  // Reset sticky keepOpen preference when switching vaults while unlocked
   const lastVaultIdRef = useRef(vaultId);
   useEffect(() => {
     if (lastVaultIdRef.current !== vaultId) {
@@ -214,7 +196,6 @@ export function NewEntryModal() {
     activeQueryClient,
   );
 
-  // Initialize mode & draft seeds each time the composer opens (tracked by nonce)
   useEffect(() => {
     if (!entryComposerOpen) {
       setQuickDraftSeed(null);
@@ -269,7 +250,6 @@ export function NewEntryModal() {
     settingsQuery.data?.defaultEntryMode,
   ]);
 
-  // Apply default entry mode once settings hydrate if the user hasn't manually switched
   useEffect(() => {
     if (
       entryComposerOpen &&
@@ -290,7 +270,6 @@ export function NewEntryModal() {
     settingsQuery.data?.defaultEntryMode,
   ]);
 
-  // Shift+J mode toggle inside the open modal (when not editing and outside text inputs)
   useEffect(() => {
     if (!entryComposerOpen || editingEntry) {
       return;
@@ -421,7 +400,6 @@ export function NewEntryModal() {
         <DialogBody className="min-h-0 flex-1 overflow-y-auto px-5 py-4">
           {showSplitComposer ? (
             <SplitJournalComposer
-              embedded
               accounts={accounts}
               currencies={currencies}
               currencyByCode={currencyByCode}
@@ -430,16 +408,11 @@ export function NewEntryModal() {
               editingEntry={editingEntry}
               initialDraft={splitDraftSeed}
               onDraftConsumed={consumeSplitDraft}
-              onSwitchToQuick={() => {
-                setHasUserSelectedMode(true);
-                setComposerMode("quick");
-              }}
               onSaved={handleSaved}
               onCancelEdit={closeEntryComposer}
             />
           ) : (
             <QuickInputBar
-              embedded
               accounts={accounts}
               currencies={currencies}
               currencyByCode={currencyByCode}
@@ -448,10 +421,6 @@ export function NewEntryModal() {
               focusNonce={quickFocusNonce}
               initialDraft={quickDraftSeed}
               onDraftConsumed={consumeQuickDraft}
-              onSwitchToSplit={() => {
-                setHasUserSelectedMode(true);
-                setComposerMode("split");
-              }}
               onSaved={handleSaved}
             />
           )}

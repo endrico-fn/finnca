@@ -4,11 +4,23 @@ import {
   observeElementRect as defaultObserveElementRect,
   useVirtualizer,
 } from "@tanstack/react-virtual";
-import { BookOpen, Check, ChevronLeft, ChevronRight, Lock } from "lucide-react";
-import { type KeyboardEvent, useMemo, useRef } from "react";
-import { AccountPathDisplay, Badge, type BadgeTone, Button, Panel } from "@/components/ui";
-import type { JournalStatus, LedgerEntryRow } from "@/lib/bindings";
+import { BookOpen, Check, Lock, Tags } from "lucide-react";
+import { type KeyboardEvent, useMemo, useRef, useState } from "react";
+import {
+  AccountPathDisplay,
+  AlertBanner,
+  Badge,
+  type BadgeTone,
+  Button,
+  EmptyState,
+  LoadingState,
+  Panel,
+  TablePagination,
+  TagInput,
+} from "@/components/ui";
+import type { JournalStatus, LedgerEntryRow, TagItem } from "@/lib/bindings";
 import { cn } from "@/lib/cn";
+import { formatDisplayDate } from "@/lib/dates";
 import { formatMinorMoney } from "@/lib/format";
 import { useUiStore } from "@/stores/uiStore";
 
@@ -27,6 +39,9 @@ export interface LedgerTableProps {
   onToggleSelectAllPage: (checked: boolean) => void;
   onClearSelection: () => void;
   onBulkReconcile: (targetState: "Cleared" | "Uncleared") => Promise<void>;
+  onBulkPostDrafts?: () => Promise<void>;
+  onBulkTagEntries?: (tagNames: string[], replaceExisting: boolean) => Promise<void>;
+  tagSuggestions?: readonly TagItem[];
   isBulkMutating: boolean;
   onSelectEntry: (entryId: string) => void;
   onPageChange: (nextOffset: number) => void;
@@ -35,7 +50,7 @@ export interface LedgerTableProps {
 }
 
 const GRID_COLUMNS =
-  "36px 96px minmax(180px, 1.8fr) minmax(210px, 2.2fr) minmax(110px, 1fr) 152px 132px";
+  "36px 104px minmax(180px, 1.8fr) minmax(210px, 2.2fr) minmax(110px, 1fr) 152px 132px";
 const FALLBACK_VIEWPORT_RECT = { width: 960, height: 520 };
 
 const STATUS_META: Record<JournalStatus, { label: string; tone: BadgeTone; muted?: boolean }> = {
@@ -50,11 +65,6 @@ const ledgerTableFeatures = tableFeatures({
 
 const columnHelper = createColumnHelper<typeof ledgerTableFeatures, LedgerEntryRow>();
 
-/**
- * High-density virtualized double-entry ledger table using TanStack Table v9,
- * TanStack Virtual v3, multi-row clearing actions, keyboard navigation, and
- * Privacy Mode masking.
- */
 export function LedgerTable({
   items,
   totalCount,
@@ -70,6 +80,9 @@ export function LedgerTable({
   onToggleSelectAllPage,
   onClearSelection,
   onBulkReconcile,
+  onBulkPostDrafts,
+  onBulkTagEntries,
+  tagSuggestions = [],
   isBulkMutating,
   onSelectEntry,
   onPageChange,
@@ -77,9 +90,18 @@ export function LedgerTable({
   onResetFilters,
 }: LedgerTableProps) {
   const privacyMode = useUiStore((state) => state.privacyMode);
+  const dateFormat = useUiStore((state) => state.dateFormat);
+  const density = useUiStore((state) => state.density);
   const scrollContainerRef = useRef<HTMLDivElement>(null);
+  const [bulkTagOpen, setBulkTagOpen] = useState(false);
+  const [bulkTags, setBulkTags] = useState<string[]>([]);
+  const [replaceBulkTags, setReplaceBulkTags] = useState(false);
 
   const selectedSet = useMemo(() => new Set(selectedEntryIds), [selectedEntryIds]);
+  const selectedDraftCount = useMemo(
+    () => items.filter((item) => selectedSet.has(item.id) && item.status === "Draft").length,
+    [items, selectedSet],
+  );
   const allPageSelected = items.length > 0 && items.every((entry) => selectedSet.has(entry.id));
 
   const columns = useMemo(
@@ -120,7 +142,7 @@ export function LedgerTable({
           header: "Date",
           cell: (info) => (
             <span className="font-mono text-xs text-ink-secondary tabular-nums">
-              {info.getValue()}
+              {formatDisplayDate(info.getValue(), dateFormat)}
             </span>
           ),
         }),
@@ -279,7 +301,14 @@ export function LedgerTable({
           },
         }),
       ]),
-    [allPageSelected, onToggleSelectAllPage, onToggleSelectRow, privacyMode, selectedSet],
+    [
+      allPageSelected,
+      dateFormat,
+      onToggleSelectAllPage,
+      onToggleSelectRow,
+      privacyMode,
+      selectedSet,
+    ],
   );
 
   const table = useTable({
@@ -315,7 +344,8 @@ export function LedgerTable({
       }
       const hasSubline =
         entry.payee.trim().length > 0 && entry.payee.trim() !== entry.description.trim();
-      return 48 + (hasSubline ? 14 : 0);
+      const extraPadding = density === "Comfortable" ? 6 : 0;
+      return 48 + extraPadding + (hasSubline ? 14 : 0);
     },
     overscan: 8,
   });
@@ -367,56 +397,33 @@ export function LedgerTable({
     totalCount > 0 && offset >= totalCount
       ? Math.floor((totalCount - 1) / Math.max(1, limit)) * Math.max(1, limit)
       : offset;
-  const rangeStart = totalCount === 0 || items.length === 0 ? 0 : effectiveOffset + 1;
-  const rangeEnd = items.length === 0 ? 0 : Math.min(effectiveOffset + items.length, totalCount);
-  const canPrev = effectiveOffset > 0;
-  const canNext = items.length > 0 && effectiveOffset + items.length < totalCount;
-
   return (
     <Panel className="relative flex min-h-0 flex-1 flex-col overflow-hidden">
       {isError ? (
-        <div
-          role="alert"
-          className="flex items-center justify-between gap-3 bg-negative-subtle px-4 py-3 text-xs text-negative"
-        >
-          <span>{errorMessage || "Failed to load ledger entries."}</span>
-          <Button size="xs" variant="secondary" onClick={onRetry}>
-            Retry
-          </Button>
-        </div>
+        <AlertBanner tone="negative" borderless onRetry={onRetry}>
+          {errorMessage || "Failed to load ledger entries."}
+        </AlertBanner>
       ) : isLoading ? (
-        <div className="flex min-h-[240px] flex-1 items-center justify-center px-4 py-12 text-center font-mono text-xs text-ink-muted">
-          Loading double-entry journal...
-        </div>
+        <LoadingState label="Loading double-entry journal..." />
       ) : items.length === 0 ? (
-        <div className="flex min-h-[240px] flex-1 flex-col items-center justify-center px-6 py-12 text-center">
-          <BookOpen
-            aria-hidden="true"
-            className="mb-2.5 h-5 w-5 text-ink-muted"
-            strokeWidth={1.5}
-          />
-          <p className="text-xs font-medium text-ink">
-            {hasActiveFilters
-              ? "No entries match the active filters"
-              : "No journal entries recorded"}
-          </p>
-          <p className="mt-1 max-w-sm text-[11px] text-ink-muted">
-            {hasActiveFilters
+        <EmptyState
+          icon={<BookOpen aria-hidden="true" className="h-5 w-5" strokeWidth={1.5} />}
+          title={
+            hasActiveFilters ? "No entries match the active filters" : "No journal entries recorded"
+          }
+          description={
+            hasActiveFilters
               ? "Try resetting your search terms, date bounds, or path prefix filter."
-              : "Press N or click + New Entry to capture your first double-entry journal posting."}
-          </p>
-          {hasActiveFilters && (
-            <Button
-              type="button"
-              variant="secondary"
-              size="sm"
-              className="mt-4"
-              onClick={onResetFilters}
-            >
-              Reset Filters
-            </Button>
-          )}
-        </div>
+              : "Press N or click + New Entry to capture your first double-entry journal posting."
+          }
+          action={
+            hasActiveFilters ? (
+              <Button type="button" variant="secondary" size="sm" onClick={onResetFilters}>
+                Reset Filters
+              </Button>
+            ) : undefined
+          }
+        />
       ) : (
         <div ref={scrollContainerRef} className="min-h-[240px] flex-1 overflow-auto">
           <table className="grid w-full min-w-[900px] border-collapse text-left">
@@ -489,7 +496,7 @@ export function LedgerTable({
                         <td
                           key={cell.id}
                           className={cn(
-                            "min-w-0 px-2.5 py-2",
+                            "min-w-0 px-[var(--space-cell-x)] py-[var(--space-cell-y)]",
                             align === "right" && "text-right",
                             align === "center" && "text-center",
                           )}
@@ -509,79 +516,127 @@ export function LedgerTable({
       {selectedEntryIds.length > 0 && (
         <section
           aria-label="Bulk ledger actions"
-          className="flex shrink-0 flex-wrap items-center justify-between gap-3 border-t border-accent-border bg-elevated px-3.5 py-2"
+          className="flex shrink-0 flex-col gap-2 border-t border-accent-border bg-elevated px-3.5 py-2"
         >
-          <div className="flex items-center gap-2">
-            <Badge tone="accent" mono size="xs">
-              {selectedEntryIds.length} selected
-            </Badge>
-            <span className="text-[11px] text-ink-muted">
-              Update statement clearing state on non-reconciled postings
-            </span>
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div className="flex items-center gap-2">
+              <Badge tone="accent" mono size="xs">
+                {selectedEntryIds.length} selected
+              </Badge>
+              <span className="text-[11px] text-ink-muted">
+                Bulk-post drafts, apply tags, or update statement clearing state
+              </span>
+            </div>
+
+            <div className="flex flex-wrap items-center gap-1.5">
+              {selectedDraftCount > 0 && onBulkPostDrafts && (
+                <Button
+                  type="button"
+                  variant="primary"
+                  size="xs"
+                  loading={isBulkMutating}
+                  onClick={() => void onBulkPostDrafts()}
+                >
+                  Post Drafts ({selectedDraftCount})
+                </Button>
+              )}
+              {onBulkTagEntries && (
+                <Button
+                  type="button"
+                  variant={bulkTagOpen ? "primary" : "secondary"}
+                  size="xs"
+                  leftIcon={<Tags className="h-3 w-3" />}
+                  disabled={isBulkMutating}
+                  onClick={() => setBulkTagOpen((prev) => !prev)}
+                >
+                  Tag Selected
+                </Button>
+              )}
+              <Button
+                type="button"
+                variant="secondary"
+                size="xs"
+                loading={isBulkMutating}
+                onClick={() => void onBulkReconcile("Cleared")}
+              >
+                Mark Cleared
+              </Button>
+              <Button
+                type="button"
+                variant="secondary"
+                size="xs"
+                loading={isBulkMutating}
+                onClick={() => void onBulkReconcile("Uncleared")}
+              >
+                Mark Uncleared
+              </Button>
+              <Button
+                type="button"
+                variant="ghost"
+                size="xs"
+                disabled={isBulkMutating}
+                onClick={() => {
+                  setBulkTagOpen(false);
+                  setBulkTags([]);
+                  onClearSelection();
+                }}
+              >
+                Clear Selection
+              </Button>
+            </div>
           </div>
 
-          <div className="flex items-center gap-1.5">
-            <Button
-              type="button"
-              variant="secondary"
-              size="xs"
-              loading={isBulkMutating}
-              onClick={() => void onBulkReconcile("Cleared")}
-            >
-              Mark Cleared
-            </Button>
-            <Button
-              type="button"
-              variant="secondary"
-              size="xs"
-              loading={isBulkMutating}
-              onClick={() => void onBulkReconcile("Uncleared")}
-            >
-              Mark Uncleared
-            </Button>
-            <Button
-              type="button"
-              variant="ghost"
-              size="xs"
-              disabled={isBulkMutating}
-              onClick={onClearSelection}
-            >
-              Clear Selection
-            </Button>
-          </div>
+          {bulkTagOpen && onBulkTagEntries && (
+            <div className="flex flex-wrap items-center gap-2 border-t border-hairline pt-2">
+              <div className="min-w-[220px] flex-1">
+                <TagInput
+                  id="bulk-ledger-tags"
+                  ariaLabel="Bulk entry tags"
+                  value={bulkTags}
+                  onChange={setBulkTags}
+                  suggestions={tagSuggestions}
+                  placeholder="Add #tags to apply..."
+                  disabled={isBulkMutating}
+                />
+              </div>
+              <label className="inline-flex cursor-pointer items-center gap-1.5 text-[11px] text-ink-secondary">
+                <input
+                  type="checkbox"
+                  checked={replaceBulkTags}
+                  onChange={(event) => setReplaceBulkTags(event.target.checked)}
+                  disabled={isBulkMutating}
+                  className="h-3.5 w-3.5 rounded-xs border-hairline-strong bg-surface accent-accent"
+                />
+                <span>Replace existing</span>
+              </label>
+              <Button
+                type="button"
+                variant="primary"
+                size="xs"
+                disabled={bulkTags.length === 0 && !replaceBulkTags}
+                loading={isBulkMutating}
+                onClick={async () => {
+                  await onBulkTagEntries(bulkTags, replaceBulkTags);
+                  setBulkTags([]);
+                  setBulkTagOpen(false);
+                }}
+              >
+                Apply Tags
+              </Button>
+            </div>
+          )}
         </section>
       )}
 
-      <footer className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-t border-hairline bg-surface px-3.5 py-2 text-[11px] text-ink-muted">
-        <span className="font-mono tabular-nums">
-          {totalCount === 0 || items.length === 0
-            ? `Showing 0 of ${totalCount} entries`
-            : `Showing ${rangeStart}–${rangeEnd} of ${totalCount} entries`}
-        </span>
-
-        <div className="flex items-center gap-1.5">
-          <Button
-            type="button"
-            variant="secondary"
-            size="xs"
-            leftIcon={<ChevronLeft className="h-3 w-3" />}
-            disabled={!canPrev || isLoading}
-            onClick={() => onPageChange(Math.max(0, effectiveOffset - limit))}
-          >
-            Previous
-          </Button>
-          <Button
-            type="button"
-            variant="secondary"
-            size="xs"
-            rightIcon={<ChevronRight className="h-3 w-3" />}
-            disabled={!canNext || isLoading}
-            onClick={() => onPageChange(effectiveOffset + limit)}
-          >
-            Next
-          </Button>
-        </div>
-      </footer>
+      <TablePagination
+        totalCount={totalCount}
+        limit={limit}
+        offset={effectiveOffset}
+        itemCount={items.length}
+        noun="entries"
+        isLoading={isLoading}
+        onPageChange={onPageChange}
+      />
     </Panel>
   );
 }
