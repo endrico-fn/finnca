@@ -22,6 +22,7 @@ import { commands } from "@/lib/bindings";
 import { CURRENCIES_QUERY_KEY } from "@/lib/currencies";
 import { formatFinncaError } from "@/lib/format";
 import { queryClient } from "@/lib/queryClient";
+import { REPORTS_QUERY_KEY } from "@/lib/queryKeys";
 import { useUiStore } from "@/stores/uiStore";
 
 export interface AddCustomCurrencyModalProps {
@@ -103,7 +104,7 @@ export function AddCustomCurrencyModal({ open, onOpenChange }: AddCustomCurrency
       await Promise.all([
         queryClient.invalidateQueries({ queryKey: CURRENCIES_QUERY_KEY }),
         queryClient.invalidateQueries({ queryKey: FX_QUERY_KEY }),
-        queryClient.invalidateQueries({ queryKey: ["reports"] }),
+        queryClient.invalidateQueries({ queryKey: REPORTS_QUERY_KEY }),
       ]);
 
       pushToast({

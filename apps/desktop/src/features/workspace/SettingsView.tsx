@@ -13,6 +13,13 @@ import { isValidIsoDate } from "@/lib/dates";
 import { formatFinncaError } from "@/lib/format";
 import { applyDensityPreference, applyMotionPreference } from "@/lib/preferences";
 import { queryClient } from "@/lib/queryClient";
+import {
+  ACCOUNTS_QUERY_KEY,
+  CURRENCIES_QUERY_KEY,
+  FX_QUERY_KEY,
+  PLANNING_QUERY_KEY,
+  REPORTS_QUERY_KEY,
+} from "@/lib/queryKeys";
 import { useSessionStore } from "@/stores/sessionStore";
 import { useUiStore } from "@/stores/uiStore";
 import { AuditLogPanel } from "./AuditLogPanel";
@@ -125,11 +132,11 @@ export function SettingsView() {
 
       queryClient.setQueryData(settingsKey, result.data);
       await Promise.all([
-        queryClient.invalidateQueries({ queryKey: ["reports"] }),
-        queryClient.invalidateQueries({ queryKey: ["fx"] }),
-        queryClient.invalidateQueries({ queryKey: ["currencies"] }),
-        queryClient.invalidateQueries({ queryKey: ["accounts"] }),
-        queryClient.invalidateQueries({ queryKey: ["planning"] }),
+        queryClient.invalidateQueries({ queryKey: REPORTS_QUERY_KEY }),
+        queryClient.invalidateQueries({ queryKey: FX_QUERY_KEY }),
+        queryClient.invalidateQueries({ queryKey: CURRENCIES_QUERY_KEY }),
+        queryClient.invalidateQueries({ queryKey: ACCOUNTS_QUERY_KEY }),
+        queryClient.invalidateQueries({ queryKey: PLANNING_QUERY_KEY }),
       ]);
       setDraft(result.data);
       setLockDateInput(result.data.lockBeforeDate ?? "");

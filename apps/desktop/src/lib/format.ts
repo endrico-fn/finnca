@@ -1,4 +1,5 @@
 import type { FinncaError } from "@/lib/bindings";
+import { clampExponent, groupThousands, isTightCurrencySymbol, PRIVACY_MASK } from "@/lib/money";
 
 export interface FormatMoneyOptions {
   showSign?: boolean;
@@ -9,17 +10,6 @@ export interface SplitAccountPathResult {
   root: string;
   middle: string[];
   leaf: string;
-}
-
-const PRIVACY_MASK = "••••••";
-const MAX_EXPONENT = 8;
-
-function isTightCurrencySymbol(symbol: string): boolean {
-  return symbol.length === 1 && !/[A-Za-z0-9]/.test(symbol);
-}
-
-function groupThousands(digits: string): string {
-  return digits.replace(/\B(?=(\d{3})+(?!\d))/g, ",");
 }
 
 export function formatMinorMoney(
@@ -36,7 +26,7 @@ export function formatMinorMoney(
     return "—";
   }
 
-  const safeExponent = Math.max(0, Math.min(MAX_EXPONENT, Math.trunc(exponent)));
+  const safeExponent = clampExponent(exponent);
   const minor = BigInt(Math.trunc(amountMinor));
   const isNegative = minor < 0n;
   const isPositive = minor > 0n;

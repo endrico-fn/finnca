@@ -1,18 +1,16 @@
 import type { ComboboxOption } from "@/components/ui";
+import { expectOk } from "@/lib/api";
 import { type CurrencyDef, commands } from "@/lib/bindings";
-import { formatFinncaError } from "@/lib/format";
+import { CURRENCIES_QUERY_KEY } from "@/lib/queryKeys";
 
-export const CURRENCIES_QUERY_KEY = ["currencies"] as const;
+export { CURRENCIES_QUERY_KEY };
 
 export const currenciesCatalogQueryKey = (vaultId: string | null | undefined) =>
-  ["currencies", "catalog", vaultId ?? null] as const;
+  [...CURRENCIES_QUERY_KEY, "catalog", vaultId ?? null] as const;
 
 export async function fetchCurrenciesFromIpc(): Promise<CurrencyDef[]> {
   const result = await commands.listCurrencies();
-  if (result.status === "error") {
-    throw new Error(formatFinncaError(result.error));
-  }
-  return result.data;
+  return expectOk(result);
 }
 
 export function toCurrencyComboboxOptions(currencies: readonly CurrencyDef[]): ComboboxOption[] {

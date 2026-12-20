@@ -1,4 +1,6 @@
-export const REPORTS_QUERY_KEY = ["reports"] as const;
+import { REPORTS_QUERY_KEY } from "@/lib/queryKeys";
+
+export { REPORTS_QUERY_KEY };
 
 export const incomeStatementQueryKey = (
   vaultId: string | null | undefined,

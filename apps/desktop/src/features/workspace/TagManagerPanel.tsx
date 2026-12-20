@@ -23,7 +23,7 @@ import { useVaultTags } from "@/hooks/useVaultQueries";
 import { commands, type TagItem } from "@/lib/bindings";
 import { formatFinncaError } from "@/lib/format";
 import { queryClient } from "@/lib/queryClient";
-import { TAGS_QUERY_KEY } from "@/lib/queryKeys";
+import { REPORTS_QUERY_KEY, RULES_QUERY_KEY, TAGS_QUERY_KEY } from "@/lib/queryKeys";
 import { useUiStore } from "@/stores/uiStore";
 
 const COLOR_TOKENS = ["accent", "info", "warning", "negative", "neutral"] as const;
@@ -47,8 +47,8 @@ export function TagManagerPanel() {
     await Promise.all([
       queryClient.invalidateQueries({ queryKey: TAGS_QUERY_KEY }),
       queryClient.invalidateQueries({ queryKey: LEDGER_QUERY_KEY }),
-      queryClient.invalidateQueries({ queryKey: ["rules"] }),
-      queryClient.invalidateQueries({ queryKey: ["reports"] }),
+      queryClient.invalidateQueries({ queryKey: RULES_QUERY_KEY }),
+      queryClient.invalidateQueries({ queryKey: REPORTS_QUERY_KEY }),
     ]);
   };
 

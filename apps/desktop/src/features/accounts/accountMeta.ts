@@ -1,6 +1,7 @@
 import type { BadgeTone } from "@/components/ui";
 import type { AccountType, CurrencyBalance, CurrencyDef } from "@/lib/bindings";
 import { formatMinorMoney } from "@/lib/format";
+import { clampExponent } from "@/lib/money";
 
 export type UserAccountType = Exclude<AccountType, "Trading">;
 
@@ -204,7 +205,7 @@ export function computeSortableBalanceValue(
       hasBaseComparable = true;
       baseMinorTotal += balance.amountMinor;
     } else {
-      const safeExponent = Math.max(0, Math.min(8, Math.trunc(balance.exponent)));
+      const safeExponent = clampExponent(balance.exponent);
       unconvertedMajorTotal += balance.amountMinor / 10 ** safeExponent;
       unconvertedCodes.push(balance.currencyCode);
     }

@@ -1,4 +1,6 @@
-export const ACCOUNTS_QUERY_KEY = ["accounts"] as const;
+import { ACCOUNTS_QUERY_KEY, RECONCILIATION_QUERY_KEY } from "@/lib/queryKeys";
+
+export { ACCOUNTS_QUERY_KEY, RECONCILIATION_QUERY_KEY };
 
 export const accountListQueryKey = (
   vaultId: string | null | undefined,
@@ -14,8 +16,6 @@ export const accountRegisterQueryKey = (
   accountId: string,
   filter: unknown,
 ) => ["accounts", "register", vaultId ?? null, accountId, filter] as const;
-
-export const RECONCILIATION_QUERY_KEY = ["reconciliation"] as const;
 
 export const reconciliationSessionQueryKey = (
   vaultId: string | null | undefined,

@@ -1,6 +1,8 @@
 import type { FxRateFilter_Serialize } from "@/lib/bindings";
 
-export const FX_QUERY_KEY = ["fx"] as const;
+import { FX_QUERY_KEY } from "@/lib/queryKeys";
+
+export { FX_QUERY_KEY };
 
 export const allCurrenciesQueryKey = (vaultId: string | null | undefined) =>
   ["currencies", "all", vaultId ?? null] as const;

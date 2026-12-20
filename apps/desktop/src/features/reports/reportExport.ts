@@ -7,6 +7,7 @@ import type {
   TrialBalanceReport,
   VisualAnalyticsReport_Serialize,
 } from "@/lib/bindings";
+import { clampExponent } from "@/lib/money";
 
 export type ReportExportPayload =
   | { kind: "income"; data: IncomeStatementReport_Serialize }
@@ -16,13 +17,11 @@ export type ReportExportPayload =
   | { kind: "trial"; data: TrialBalanceReport }
   | { kind: "analytics"; data: VisualAnalyticsReport_Serialize };
 
-const MAX_EXPONENT = 8;
-
 export function formatMinorPlainDecimal(minor: number, exponent: number): string {
   if (!Number.isFinite(minor)) {
     return "0";
   }
-  const safeExp = Math.max(0, Math.min(MAX_EXPONENT, Math.trunc(exponent)));
+  const safeExp = clampExponent(exponent);
   const raw = BigInt(Math.trunc(minor));
   const negative = raw < 0n;
   const abs = negative ? -raw : raw;

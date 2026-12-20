@@ -1,4 +1,6 @@
-export const PLANNING_QUERY_KEY = ["planning"] as const;
+import { PLANNING_QUERY_KEY } from "@/lib/queryKeys";
+
+export { PLANNING_QUERY_KEY };
 
 export const budgetsQueryKey = (vaultId: string | null | undefined, asOfDate: string | null) =>
   ["planning", "budgets", vaultId ?? null, asOfDate] as const;

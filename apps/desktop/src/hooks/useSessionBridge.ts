@@ -10,7 +10,11 @@ import { commands, events, type LedgerMutated } from "@/lib/bindings";
 import { clearSessionOnLock, queryClient } from "@/lib/queryClient";
 import {
   AUDIT_LOGS_QUERY_KEY,
+  CURRENCIES_QUERY_KEY,
+  FX_QUERY_KEY,
   PAYEES_QUERY_KEY,
+  REPORTS_QUERY_KEY,
+  RULES_QUERY_KEY,
   TAGS_QUERY_KEY,
   VAULT_SETTINGS_QUERY_KEY,
   VAULT_TELEMETRY_QUERY_KEY,
@@ -29,15 +33,15 @@ function invalidateForLedgerMutation(payload: LedgerMutated): void {
   void queryClient.invalidateQueries({ queryKey: AUDIT_LOGS_QUERY_KEY });
 
   if (kind.startsWith("rule_")) {
-    void queryClient.invalidateQueries({ queryKey: ["rules"] });
+    void queryClient.invalidateQueries({ queryKey: RULES_QUERY_KEY });
     return;
   }
 
   if (kind.startsWith("tag")) {
     void queryClient.invalidateQueries({ queryKey: TAGS_QUERY_KEY });
     void queryClient.invalidateQueries({ queryKey: LEDGER_QUERY_KEY });
-    void queryClient.invalidateQueries({ queryKey: ["rules"] });
-    void queryClient.invalidateQueries({ queryKey: ["reports"] });
+    void queryClient.invalidateQueries({ queryKey: RULES_QUERY_KEY });
+    void queryClient.invalidateQueries({ queryKey: REPORTS_QUERY_KEY });
     return;
   }
 
@@ -46,7 +50,7 @@ function invalidateForLedgerMutation(payload: LedgerMutated): void {
     (kind.startsWith("scheduled_") && kind !== "scheduled_posted")
   ) {
     void queryClient.invalidateQueries({ queryKey: PLANNING_QUERY_KEY });
-    void queryClient.invalidateQueries({ queryKey: ["overview"] });
+    void queryClient.invalidateQueries({ queryKey: REPORTS_QUERY_KEY });
     return;
   }
 
@@ -54,20 +58,18 @@ function invalidateForLedgerMutation(payload: LedgerMutated): void {
     void queryClient.invalidateQueries({ queryKey: VAULT_SETTINGS_QUERY_KEY });
     void queryClient.invalidateQueries({ queryKey: ACCOUNTS_QUERY_KEY });
     void queryClient.invalidateQueries({ queryKey: PLANNING_QUERY_KEY });
-    void queryClient.invalidateQueries({ queryKey: ["overview"] });
-    void queryClient.invalidateQueries({ queryKey: ["reports"] });
-    void queryClient.invalidateQueries({ queryKey: ["fx"] });
-    void queryClient.invalidateQueries({ queryKey: ["currencies"] });
+    void queryClient.invalidateQueries({ queryKey: REPORTS_QUERY_KEY });
+    void queryClient.invalidateQueries({ queryKey: FX_QUERY_KEY });
+    void queryClient.invalidateQueries({ queryKey: CURRENCIES_QUERY_KEY });
     return;
   }
 
   if (kind.startsWith("currency_") || kind.startsWith("fx_rate_")) {
-    void queryClient.invalidateQueries({ queryKey: ["currencies"] });
-    void queryClient.invalidateQueries({ queryKey: ["fx"] });
+    void queryClient.invalidateQueries({ queryKey: CURRENCIES_QUERY_KEY });
+    void queryClient.invalidateQueries({ queryKey: FX_QUERY_KEY });
     void queryClient.invalidateQueries({ queryKey: ACCOUNTS_QUERY_KEY });
     void queryClient.invalidateQueries({ queryKey: PLANNING_QUERY_KEY });
-    void queryClient.invalidateQueries({ queryKey: ["overview"] });
-    void queryClient.invalidateQueries({ queryKey: ["reports"] });
+    void queryClient.invalidateQueries({ queryKey: REPORTS_QUERY_KEY });
     return;
   }
 
@@ -76,9 +78,8 @@ function invalidateForLedgerMutation(payload: LedgerMutated): void {
   void queryClient.invalidateQueries({ queryKey: PLANNING_QUERY_KEY });
   void queryClient.invalidateQueries({ queryKey: TAGS_QUERY_KEY });
   void queryClient.invalidateQueries({ queryKey: PAYEES_QUERY_KEY });
-  void queryClient.invalidateQueries({ queryKey: ["overview"] });
-  void queryClient.invalidateQueries({ queryKey: ["reports"] });
-  void queryClient.invalidateQueries({ queryKey: ["fx"] });
+  void queryClient.invalidateQueries({ queryKey: REPORTS_QUERY_KEY });
+  void queryClient.invalidateQueries({ queryKey: FX_QUERY_KEY });
 
   if (payload.affectedAccounts.length > 0 && vaultId) {
     for (const accountId of payload.affectedAccounts) {

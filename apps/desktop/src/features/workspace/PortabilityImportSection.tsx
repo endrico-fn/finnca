@@ -30,6 +30,7 @@ import {
 import { currenciesCatalogQueryKey, fetchCurrenciesFromIpc } from "@/lib/currencies";
 import { formatFinncaError } from "@/lib/format";
 import { queryClient } from "@/lib/queryClient";
+import { REPORTS_QUERY_KEY } from "@/lib/queryKeys";
 import { useSessionStore } from "@/stores/sessionStore";
 import { useUiStore } from "@/stores/uiStore";
 import {
@@ -253,7 +254,7 @@ export function PortabilityImportSection() {
         queryClient.invalidateQueries({ queryKey: ACCOUNTS_QUERY_KEY }),
         queryClient.invalidateQueries({ queryKey: TAGS_QUERY_KEY }),
         queryClient.invalidateQueries({ queryKey: PLANNING_QUERY_KEY }),
-        queryClient.invalidateQueries({ queryKey: ["reports"] }),
+        queryClient.invalidateQueries({ queryKey: REPORTS_QUERY_KEY }),
       ]);
 
       pushToast({

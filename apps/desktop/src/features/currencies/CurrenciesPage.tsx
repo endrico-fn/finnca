@@ -15,6 +15,7 @@ import { commands, type FxRateFilter_Serialize, type FxRateRecord } from "@/lib/
 import { currenciesCatalogQueryKey, fetchCurrenciesFromIpc } from "@/lib/currencies";
 import { formatFinncaError } from "@/lib/format";
 import { queryClient } from "@/lib/queryClient";
+import { REPORTS_QUERY_KEY } from "@/lib/queryKeys";
 import { useSessionStore } from "@/stores/sessionStore";
 import { useUiStore } from "@/stores/uiStore";
 import { AddCustomCurrencyModal } from "./AddCustomCurrencyModal";
@@ -121,7 +122,7 @@ export function CurrenciesPage({ baseCurrency: propBaseCurrency }: CurrenciesPag
     onSuccess: async () => {
       await Promise.all([
         queryClient.invalidateQueries({ queryKey: FX_QUERY_KEY }),
-        queryClient.invalidateQueries({ queryKey: ["reports"] }),
+        queryClient.invalidateQueries({ queryKey: REPORTS_QUERY_KEY }),
       ]);
       setConfirmDeleteRate(null);
       pushToast({

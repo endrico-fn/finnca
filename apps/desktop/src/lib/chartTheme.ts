@@ -1,3 +1,5 @@
+import { clampExponent, PRIVACY_MASK } from "@/lib/money";
+
 export interface FinncaChartTheme {
   canvas: string;
   surface: string;
@@ -16,6 +18,7 @@ export interface FinncaChartTheme {
   info: string;
   fontMono: string;
   fontSans: string;
+  shadowPopover: string;
 }
 
 const FALLBACK_CHART_THEME: FinncaChartTheme = {
@@ -38,10 +41,8 @@ const FALLBACK_CHART_THEME: FinncaChartTheme = {
     '"JetBrains Mono Variable", "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace',
   fontSans:
     '"Inter Variable", "Inter", ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif',
+  shadowPopover: "0 8px 24px rgba(0, 0, 0, 0.55)",
 };
-
-const PRIVACY_MASK = "••••••";
-const MAX_EXPONENT = 8;
 
 function readCssToken(styles: CSSStyleDeclaration | null, name: string, fallback: string): string {
   if (!styles) {
@@ -79,6 +80,7 @@ export function getFinncaChartTheme(): FinncaChartTheme {
     info: readCssToken(styles, "--color-info", FALLBACK_CHART_THEME.info),
     fontMono: readCssToken(styles, "--font-mono", FALLBACK_CHART_THEME.fontMono),
     fontSans: readCssToken(styles, "--font-sans", FALLBACK_CHART_THEME.fontSans),
+    shadowPopover: readCssToken(styles, "--shadow-popover", FALLBACK_CHART_THEME.shadowPopover),
   };
 }
 
@@ -107,7 +109,7 @@ export function minorToAxisDisplay(minor: number, exponent: number): number {
   if (!Number.isFinite(minor)) {
     return 0;
   }
-  const safeExp = Math.max(0, Math.min(MAX_EXPONENT, Math.trunc(exponent)));
+  const safeExp = clampExponent(exponent);
   return minor / 10 ** safeExp;
 }
 
@@ -163,7 +165,7 @@ export function buildChartTooltipStyle(theme: FinncaChartTheme) {
       fontFamily: theme.fontMono,
       fontSize: 11,
     },
-    extraCssText: "box-shadow: 0 8px 24px rgba(0, 0, 0, 0.55);",
+    extraCssText: `box-shadow: ${theme.shadowPopover};`,
   };
 }
 

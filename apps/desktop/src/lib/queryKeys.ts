@@ -1,3 +1,12 @@
+export const ACCOUNTS_QUERY_KEY = ["accounts"] as const;
+export const CURRENCIES_QUERY_KEY = ["currencies"] as const;
+export const FX_QUERY_KEY = ["fx"] as const;
+export const LEDGER_QUERY_KEY = ["ledger"] as const;
+export const PLANNING_QUERY_KEY = ["planning"] as const;
+export const RECONCILIATION_QUERY_KEY = ["reconciliation"] as const;
+export const REPORTS_QUERY_KEY = ["reports"] as const;
+export const RULES_QUERY_KEY = ["rules"] as const;
+
 export const VAULT_SETTINGS_QUERY_KEY = ["vault-settings"] as const;
 
 export const vaultSettingsQueryKey = (vaultId: string | null | undefined) =>

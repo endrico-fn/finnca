@@ -30,6 +30,7 @@ import { cn } from "@/lib/cn";
 import { formatDisplayDate } from "@/lib/dates";
 import { formatFinncaError } from "@/lib/format";
 import { queryClient } from "@/lib/queryClient";
+import { REPORTS_QUERY_KEY } from "@/lib/queryKeys";
 import { useUiStore } from "@/stores/uiStore";
 import { formatScheduledDisplayAmount, getDueBadge } from "./planningUtils";
 import { PLANNING_QUERY_KEY } from "./queryKeys";
@@ -108,7 +109,7 @@ export function ScheduledTabPanel({
         queryClient.invalidateQueries({ queryKey: PLANNING_QUERY_KEY }),
         queryClient.invalidateQueries({ queryKey: LEDGER_QUERY_KEY }),
         queryClient.invalidateQueries({ queryKey: ACCOUNTS_QUERY_KEY }),
-        queryClient.invalidateQueries({ queryKey: ["reports"] }),
+        queryClient.invalidateQueries({ queryKey: REPORTS_QUERY_KEY }),
       ]);
       pushToast({
         tone: "positive",
@@ -142,7 +143,7 @@ export function ScheduledTabPanel({
         queryClient.invalidateQueries({ queryKey: PLANNING_QUERY_KEY }),
         queryClient.invalidateQueries({ queryKey: LEDGER_QUERY_KEY }),
         queryClient.invalidateQueries({ queryKey: ACCOUNTS_QUERY_KEY }),
-        queryClient.invalidateQueries({ queryKey: ["reports"] }),
+        queryClient.invalidateQueries({ queryKey: REPORTS_QUERY_KEY }),
       ]);
       pushToast({
         tone: "positive",

@@ -1,4 +1,5 @@
 import type { CurrencyDef } from "@/lib/bindings";
+import { clampExponent, groupThousands, isTightCurrencySymbol } from "@/lib/money";
 
 export interface SplitDeltaLineInput {
   currencyCode: string;
@@ -20,24 +21,8 @@ export interface SplitCurrencyDeltasResult {
   hasParseError: boolean;
 }
 
-const MAX_EXPONENT = 8;
 const POSITIVE_DECIMAL_PATTERN = /^(?:\d+(?:\.\d*)?|\.\d+)$/;
 const SIGNED_DECIMAL_PATTERN = /^[+-]?(?:\d+(?:\.\d*)?|\.\d+)$/;
-
-function clampExponent(exponent: number): number {
-  if (!Number.isFinite(exponent)) {
-    return 0;
-  }
-  return Math.max(0, Math.min(MAX_EXPONENT, Math.trunc(exponent)));
-}
-
-function groupThousands(digits: string): string {
-  return digits.replace(/\B(?=(\d{3})+(?!\d))/g, ",");
-}
-
-function isTightCurrencySymbol(symbol: string): boolean {
-  return symbol.length === 1 && !/[A-Za-z0-9]/.test(symbol);
-}
 
 function parseUnsignedDecimalPartsToMinorBigInt(
   unsignedRaw: string,

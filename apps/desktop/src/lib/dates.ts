@@ -1,4 +1,4 @@
-const PRIVACY_MASK = "••••••";
+import { PRIVACY_MASK } from "@/lib/money";
 
 const SHORT_MONTHS = [
   "Jan",

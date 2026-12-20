@@ -9,6 +9,7 @@ import { type AccountingPolicy, commands, type LedgerEntryDetail_Serialize } fro
 import { currenciesCatalogQueryKey, fetchCurrenciesFromIpc } from "@/lib/currencies";
 import { formatFinncaError } from "@/lib/format";
 import { queryClient } from "@/lib/queryClient";
+import { REPORTS_QUERY_KEY } from "@/lib/queryKeys";
 import { useSessionStore } from "@/stores/sessionStore";
 import { useUiStore } from "@/stores/uiStore";
 import { EntryInspectorDrawer } from "./EntryInspectorDrawer";
@@ -317,7 +318,7 @@ export function LedgerPage({ initialEntryId = null, onInitialEntryConsumed }: Le
       await Promise.all([
         queryClient.invalidateQueries({ queryKey: LEDGER_QUERY_KEY }),
         queryClient.invalidateQueries({ queryKey: ACCOUNTS_QUERY_KEY }),
-        queryClient.invalidateQueries({ queryKey: ["reports"] }),
+        queryClient.invalidateQueries({ queryKey: REPORTS_QUERY_KEY }),
       ]);
 
       pushToast({
