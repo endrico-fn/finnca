@@ -2,6 +2,9 @@
 
 use serde::{Deserialize, Serialize};
 
+use crate::accounting::QuickEntryKind;
+use crate::accounts::AccountType;
+
 /// Unified error type returned across Finnca core logic, vault operations, and IPC boundaries.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, specta::Type, thiserror::Error)]
 #[serde(tag = "code", content = "details")]
@@ -65,6 +68,28 @@ pub enum FinncaError {
     ImmutableEntry {
         /// Identifier of the immutable entry.
         entry_id: String,
+    },
+    /// Reconciliation statement date for an account must be strictly increasing.
+    #[error(
+        "Reconciliation date {statement_date} for '{account_path}' must be after last reconciled date {last_statement_date}"
+    )]
+    ReconciliationDateNotIncreasing {
+        /// Account whose reconciliation sequence was violated.
+        account_path: String,
+        /// Most recent reconciled statement date (`YYYY-MM-DD`).
+        last_statement_date: String,
+        /// Attempted statement date (`YYYY-MM-DD`).
+        statement_date: String,
+    },
+    /// Quick-entry kind is incompatible with the selected account classifications.
+    #[error("Quick entry kind {kind:?} cannot post {from_account_type:?} -> {to_account_type:?}")]
+    QuickEntryKindMismatch {
+        /// Semantic quick-entry kind that was requested.
+        kind: QuickEntryKind,
+        /// Classification of the source account.
+        from_account_type: AccountType,
+        /// Classification of the destination account.
+        to_account_type: AccountType,
     },
     /// Currency code was not found in the active catalog.
     #[error("Currency not found: {code}")]
@@ -165,6 +190,24 @@ mod tests {
         assert_eq!(
             locked_period.to_string(),
             "Period is locked: entry date 2026-01-15 is before lock date 2026-02-01"
+        );
+        assert_eq!(
+            FinncaError::ReconciliationDateNotIncreasing {
+                account_path: "Assets:Bank:Checking".to_string(),
+                last_statement_date: "2026-01-31".to_string(),
+                statement_date: "2026-01-31".to_string(),
+            }
+            .to_string(),
+            "Reconciliation date 2026-01-31 for 'Assets:Bank:Checking' must be after last reconciled date 2026-01-31"
+        );
+        assert_eq!(
+            FinncaError::QuickEntryKindMismatch {
+                kind: crate::accounting::QuickEntryKind::Transfer,
+                from_account_type: crate::accounts::AccountType::Asset,
+                to_account_type: crate::accounts::AccountType::Income,
+            }
+            .to_string(),
+            "Quick entry kind Transfer cannot post Asset -> Income"
         );
         assert_eq!(
             FinncaError::AccountNotFound {

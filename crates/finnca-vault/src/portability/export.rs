@@ -1,7 +1,7 @@
 //! Streaming CSV, structured JSON, and plaintext Beancount ledger export engine.
 
 use std::collections::{BTreeMap, HashMap};
-use std::fs::{self, File};
+use std::fs::{self, File, OpenOptions};
 use std::io::{BufWriter, Write};
 use std::path::Path;
 
@@ -13,7 +13,9 @@ use finnca_core::{
 use rusqlite::{Connection, params};
 use serde::Serialize;
 
-use crate::fs_perms::{sanitize_csv_text_cell, set_owner_only_file};
+use crate::fs_perms::{
+    configure_private_open_options, sanitize_csv_text_cell, set_owner_only_file,
+};
 use crate::repositories::map_sqlite_error;
 use crate::repositories::tags::load_tags_for_entries;
 use crate::settings::{EntryMode, load_settings};
@@ -23,6 +25,7 @@ use super::{
     sibling_temp_path,
 };
 
+#[allow(clippy::struct_excessive_bools)]
 struct ExportAccount {
     path: String,
     account_type: String,
@@ -31,6 +34,8 @@ struct ExportAccount {
     is_system: bool,
     is_placeholder: bool,
     is_archived: bool,
+    cash_flow_activity: String,
+    is_cash_equivalent: bool,
     open_date: String,
 }
 
@@ -66,13 +71,17 @@ struct JsonExportDocument<'a> {
 
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
+#[allow(clippy::struct_excessive_bools)]
 struct JsonExportAccount<'a> {
     path: &'a str,
     account_type: &'a str,
     currency_code: Option<&'a str>,
     description: &'a str,
+    is_system: bool,
     is_placeholder: bool,
     is_archived: bool,
+    cash_flow_activity: &'a str,
+    is_cash_equivalent: bool,
 }
 
 #[derive(Serialize)]
@@ -223,10 +232,16 @@ where
     })
 }
 
+fn create_private_export_file(path: &Path, label: &str) -> Result<File, FinncaError> {
+    let mut opts = OpenOptions::new();
+    configure_private_open_options(opts.write(true).create(true).truncate(true));
+    opts.open(path).map_err(|err| FinncaError::StorageError {
+        message: format!("failed to create {label} export {}: {err}", path.display()),
+    })
+}
+
 fn write_csv_export(path: &Path, entries: &[ExportEntry]) -> Result<(), FinncaError> {
-    let file = File::create(path).map_err(|err| FinncaError::StorageError {
-        message: format!("failed to create CSV export {}: {err}", path.display()),
-    })?;
+    let file = create_private_export_file(path, "CSV")?;
     let mut writer = csv::Writer::from_writer(BufWriter::new(file));
     writer
         .write_record([
@@ -303,14 +318,16 @@ fn write_json_export(
         base_currency,
         accounts: accounts
             .iter()
-            .filter(|a| !a.is_system)
             .map(|a| JsonExportAccount {
                 path: &a.path,
                 account_type: &a.account_type,
                 currency_code: a.currency_code.as_deref(),
                 description: &a.description,
+                is_system: a.is_system,
                 is_placeholder: a.is_placeholder,
                 is_archived: a.is_archived,
+                cash_flow_activity: &a.cash_flow_activity,
+                is_cash_equivalent: a.is_cash_equivalent,
             })
             .collect(),
         entries: entries
@@ -340,9 +357,7 @@ fn write_json_export(
             .collect(),
     };
 
-    let file = File::create(path).map_err(|err| FinncaError::StorageError {
-        message: format!("failed to create JSON export {}: {err}", path.display()),
-    })?;
+    let file = create_private_export_file(path, "JSON")?;
     let mut writer = BufWriter::new(file);
     serde_json::to_writer_pretty(&mut writer, &doc).map_err(|err| FinncaError::StorageError {
         message: format!("failed to serialize JSON export: {err}"),
@@ -361,12 +376,7 @@ fn write_beancount_export(
     accounts: &[ExportAccount],
     entries: &[ExportEntry],
 ) -> Result<(), FinncaError> {
-    let file = File::create(path).map_err(|err| FinncaError::StorageError {
-        message: format!(
-            "failed to create Beancount export {}: {err}",
-            path.display()
-        ),
-    })?;
+    let file = create_private_export_file(path, "Beancount")?;
     let mut w = BufWriter::new(file);
 
     writeln!(w, "; Finnca Ledger Export")
@@ -511,6 +521,8 @@ fn load_export_accounts(conn: &Connection) -> Result<Vec<ExportAccount>, FinncaE
                  a.is_system,
                  a.is_placeholder,
                  a.is_archived,
+                 a.cash_flow_activity,
+                 a.is_cash_equivalent,
                  COALESCE(
                      (SELECT MIN(je.entry_date)
                       FROM postings p
@@ -534,14 +546,26 @@ fn load_export_accounts(conn: &Connection) -> Result<Vec<ExportAccount>, FinncaE
                 row.get::<_, i64>(5)?,
                 row.get::<_, i64>(6)?,
                 row.get::<_, String>(7)?,
+                row.get::<_, i64>(8)?,
+                row.get::<_, String>(9)?,
             ))
         })
         .map_err(|err| map_sqlite_error("failed to execute export accounts query", &err))?;
 
     let mut accounts = Vec::new();
     for row_res in rows {
-        let (path, account_type, currency_code, description, is_sys, is_ph, is_arch, open_date) =
-            row_res.map_err(|err| map_sqlite_error("failed to read export account row", &err))?;
+        let (
+            path,
+            account_type,
+            currency_code,
+            description,
+            is_sys,
+            is_ph,
+            is_arch,
+            cash_flow_activity,
+            is_cash_equivalent,
+            open_date,
+        ) = row_res.map_err(|err| map_sqlite_error("failed to read export account row", &err))?;
         accounts.push(ExportAccount {
             path,
             account_type,
@@ -550,6 +574,8 @@ fn load_export_accounts(conn: &Connection) -> Result<Vec<ExportAccount>, FinncaE
             is_system: is_sys != 0,
             is_placeholder: is_ph != 0,
             is_archived: is_arch != 0,
+            cash_flow_activity,
+            is_cash_equivalent: is_cash_equivalent != 0,
             open_date,
         });
     }

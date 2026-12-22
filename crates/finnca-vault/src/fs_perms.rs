@@ -73,6 +73,8 @@ pub fn set_vault_and_sidecar_perms(vault_path: &Path) {
 
 /// Creates `dir` recursively and enforces owner-only permissions (`0o700`) on the target leaf.
 ///
+/// Use this only for directories owned by the application.
+///
 /// # Errors
 ///
 /// Returns [`FinncaError::StorageError`] if directory creation or permission enforcement fails.
@@ -81,6 +83,26 @@ pub fn ensure_private_dir_all(dir: &Path) -> Result<(), FinncaError> {
         message: format!("failed to create directory {}: {err}", dir.display()),
     })?;
     set_owner_only_dir(dir)
+}
+
+/// Creates `dir` recursively but tightens permissions to `0o700` only when it had to be created.
+///
+/// Use this for user-selected directories (custom vault storage, export destinations) so an
+/// existing directory such as `~/Documents` keeps its current permissions.
+///
+/// # Errors
+///
+/// Returns [`FinncaError::StorageError`] if directory creation or permission enforcement fails.
+pub fn ensure_dir_all_preserving_existing(dir: &Path) -> Result<(), FinncaError> {
+    let existed = dir.exists();
+    fs::create_dir_all(dir).map_err(|err| FinncaError::StorageError {
+        message: format!("failed to create directory {}: {err}", dir.display()),
+    })?;
+    if existed {
+        Ok(())
+    } else {
+        set_owner_only_dir(dir)
+    }
 }
 
 /// Opens `OpenOptions` configured for owner-only (`0o600`) file creation.
@@ -106,7 +128,7 @@ pub fn atomic_write_owner_only(
     if let Some(parent) = target_path.parent()
         && !parent.as_os_str().is_empty()
     {
-        ensure_private_dir_all(parent)?;
+        ensure_dir_all_preserving_existing(parent)?;
     }
 
     let tmp_path = target_path.with_file_name(temp_name);
@@ -199,7 +221,10 @@ pub fn sanitize_csv_text_cell(raw: &str) -> Cow<'_, str> {
 mod tests {
     use tempfile::tempdir;
 
-    use super::{atomic_write_owner_only, paths_refer_to_same_file, sanitize_csv_text_cell};
+    use super::{
+        atomic_write_owner_only, ensure_dir_all_preserving_existing, paths_refer_to_same_file,
+        sanitize_csv_text_cell,
+    };
 
     #[test]
     fn csv_text_sanitization_neutralizes_formula_prefixes_and_preserves_safe_text() {
@@ -213,6 +238,32 @@ mod tests {
         assert_eq!(sanitize_csv_text_cell("@SUM(1+1)"), "'@SUM(1+1)");
         assert_eq!(sanitize_csv_text_cell("\t=1"), "'\t=1");
         assert_eq!(sanitize_csv_text_cell("  =1"), "'  =1");
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn preserving_dir_creation_never_chmods_an_existing_user_directory()
+    -> Result<(), Box<dyn std::error::Error>> {
+        use std::os::unix::fs::PermissionsExt;
+
+        let root = tempdir()?;
+        let existing = root.path().join("Documents");
+        std::fs::create_dir(&existing)?;
+        std::fs::set_permissions(&existing, std::fs::Permissions::from_mode(0o755))?;
+
+        ensure_dir_all_preserving_existing(&existing)?;
+        assert_eq!(
+            std::fs::metadata(&existing)?.permissions().mode() & 0o777,
+            0o755
+        );
+
+        let created = root.path().join("finnca/vaults");
+        ensure_dir_all_preserving_existing(&created)?;
+        assert_eq!(
+            std::fs::metadata(&created)?.permissions().mode() & 0o777,
+            0o700
+        );
+        Ok(())
     }
 
     #[test]

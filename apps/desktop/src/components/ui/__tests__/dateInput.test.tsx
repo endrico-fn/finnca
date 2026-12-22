@@ -41,4 +41,25 @@ describe("DateInput", () => {
     await user.click(screen.getByRole("button", { name: "Clear Entry Date" }));
     expect(input).toHaveValue("");
   });
+
+  it("supports roving keyboard navigation across days and months", async () => {
+    const user = userEvent.setup();
+    render(<ControlledDateInput />);
+
+    const input = screen.getByLabelText("Entry Date");
+    await user.click(screen.getByRole("button", { name: "Open calendar for Entry Date" }));
+    expect(document.activeElement).toHaveTextContent("15");
+
+    await user.keyboard("{ArrowRight}");
+    expect(document.activeElement).toHaveTextContent("16");
+    await user.keyboard("{ArrowDown}");
+    expect(document.activeElement).toHaveTextContent("23");
+
+    await user.keyboard("{PageDown}");
+    expect(screen.getByText("April 2026")).toBeInTheDocument();
+    expect(document.activeElement).toHaveTextContent("23");
+
+    await user.keyboard("{Enter}");
+    expect(input).toHaveValue("2026-04-23");
+  });
 });

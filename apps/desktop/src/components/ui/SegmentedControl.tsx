@@ -43,7 +43,7 @@ export function SegmentedControl<T extends string>({
             onClick={() => onValueChange(option.value)}
             className={cn(
               "inline-flex items-center justify-center rounded-xs font-medium whitespace-nowrap select-none transition-colors duration-100 cursor-pointer disabled:pointer-events-none disabled:opacity-45",
-              size === "xs" ? "h-5 px-2 text-[11px]" : "h-6 px-2.5 text-[11px]",
+              size === "xs" ? "h-5 px-2 text-label" : "h-6 px-2.5 text-label",
               active
                 ? "bg-elevated text-ink shadow-[inset_0_0_0_1px_var(--color-hairline-strong)]"
                 : "text-ink-muted hover:text-ink",

@@ -25,9 +25,12 @@ export function InterfaceSettingsTab({
   onSubmit,
 }: InterfaceSettingsTabProps) {
   return (
-    <div className="space-y-5">
+    <div className="space-y-[var(--space-section-gap)]">
       {draft && (
-        <form onSubmit={(event) => void onSubmit(event)} className="space-y-5">
+        <form
+          onSubmit={(event) => void onSubmit(event)}
+          className="space-y-[var(--space-section-gap)]"
+        >
           <Panel>
             <PanelHeader
               title="Interface Density, Privacy & Motion"

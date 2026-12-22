@@ -4,6 +4,7 @@ import { AccountPathDisplay, Badge, Panel, PanelHeader } from "@/components/ui";
 import type { StatementLine_Serialize } from "@/lib/bindings";
 import { cn } from "@/lib/cn";
 import { formatPercentageValue, getDeltaBadgeTone } from "@/lib/dates";
+import { activateOnEnterOrSpace } from "@/lib/dom";
 import { formatMinorMoney } from "@/lib/format";
 import {
   computeShareRatio,
@@ -82,6 +83,8 @@ export function StatementSectionTable({
     return (
       <tr
         key={line.path}
+        tabIndex={0}
+        onKeyDown={activateOnEnterOrSpace(() => onDrilldownPath(line.path))}
         onClick={() => onDrilldownPath(line.path)}
         className="cursor-pointer transition-colors hover:bg-hover/60"
       >
@@ -93,7 +96,7 @@ export function StatementSectionTable({
         >
           <AccountPathDisplay path={line.path} compact={compactPaths} />
         </td>
-        <td className="px-[var(--space-cell-x)] py-[var(--space-cell-y)] text-right font-mono text-[11px] text-ink-muted tabular-nums">
+        <td className="px-[var(--space-cell-x)] py-[var(--space-cell-y)] text-right font-mono text-label text-ink-muted tabular-nums">
           {showShareBar ? (
             <div className="flex items-center justify-end gap-2">
               <div className="hidden h-1 w-14 overflow-hidden rounded-xs bg-canvas sm:block">
@@ -108,7 +111,7 @@ export function StatementSectionTable({
             share.label
           )}
         </td>
-        <td className="px-[var(--space-cell-x)] py-[var(--space-cell-y)] text-right font-mono text-[11px] text-ink-muted tabular-nums">
+        <td className="px-[var(--space-cell-x)] py-[var(--space-cell-y)] text-right font-mono text-label text-ink-muted tabular-nums">
           {showNative &&
           line.nativeMinor !== null &&
           line.nativeExponent !== null &&
@@ -175,7 +178,7 @@ export function StatementSectionTable({
       <div className="min-h-0 flex-1 overflow-auto">
         <table className="w-full border-collapse text-left text-xs">
           <thead className="sticky top-0 z-10 bg-elevated">
-            <tr className="border-b border-hairline font-mono text-[10px] uppercase tracking-wider text-ink-muted">
+            <tr className="border-b border-hairline font-mono text-caption uppercase tracking-wider text-ink-muted">
               <th className="px-4 py-2 font-medium">Account Path</th>
               <th
                 className={cn("px-3 py-2 text-right font-medium", showShareBar ? "w-36" : "w-20")}
@@ -225,10 +228,10 @@ export function StatementSectionTable({
                             </Badge>
                           </div>
                         </td>
-                        <td className="px-3 py-2 text-right font-mono text-[11px] text-ink-muted tabular-nums">
+                        <td className="px-3 py-2 text-right font-mono text-label text-ink-muted tabular-nums">
                           {share.label}
                         </td>
-                        <td className="px-3 py-2 text-right font-mono text-[11px] text-ink-subtle">
+                        <td className="px-3 py-2 text-right font-mono text-label text-ink-subtle">
                           —
                         </td>
                         <td className="px-4 py-2 text-right font-mono font-semibold text-ink tabular-nums">

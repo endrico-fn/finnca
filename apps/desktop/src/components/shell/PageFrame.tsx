@@ -1,7 +1,7 @@
 import type { HTMLAttributes } from "react";
 import { cn } from "@/lib/cn";
 
-export interface PageFrameProps extends HTMLAttributes<HTMLDivElement> {}
+export type PageFrameProps = HTMLAttributes<HTMLDivElement>;
 
 export function PageFrame({ className, ...props }: PageFrameProps) {
   return (

@@ -13,6 +13,8 @@ export default defineConfig({
     environment: "jsdom",
     setupFiles: ["./src/test/setup.ts"],
     testTimeout: 15_000,
+    // Limit worker fan-out so UI assertions do not time out on shared CI runners.
+    maxWorkers: "50%",
     clearMocks: true,
     restoreMocks: true,
   },

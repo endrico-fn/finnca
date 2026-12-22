@@ -39,7 +39,7 @@ export function AuthSplitLayout({
       <aside className="hidden min-h-0 flex-col justify-between overflow-y-auto border-r border-hairline bg-surface p-7 md:col-start-1 md:row-start-1 md:flex lg:p-8">
         <div className="space-y-6">
           <div className="space-y-4">
-            <p className="font-mono text-[10px] font-medium uppercase tracking-[0.14em] text-accent">
+            <p className="font-mono text-caption font-medium uppercase tracking-[0.14em] text-accent">
               {eyebrow}
             </p>
 
@@ -64,7 +64,7 @@ export function AuthSplitLayout({
             {specs.map((spec) => (
               <div
                 key={spec.label}
-                className="flex items-baseline justify-between gap-3 py-2 font-mono text-[11px]"
+                className="flex items-baseline justify-between gap-3 py-2 font-mono text-label"
               >
                 <dt className="shrink-0 uppercase tracking-[0.08em] text-ink-muted">
                   {spec.label}

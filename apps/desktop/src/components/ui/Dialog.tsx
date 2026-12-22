@@ -39,7 +39,6 @@ export function DialogContent({
         )}
         {...props}
       >
-        {children}
         {showCloseButton && (
           <DialogPrimitive.Close asChild>
             <Button
@@ -52,6 +51,7 @@ export function DialogContent({
             </Button>
           </DialogPrimitive.Close>
         )}
+        {children}
       </DialogPrimitive.Content>
     </DialogPrimitive.Portal>
   );

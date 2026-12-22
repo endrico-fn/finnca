@@ -3,6 +3,7 @@ import { AccountPathDisplay, Badge, Panel, PanelHeader } from "@/components/ui";
 import type { BalanceSheetReport_Serialize } from "@/lib/bindings";
 import { cn } from "@/lib/cn";
 import { formatDisplayDate } from "@/lib/dates";
+import { activateOnEnterOrSpace } from "@/lib/dom";
 import { formatMinorMoney } from "@/lib/format";
 import { useUiStore } from "@/stores/uiStore";
 import {
@@ -191,7 +192,7 @@ export function BalanceSheetTab({
                 <div className="min-h-0 flex-1 overflow-auto">
                   <table className="w-full border-collapse text-left text-xs">
                     <thead className="sticky top-0 z-10 bg-elevated">
-                      <tr className="border-b border-hairline font-mono text-[10px] uppercase tracking-wider text-ink-muted">
+                      <tr className="border-b border-hairline font-mono text-caption uppercase tracking-wider text-ink-muted">
                         <th className="px-[var(--space-cell-x)] py-[var(--space-cell-y)] font-medium">
                           Line Item / Account
                         </th>
@@ -204,6 +205,8 @@ export function BalanceSheetTab({
                       {filteredEquityLines.map((line) => (
                         <tr
                           key={line.path}
+                          tabIndex={0}
+                          onKeyDown={activateOnEnterOrSpace(() => onDrilldownPath(line.path))}
                           onClick={() => onDrilldownPath(line.path)}
                           className="cursor-pointer transition-colors hover:bg-hover/60"
                         >

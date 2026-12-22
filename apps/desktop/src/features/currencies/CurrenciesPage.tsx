@@ -156,14 +156,14 @@ export function CurrenciesPage({ baseCurrency: propBaseCurrency }: CurrenciesPag
       <PageHeader>
         <div>
           <div className="flex items-center gap-2">
-            <h1 className="text-[15px] font-semibold leading-tight tracking-tight text-ink">
+            <h1 className="text-title font-semibold leading-tight tracking-tight text-ink">
               Currencies & FX Desk
             </h1>
             <Badge tone="accent" mono size="xs">
               {effectiveBaseCurrency}
             </Badge>
           </div>
-          <p className="mt-0.5 text-[11px] text-ink-muted">
+          <p className="mt-0.5 text-label text-ink-muted">
             Multi-currency FX rate snapshots, Selinger trading positions, and vault precision
             catalog.
           </p>
@@ -198,10 +198,10 @@ export function CurrenciesPage({ baseCurrency: propBaseCurrency }: CurrenciesPag
       >
         <PageToolbar>
           <TabsList variant="segmented" aria-label="Currencies sections" className="h-7 p-0.5">
-            <TabsTrigger value="fx" className="h-6 px-2.5 text-[11px]">
+            <TabsTrigger value="fx" className="h-6 px-2.5 text-label">
               FX Rates & Exposure
             </TabsTrigger>
-            <TabsTrigger value="catalog" className="h-6 px-2.5 text-[11px]">
+            <TabsTrigger value="catalog" className="h-6 px-2.5 text-label">
               <span>Currency Catalog</span>
               {allCurrencies.length > 0 && (
                 <Badge tone="neutral" mono size="xs">
@@ -213,7 +213,7 @@ export function CurrenciesPage({ baseCurrency: propBaseCurrency }: CurrenciesPag
         </PageToolbar>
 
         <PageBody scroll="panel">
-          <TabsContent value="fx" className="mt-0 space-y-4">
+          <TabsContent value="fx" className="mt-0 space-y-[var(--space-section-gap)]">
             <MissingFxBanner currencies={exposure?.missingFxCurrencies ?? []} />
 
             <FxTrajectoryPanel
@@ -256,7 +256,7 @@ export function CurrenciesPage({ baseCurrency: propBaseCurrency }: CurrenciesPag
             />
           </TabsContent>
 
-          <TabsContent value="catalog" className="mt-0 space-y-4">
+          <TabsContent value="catalog" className="mt-0 space-y-[var(--space-section-gap)]">
             <CurrencyCatalogPanel
               allCurrencies={allCurrencies}
               hasLoaded={Boolean(allCurrenciesQuery.data)}

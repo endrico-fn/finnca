@@ -15,13 +15,13 @@ export function SettingRow({ label, description, htmlFor, children }: SettingRow
     <div className="grid grid-cols-1 items-start gap-3 py-3.5 first:pt-0 last:pb-0 md:grid-cols-[minmax(0,1fr)_280px]">
       <div className="min-w-0">
         {htmlFor ? (
-          <label htmlFor={htmlFor} className="block text-xs font-medium text-ink">
+          <label htmlFor={htmlFor} className="block text-label font-medium text-ink">
             {label}
           </label>
         ) : (
-          <div className="text-xs font-medium text-ink">{label}</div>
+          <div className="text-label font-medium text-ink">{label}</div>
         )}
-        <p className="mt-0.5 text-[11px] leading-relaxed text-ink-muted">{description}</p>
+        <p className="mt-0.5 text-label leading-relaxed text-ink-muted">{description}</p>
       </div>
       <div className="flex flex-col items-stretch justify-center">{children}</div>
     </div>
@@ -73,9 +73,9 @@ export function SegmentedRadioGroup<T extends string>({
               onChange={() => onChange(option.value)}
               className="sr-only"
             />
-            <span className="text-xs font-medium">{option.label}</span>
+            <span className="text-label font-medium">{option.label}</span>
             {option.hint && (
-              <span className="mt-0.5 text-[10px] leading-snug text-ink-muted">{option.hint}</span>
+              <span className="mt-0.5 text-caption leading-snug text-ink-muted">{option.hint}</span>
             )}
           </label>
         );
@@ -92,15 +92,15 @@ export interface SettingsSaveBarProps {
 
 export function SettingsSaveBar({ isDirty, isSaving, error }: SettingsSaveBarProps) {
   return (
-    <div className="space-y-3">
+    <div className="space-y-[var(--space-field-gap)]">
       {error && (
         <AlertBanner tone="negative" className="px-3 py-2">
           {error}
         </AlertBanner>
       )}
 
-      <div className="flex items-center justify-between gap-3 rounded-xs border border-hairline bg-surface px-4 py-3">
-        <span className="font-mono text-[11px] text-ink-muted">
+      <div className="flex items-center justify-between gap-3 rounded-xs border border-hairline bg-surface px-[var(--space-cell-x)] py-[var(--space-cell-y)]">
+        <span className="font-mono text-label text-ink-muted">
           {isDirty ? "Unsaved configuration changes pending" : "All vault settings synced"}
         </span>
         <Button

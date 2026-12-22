@@ -177,12 +177,12 @@ export function RegisterVault({ onOpenExistingVault, className }: RegisterVaultP
       className={className}
     >
       <motion.div
-        initial={{ opacity: 0, y: 6 }}
+        initial={false}
         animate={{ opacity: 1, y: 0 }}
         transition={{ duration: DURATION_BASE, ease: EASE_OUT_EXPO }}
       >
         <div className="mb-5 border-b border-hairline pb-4">
-          <p className="font-mono text-[10px] font-medium uppercase tracking-[0.14em] text-accent">
+          <p className="font-mono text-caption font-medium uppercase tracking-[0.14em] text-accent">
             {"STEP 01 // NEW VAULT"}
           </p>
           <h1 className="mt-1 text-lg font-semibold tracking-tight text-ink">
@@ -247,7 +247,7 @@ export function RegisterVault({ onOpenExistingVault, className }: RegisterVaultP
                         disabled={isSubmitting}
                         onClick={() => setBaseCurrency(code)}
                         className={cn(
-                          "cursor-pointer rounded-xs border px-1.5 py-0.5 font-mono text-[10px] transition-colors",
+                          "cursor-pointer rounded-xs border px-1.5 py-0.5 font-mono text-caption transition-colors",
                           baseCurrency === code
                             ? "border-accent-border bg-accent-subtle text-accent"
                             : "border-hairline bg-surface text-ink-muted hover:border-hairline-strong hover:text-ink",
@@ -263,7 +263,7 @@ export function RegisterVault({ onOpenExistingVault, className }: RegisterVaultP
             </div>
 
             {currenciesQuery.isError && (
-              <div className="flex items-center justify-between gap-2 rounded-xs border border-negative-border bg-negative-subtle px-2.5 py-1.5 text-[11px] text-negative">
+              <div className="flex items-center justify-between gap-2 rounded-xs border border-negative-border bg-negative-subtle px-2.5 py-1.5 text-label text-negative">
                 <span>
                   {currenciesQuery.error instanceof Error
                     ? currenciesQuery.error.message
@@ -324,7 +324,7 @@ export function RegisterVault({ onOpenExistingVault, className }: RegisterVaultP
             <button
               type="button"
               onClick={() => setShowCustomDir((prev) => !prev)}
-              className="cursor-pointer font-mono text-[10px] uppercase tracking-wider text-ink-muted transition-colors hover:text-accent"
+              className="cursor-pointer font-mono text-caption uppercase tracking-wider text-ink-muted transition-colors hover:text-accent"
             >
               {showCustomDir
                 ? "− Hide custom storage path"

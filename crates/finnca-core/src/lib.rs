@@ -15,7 +15,8 @@ pub use accounting::{
     ensure_entry_mutable, validate_iso_date, validate_split_postings,
 };
 pub use accounts::{
-    AccountPath, AccountType, StarterAccountSpec, StarterTemplate, starter_accounts,
+    AccountClassification, AccountPath, AccountType, CashFlowActivity, StarterAccountSpec,
+    StarterTemplate, starter_accounts,
 };
 pub use currency::{
     CurrencyDef, MAX_SAFE_JS_MINOR, allocate_minor, find_iso4217, format_minor_to_decimal,

@@ -156,6 +156,21 @@ pub async fn export_text_file(
             message: "Export output path cannot be empty".to_string(),
         });
     }
+
+    let vault_path = state
+        .run_vault(|manager| {
+            manager
+                .active_connection()
+                .map(|conn| conn.path().to_path_buf())
+        })
+        .await?;
+    if finnca_vault::fs_perms::paths_refer_to_same_file(&vault_path, std::path::Path::new(&trimmed))
+    {
+        return Err(FinncaError::StorageError {
+            message: "Export destination cannot overwrite the active vault file".to_string(),
+        });
+    }
+
     tokio::task::spawn_blocking(move || {
         let target = PathBuf::from(&trimmed);
         let temp_name = format!(".finnca-export-{}.tmp", Uuid::now_v7().simple());

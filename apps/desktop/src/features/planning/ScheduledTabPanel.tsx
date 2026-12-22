@@ -220,7 +220,7 @@ export function ScheduledTabPanel({
       className={
         isCalendarMode
           ? "flex min-h-0 flex-1 flex-col gap-[var(--space-section-gap)] overflow-hidden"
-          : "space-y-4"
+          : "space-y-[var(--space-section-gap)]"
       }
     >
       {(!hideViewSwitcher || (!isCalendarMode && dueScheduledQueue.length > 0)) && (
@@ -233,12 +233,12 @@ export function ScheduledTabPanel({
                 value={viewMode}
                 onValueChange={setViewMode}
               />
-              <span className="hidden font-mono text-[11px] sm:inline">
+              <span className="hidden font-mono text-label sm:inline">
                 {scheduledEntries.length} total schedule(s)
               </span>
             </div>
           ) : (
-            <span className="font-mono text-[11px] text-ink-muted">
+            <span className="font-mono text-label text-ink-muted">
               {scheduledEntries.length} total schedule(s)
             </span>
           )}
@@ -322,11 +322,11 @@ export function ScheduledTabPanel({
                           <Badge tone="neutral" size="xs">
                             {item.frequency}
                           </Badge>
-                          <span className="font-mono text-[11px] text-ink-muted tabular-nums">
+                          <span className="font-mono text-label text-ink-muted tabular-nums">
                             Due {formatDisplayDate(item.nextDueDate, dateFormat)}
                           </span>
                         </div>
-                        <div className="flex flex-wrap items-center gap-1.5 text-[11px] text-ink-muted">
+                        <div className="flex flex-wrap items-center gap-1.5 text-label text-ink-muted">
                           <AccountPathDisplay path={item.fromAccountPath} compact />
                           <span>→</span>
                           <AccountPathDisplay path={item.toAccountPath} compact />
@@ -405,7 +405,7 @@ export function ScheduledTabPanel({
                 <div className="overflow-x-auto">
                   <table className="w-full min-w-[780px] border-collapse text-left text-xs">
                     <thead>
-                      <tr className="border-b border-hairline font-mono text-[10px] uppercase tracking-wider text-ink-muted">
+                      <tr className="border-b border-hairline font-mono text-caption uppercase tracking-wider text-ink-muted">
                         <th className="px-[var(--space-cell-x)] py-[var(--space-cell-y)] font-medium">
                           Schedule
                         </th>
@@ -448,7 +448,7 @@ export function ScheduledTabPanel({
                                 </Badge>
                               </div>
                               {(item.template.payee || item.template.description) && (
-                                <div className="mt-0.5 truncate text-[11px] text-ink-muted">
+                                <div className="mt-0.5 truncate text-label text-ink-muted">
                                   {[item.template.payee, item.template.description]
                                     .filter(Boolean)
                                     .join(" · ")}
@@ -457,7 +457,7 @@ export function ScheduledTabPanel({
                             </td>
                             <td className="px-[var(--space-cell-x)] py-[var(--space-cell-y)]">
                               <div className="flex flex-col items-start gap-1">
-                                <span className="font-mono text-[11px] text-ink tabular-nums">
+                                <span className="font-mono text-label text-ink tabular-nums">
                                   {formatDisplayDate(item.nextDueDate, dateFormat)}
                                 </span>
                                 <Badge tone={dueBadge.tone} mono size="xs">

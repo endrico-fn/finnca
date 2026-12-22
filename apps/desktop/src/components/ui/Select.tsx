@@ -20,7 +20,7 @@ export function SelectTrigger({
     <SelectPrimitive.Trigger
       aria-invalid={invalid || undefined}
       className={cn(
-        "flex h-8 w-full items-center justify-between gap-2 rounded-xs border bg-canvas px-2.5 text-[13px] text-ink transition-colors duration-100 cursor-pointer",
+        "flex h-8 w-full items-center justify-between gap-2 rounded-xs border bg-canvas px-2.5 text-body text-ink transition-colors duration-100 cursor-pointer",
         invalid
           ? "border-negative focus:border-negative"
           : "border-hairline-strong hover:border-ink-subtle focus:border-accent",

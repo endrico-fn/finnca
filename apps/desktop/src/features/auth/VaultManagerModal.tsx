@@ -280,11 +280,7 @@ export function VaultManagerModal({ initialView, onCloseReset }: VaultManagerMod
         </DialogHeader>
 
         {view === "import" ? (
-          <VaultImportView
-            key={open ? "open" : "closed"}
-            onBack={() => setView("list")}
-            onClose={() => handleOpenChange(false)}
-          />
+          <VaultImportView onBack={() => setView("list")} onClose={() => handleOpenChange(false)} />
         ) : (
           <>
             <DialogBody className="space-y-3">
@@ -302,7 +298,7 @@ export function VaultManagerModal({ initialView, onCloseReset }: VaultManagerMod
                     strokeWidth={1.5}
                   />
                   <p className="text-xs font-medium text-ink">No vaults registered</p>
-                  <p className="mt-1 text-[11px] text-ink-muted">
+                  <p className="mt-1 text-label text-ink-muted">
                     Create a new encrypted vault or open an existing `.finnca` file.
                   </p>
                 </div>
@@ -323,7 +319,7 @@ export function VaultManagerModal({ initialView, onCloseReset }: VaultManagerMod
                         <div className="flex items-start justify-between gap-3">
                           <div className="min-w-0 flex-1">
                             <div className="flex flex-wrap items-center gap-2">
-                              <span className="truncate text-[13px] font-medium text-ink">
+                              <span className="truncate text-body font-medium text-ink">
                                 {vault.name}
                               </span>
                               {isActive && (
@@ -339,11 +335,11 @@ export function VaultManagerModal({ initialView, onCloseReset }: VaultManagerMod
                             </div>
                             <p
                               title={vault.filePath}
-                              className="mt-1 truncate font-mono text-[11px] text-ink-muted"
+                              className="mt-1 truncate font-mono text-label text-ink-muted"
                             >
                               {vault.filePath}
                             </p>
-                            <p className="mt-1 font-mono text-[10px] text-ink-subtle tabular-nums">
+                            <p className="mt-1 font-mono text-caption text-ink-subtle tabular-nums">
                               Last opened: {formatVaultDate(vault.lastOpenedAt)}
                             </p>
                           </div>

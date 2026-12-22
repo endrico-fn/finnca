@@ -50,7 +50,8 @@ function ToastCard({ toast, onDismiss, autoDismissMs = 5000 }: ToastCardProps) {
     if (autoDismissMs <= 0 || isPaused) {
       return;
     }
-    const delayMs = Number.isFinite(toast.updatedAt) ? autoDismissMs : autoDismissMs;
+    const elapsedMs = Number.isFinite(toast.updatedAt) ? Date.now() - toast.updatedAt : 0;
+    const delayMs = Math.max(0, autoDismissMs - elapsedMs);
     const timer = window.setTimeout(() => {
       onDismiss(toast.id);
     }, delayMs);
@@ -86,7 +87,7 @@ function ToastCard({ toast, onDismiss, autoDismissMs = 5000 }: ToastCardProps) {
       <div className="min-w-0 flex-1">
         <div className="text-xs font-medium leading-snug text-ink">{toast.title}</div>
         {toast.description && (
-          <div className="mt-0.5 text-[11px] leading-snug text-ink-muted">{toast.description}</div>
+          <div className="mt-0.5 text-label leading-snug text-ink-muted">{toast.description}</div>
         )}
       </div>
       <button
@@ -112,7 +113,6 @@ export function ToastViewport({ autoDismissMs = 5000, className }: ToastViewport
 
   return (
     <section
-      aria-live="polite"
       aria-label="Notifications"
       className={cn(
         "pointer-events-none fixed right-4 bottom-10 z-50 flex w-80 max-w-[calc(100vw-2rem)] flex-col gap-2",

@@ -4,8 +4,8 @@ use std::collections::{BTreeMap, BTreeSet, HashMap};
 
 use chrono::{Datelike, Months, NaiveDate};
 use finnca_core::{
-    AccountType, FinncaError, FxGraph, FxRatePreference, compute_delta_pct, fiscal_year_start_date,
-    path_group_prefix, validate_iso_date,
+    AccountType, CashFlowActivity, FinncaError, FxGraph, FxRatePreference, compute_delta_pct,
+    fiscal_year_start_date, path_group_prefix, validate_iso_date,
 };
 use rusqlite::{Connection, OptionalExtension, params};
 
@@ -19,11 +19,11 @@ use super::{
     AccountAggregation, BalanceSheetReport, CashFlowStatementReport, IncomeStatementReport,
     MultiPeriodPnlReport, MultiPeriodPnlRow, ReportPostingRow, StatementLine,
     TrialBalanceCurrencyTotal, TrialBalanceReport, TrialBalanceRow, aggregate_pnl_accounts,
-    append_realized_fx_pnl_lines, build_breakdown_items, build_pnl_statement_lines,
-    checked_add_i64, checked_neg_i64, checked_sub_i64, compute_asset_liability_snapshot,
-    compute_liquid_cash_as_of, compute_prior_period, convert_amount_or_track,
-    convert_posting_to_base, is_non_cash_asset, load_postings_filtered, load_postings_in_range,
-    parse_naive_date, validate_date_range,
+    build_breakdown_items, build_pnl_statement_lines, checked_add_i64, checked_neg_i64,
+    checked_sub_i64, compute_asset_liability_snapshot, compute_liquid_cash_as_of,
+    compute_prior_period, convert_amount_or_track, convert_posting_historical,
+    convert_posting_to_base, load_postings_filtered, load_postings_in_range, parse_naive_date,
+    validate_date_range,
 };
 
 /// Computes the Income Statement (Profit & Loss) over `[date_from, date_to]`.
@@ -77,7 +77,7 @@ pub fn get_income_statement_filtered(
     )?;
 
     let mut missing_fx = BTreeSet::new();
-    let (current_acc, current_fx_pnl) = aggregate_pnl_accounts(
+    let current_acc = aggregate_pnl_accounts(
         postings
             .iter()
             .filter(|row| row.entry_date >= from_str && row.entry_date <= to_str),
@@ -86,7 +86,7 @@ pub fn get_income_statement_filtered(
         &mut missing_fx,
     )?;
 
-    let prior_result = if let (Some(pf), Some(pt)) = (&prior_from, &prior_to) {
+    let prior_acc = if let (Some(pf), Some(pt)) = (&prior_from, &prior_to) {
         Some(aggregate_pnl_accounts(
             postings
                 .iter()
@@ -98,24 +98,26 @@ pub fn get_income_statement_filtered(
     } else {
         None
     };
-    let prior_acc = prior_result.as_ref().map(|(acc, _)| acc);
-    let prior_fx_pnl = prior_result.as_ref().map_or(0, |(_, fx)| *fx);
+    let prior_acc_ref = prior_acc.as_ref();
 
     let (mut income_lines, mut total_income_minor, mut prior_income_total) =
-        build_pnl_statement_lines(AccountType::Income, &current_acc, prior_acc)?;
-    let (mut expense_lines, mut total_expense_minor, mut prior_expense_total) =
-        build_pnl_statement_lines(AccountType::Expense, &current_acc, prior_acc)?;
-
-    append_realized_fx_pnl_lines(
-        current_fx_pnl,
-        compare_prior.then_some(prior_fx_pnl),
-        &mut income_lines,
-        &mut expense_lines,
-        &mut total_income_minor,
-        &mut total_expense_minor,
-        &mut prior_income_total,
-        &mut prior_expense_total,
+        build_pnl_statement_lines(AccountType::Income, &current_acc, prior_acc_ref)?;
+    let (mut trading_lines, trading_total, prior_trading_total) =
+        build_pnl_statement_lines(AccountType::Trading, &current_acc, prior_acc_ref)?;
+    income_lines.append(&mut trading_lines);
+    income_lines.sort_by(|a, b| a.path.cmp(&b.path));
+    total_income_minor = checked_add_i64(
+        total_income_minor,
+        trading_total,
+        "income statement trading total",
     )?;
+    prior_income_total = checked_add_i64(
+        prior_income_total,
+        prior_trading_total,
+        "prior statement trading total",
+    )?;
+    let (expense_lines, total_expense_minor, prior_expense_total) =
+        build_pnl_statement_lines(AccountType::Expense, &current_acc, prior_acc_ref)?;
 
     let net_income_minor = checked_sub_i64(
         total_income_minor,
@@ -525,33 +527,17 @@ pub fn get_multi_period_income_statement(
     let cols = months.len();
     let mut income_by_acct: BTreeMap<String, (Option<String>, String, Vec<i64>)> = BTreeMap::new();
     let mut expense_by_acct: BTreeMap<String, (Option<String>, String, Vec<i64>)> = BTreeMap::new();
-    let mut fx_by_month = vec![0_i64; cols];
 
     for row in &postings {
         let Some(&idx) = month_idx.get(&row.entry_date[0..7]) else {
             continue;
         };
-        let pref = if row.account_type == AccountType::Trading {
-            FxRatePreference::Spot
-        } else {
-            FxRatePreference::Average
-        };
-        if row.account_type == AccountType::Trading {
-            if let Some(conv) =
-                convert_posting_to_base(row, &base_meta, &graph, pref, &mut missing_fx)?
-            {
-                let net = checked_neg_i64(conv, "multi-period realized FX")?;
-                fx_by_month[idx] = checked_add_i64(fx_by_month[idx], net, "multi-period FX total")?;
-            }
-            continue;
-        }
         let is_inc = match row.account_type {
-            AccountType::Income => true,
+            AccountType::Income | AccountType::Trading => true,
             AccountType::Expense => false,
             _ => continue,
         };
-        let Some(converted) =
-            convert_posting_to_base(row, &base_meta, &graph, pref, &mut missing_fx)?
+        let Some(converted) = convert_posting_historical(row, &base_meta, &graph, &mut missing_fx)?
         else {
             continue;
         };
@@ -581,7 +567,7 @@ pub fn get_multi_period_income_statement(
         expense_rows,
         monthly_expense_totals,
         monthly_net_totals,
-    ) = finalize_multi_period_rows(cols, income_by_acct, expense_by_acct, &fx_by_month)?;
+    ) = finalize_multi_period_rows(cols, income_by_acct, expense_by_acct)?;
 
     Ok(MultiPeriodPnlReport {
         base_currency: base_meta.code,
@@ -636,7 +622,6 @@ fn finalize_multi_period_rows(
     cols: usize,
     income_by_acct: BTreeMap<String, (Option<String>, String, Vec<i64>)>,
     expense_by_acct: BTreeMap<String, (Option<String>, String, Vec<i64>)>,
-    fx_by_month: &[i64],
 ) -> Result<
     (
         Vec<MultiPeriodPnlRow>,
@@ -688,40 +673,6 @@ fn finalize_multi_period_rows(
         }
     }
 
-    let fx_gains: Vec<i64> = fx_by_month.iter().map(|&v| v.max(0)).collect();
-    if fx_gains.iter().any(|&v| v > 0) {
-        let mut total_gain = 0_i64;
-        for (i, &v) in fx_gains.iter().enumerate() {
-            total_gain = checked_add_i64(total_gain, v, "multi-period FX gain")?;
-            monthly_income_totals[i] =
-                checked_add_i64(monthly_income_totals[i], v, "multi-period income FX")?;
-        }
-        income_rows.push(MultiPeriodPnlRow {
-            account_id: None,
-            group_prefix: "Trading:FX".to_string(),
-            path: "Trading:FX:Realized-Gain".to_string(),
-            monthly_minors: fx_gains,
-            total_minor: total_gain,
-        });
-    }
-
-    let fx_losses: Vec<i64> = fx_by_month.iter().map(|&v| (-v).max(0)).collect();
-    if fx_losses.iter().any(|&v| v > 0) {
-        let mut total_loss = 0_i64;
-        for (i, &v) in fx_losses.iter().enumerate() {
-            total_loss = checked_add_i64(total_loss, v, "multi-period FX loss")?;
-            monthly_expense_totals[i] =
-                checked_add_i64(monthly_expense_totals[i], v, "multi-period expense FX")?;
-        }
-        expense_rows.push(MultiPeriodPnlRow {
-            account_id: None,
-            group_prefix: "Trading:FX".to_string(),
-            path: "Trading:FX:Realized-Loss".to_string(),
-            monthly_minors: fx_losses,
-            total_minor: total_loss,
-        });
-    }
-
     let mut monthly_net_totals = vec![0_i64; cols];
     for i in 0..cols {
         monthly_net_totals[i] = checked_sub_i64(
@@ -754,13 +705,8 @@ fn compute_equity_and_retained_earnings(
     for row in postings {
         match row.account_type {
             AccountType::Equity => {
-                let Some(converted) = convert_posting_to_base(
-                    row,
-                    base_meta,
-                    graph,
-                    FxRatePreference::Spot,
-                    missing_fx,
-                )?
+                let Some(converted) =
+                    convert_posting_historical(row, base_meta, graph, missing_fx)?
                 else {
                     continue;
                 };
@@ -772,13 +718,8 @@ fn compute_equity_and_retained_earnings(
                 entry.record(row, norm_native, norm_base)?;
             }
             AccountType::Income | AccountType::Expense | AccountType::Trading => {
-                let pref = if row.account_type == AccountType::Trading {
-                    FxRatePreference::Spot
-                } else {
-                    FxRatePreference::Average
-                };
                 let Some(converted) =
-                    convert_posting_to_base(row, base_meta, graph, pref, missing_fx)?
+                    convert_posting_historical(row, base_meta, graph, missing_fx)?
                 else {
                     continue;
                 };
@@ -827,50 +768,8 @@ struct CashFlowActivityNets {
     financing: i64,
 }
 
-#[derive(Clone, Copy)]
-enum CashFlowActivity {
-    Operating,
-    Investing,
-    Financing,
-}
-
 pub(super) fn is_cash_asset_row(row: &ReportPostingRow) -> bool {
-    row.account_type == AccountType::Asset && !is_non_cash_asset(&row.path)
-}
-
-fn classify_cash_flow_activity(account_type: AccountType, path: &str) -> CashFlowActivity {
-    match account_type {
-        AccountType::Income | AccountType::Expense | AccountType::Trading => {
-            CashFlowActivity::Operating
-        }
-        AccountType::Equity => CashFlowActivity::Financing,
-        AccountType::Asset => {
-            let is_operating = path.split(':').skip(1).any(|seg| {
-                matches!(
-                    seg.to_ascii_lowercase().as_str(),
-                    "receivable" | "accountsreceivable" | "ar" | "inventory" | "prepaid"
-                )
-            });
-            if is_operating {
-                CashFlowActivity::Operating
-            } else {
-                CashFlowActivity::Investing
-            }
-        }
-        AccountType::Liability => {
-            let is_financing = path.split(':').skip(1).any(|seg| {
-                matches!(
-                    seg.to_ascii_lowercase().as_str(),
-                    "loan" | "loans" | "mortgage" | "debt" | "note" | "notes"
-                )
-            });
-            if is_financing {
-                CashFlowActivity::Financing
-            } else {
-                CashFlowActivity::Operating
-            }
-        }
-    }
+    row.account_type == AccountType::Asset && row.is_cash_equivalent
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -905,8 +804,11 @@ fn attribute_cash_flow_entry(
             cash_rows.push((row, base_amt));
         } else if row.account_type != AccountType::Trading {
             let cash_effect = checked_neg_i64(base_amt, "cash flow counterparty effect")?;
-            let activity = classify_cash_flow_activity(row.account_type, &row.path);
-            counterparties.push((path_group_prefix(&row.path, 2), cash_effect, activity));
+            counterparties.push((
+                path_group_prefix(&row.path, 2),
+                cash_effect,
+                row.cash_flow_activity,
+            ));
         }
     }
 
@@ -941,17 +843,13 @@ fn attribute_cash_flow_entry(
         }
     }
 
-    let residual = checked_sub_i64(cash_net_base, counter_sum, "cash flow FX residual")?;
-    if residual != 0 {
-        record_cash_flow_category(
-            "Trading:FX".to_string(),
-            residual,
-            inflow_by_prefix,
-            outflow_by_prefix,
-        )?;
-        activity_nets.operating =
-            checked_add_i64(activity_nets.operating, residual, "operating fx residual")?;
-    }
+    // A non-zero difference here is a conversion rounding artifact; the report's
+    // explicit `fx_effect_minor` line reconciles ending cash to the activity totals.
+    let _ = checked_sub_i64(
+        cash_net_base,
+        counter_sum,
+        "cash flow conversion difference",
+    )?;
 
     Ok(())
 }
@@ -1026,14 +924,7 @@ fn compute_independent_cta(
         let mut entry_fx_ok = true;
 
         for &row in entry_rows {
-            let hist_pref =
-                if matches!(row.account_type, AccountType::Income | AccountType::Expense) {
-                    FxRatePreference::Average
-                } else {
-                    FxRatePreference::Spot
-                };
-            let Some(hist_base) =
-                convert_posting_to_base(row, base_meta, graph, hist_pref, missing_fx)?
+            let Some(hist_base) = convert_posting_historical(row, base_meta, graph, missing_fx)?
             else {
                 entry_fx_ok = false;
                 continue;

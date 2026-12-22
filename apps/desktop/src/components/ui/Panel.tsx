@@ -48,7 +48,7 @@ export function PanelHeader({
       {title !== undefined || description !== undefined ? (
         <div className="min-w-0 flex-1">
           {title !== undefined && (
-            <div className="truncate text-[13px] font-medium tracking-tight text-ink">{title}</div>
+            <div className="truncate text-body font-medium tracking-tight text-ink">{title}</div>
           )}
           {description !== undefined && (
             <div className="mt-0.5 truncate text-xs text-ink-muted">{description}</div>

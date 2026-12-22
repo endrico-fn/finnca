@@ -43,7 +43,6 @@ pub struct IntegrityReport {
 pub struct VaultConnection {
     conn: Connection,
     path: PathBuf,
-    #[cfg(any(test, feature = "test-utils"))]
     header: VaultHeader,
 }
 
@@ -151,7 +150,6 @@ impl VaultConnection {
         Ok(Self {
             conn,
             path: path.to_path_buf(),
-            #[cfg(any(test, feature = "test-utils"))]
             header,
         })
     }
@@ -175,7 +173,6 @@ impl VaultConnection {
     }
 
     /// Returns the parsed 64-byte [`VaultHeader`] embedded in this vault.
-    #[cfg(any(test, feature = "test-utils"))]
     #[must_use]
     pub const fn header(&self) -> &VaultHeader {
         &self.header
@@ -399,12 +396,15 @@ fn open_sqlcipher_connection(
          PRAGMA cipher_use_hmac = ON;\n\
          PRAGMA cipher_memory_security = ON;\n\
          PRAGMA temp_store = MEMORY;\n\
+         PRAGMA trusted_schema = OFF;\n\
          PRAGMA busy_timeout = 5000;",
         key_hex.as_str()
     ));
 
     conn.execute_batch(&pragma_batch)
         .map_err(|err| map_rusqlite_error("failed to apply SQLCipher key pragmas", &err))?;
+
+    let _ = conn.set_db_config(rusqlite::config::DbConfig::SQLITE_DBCONFIG_DEFENSIVE, true);
 
     Ok(conn)
 }

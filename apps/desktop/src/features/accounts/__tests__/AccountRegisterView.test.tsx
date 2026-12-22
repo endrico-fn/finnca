@@ -36,6 +36,8 @@ const SAMPLE_REGISTER: AccountRegisterResponse_Serialize = {
     description: "Primary checking account",
     isSystem: false,
     isPlaceholder: false,
+    cashFlowActivity: "Operating",
+    isCashEquivalent: true,
     isArchived: false,
     childCount: 0,
     createdAt: "2026-01-01T00:00:00Z",

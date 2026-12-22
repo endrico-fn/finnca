@@ -229,22 +229,27 @@ export function LedgerPage({ initialEntryId = null, onInitialEntryConsumed }: Le
     setIsBulkMutating(true);
     try {
       const rowsById = new Map(items.map((row) => [row.id, row]));
-      const postingIds: string[] = [];
-
-      for (const id of selectedEntryIds) {
+      const selectedRows = selectedEntryIds.flatMap((id) => {
         const row = rowsById.get(id);
-        if (!row || row.status === "Draft") {
-          continue;
-        }
-        if (!row.hasReconciledPostings) {
-          postingIds.push(...row.postingIds);
-        } else {
-          const detailResult = await commands.getEntry(row.id);
-          if (detailResult.status === "ok") {
-            for (const posting of detailResult.data.postings) {
-              if (posting.reconcileState !== "Reconciled") {
-                postingIds.push(posting.id);
-              }
+        return row && row.status !== "Draft" ? [row] : [];
+      });
+
+      const postingIds = selectedRows
+        .filter((row) => !row.hasReconciledPostings)
+        .flatMap((row) => row.postingIds);
+
+      // Only entries holding reconciled postings need a detail lookup; run them
+      // concurrently instead of serially so bulk actions stay responsive.
+      const inspected = await Promise.all(
+        selectedRows
+          .filter((row) => row.hasReconciledPostings)
+          .map((row) => commands.getEntry(row.id)),
+      );
+      for (const detailResult of inspected) {
+        if (detailResult.status === "ok") {
+          for (const posting of detailResult.data.postings) {
+            if (posting.reconcileState !== "Reconciled") {
+              postingIds.push(posting.id);
             }
           }
         }
@@ -396,14 +401,14 @@ export function LedgerPage({ initialEntryId = null, onInitialEntryConsumed }: Le
       <PageHeader>
         <div>
           <div className="flex items-center gap-2">
-            <h1 className="text-[15px] font-semibold leading-tight tracking-tight text-ink">
+            <h1 className="text-title font-semibold leading-tight tracking-tight text-ink">
               Ledger
             </h1>
             <Badge tone="neutral" mono size="xs">
               {totalCount} {totalCount === 1 ? "entry" : "entries"}
             </Badge>
           </div>
-          <p className="mt-0.5 text-[11px] text-ink-muted">
+          <p className="mt-0.5 text-label text-ink-muted">
             Double-entry journal enforcing per-currency zero-sum postings and immutable audit
             trails.
           </p>
@@ -417,7 +422,7 @@ export function LedgerPage({ initialEntryId = null, onInitialEntryConsumed }: Le
           onClick={requestQuickEntry}
         >
           <span>New Entry</span>
-          <kbd className="ml-1 inline-flex h-4 min-w-4 items-center justify-center rounded-xs border border-ink-inverse/25 bg-ink-inverse/15 px-1 font-mono text-[10px] leading-none text-ink-inverse">
+          <kbd className="ml-1 inline-flex h-4 min-w-4 items-center justify-center rounded-xs border border-ink-inverse/25 bg-ink-inverse/15 px-1 font-mono text-caption leading-none text-ink-inverse">
             N
           </kbd>
         </Button>

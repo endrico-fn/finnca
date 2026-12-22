@@ -277,7 +277,7 @@ fn assert_account_and_posting_constraints(
             "je-1",
             "2026-01-01",
             "Initial deposit",
-            "Posted",
+            "Draft",
             "Quick",
             "2026-01-01T00:00:00Z",
             "2026-01-01T00:00:00Z"
@@ -309,6 +309,37 @@ fn assert_account_and_posting_constraints(
          VALUES (?1, ?2, ?3, ?4, 1000, 'Cleared')",
         params!["p-ok", "je-1", "acc-cash", "USD"],
     )?;
+    vault.conn().execute(
+        "INSERT INTO postings (id, entry_id, account_id, currency_code, amount_minor, reconcile_state)
+         VALUES (?1, ?2, ?3, ?4, -1000, 'Uncleared')",
+        params!["p-ok-2", "je-1", "acc-income", "USD"],
+    )?;
+    vault.conn().execute(
+        "UPDATE journal_entries SET status = 'Posted' WHERE id = 'je-1'",
+        [],
+    )?;
+
+    let posted_insert = vault.conn().execute(
+        "INSERT INTO journal_entries (id, entry_date, description, status, entry_mode, created_at, updated_at)
+         VALUES ('je-2', '2026-01-02', 'Direct posted', 'Posted', 'Quick', '2026-01-02T00:00:00Z', '2026-01-02T00:00:00Z')",
+        [],
+    );
+    assert!(posted_insert.is_err(), "expected Draft-only insert trigger");
+    let posted_update = vault.conn().execute(
+        "UPDATE postings SET amount_minor = 2000 WHERE id = 'p-ok'",
+        [],
+    );
+    assert!(
+        posted_update.is_err(),
+        "expected posted posting immutability trigger"
+    );
+    let posted_delete = vault
+        .conn()
+        .execute("DELETE FROM journal_entries WHERE id = 'je-1'", []);
+    assert!(
+        posted_delete.is_err(),
+        "expected posted delete protection trigger"
+    );
 
     Ok(())
 }
@@ -375,5 +406,46 @@ fn multi_page_wal_writes_and_error_guards_behave_cleanly() -> Result<(), Box<dyn
         .conn()
         .query_row("SELECT count(*) FROM vault_meta", [], |row| row.get(0))?;
     assert_eq!(count, 250);
+    Ok(())
+}
+
+#[test]
+fn unlock_backs_up_the_vault_before_a_schema_migration() -> Result<(), Box<dyn std::error::Error>> {
+    use std::path::{Path, PathBuf};
+
+    use finnca_core::StarterTemplate;
+    use finnca_vault::{CreateVaultInput, VaultManager};
+
+    let dir = tempdir()?;
+    let mut manager = VaultManager::with_kdf_params(dir.path().to_path_buf(), fast_test_kdf())?;
+    let session = manager.create_vault(CreateVaultInput {
+        name: "Migration Backup Vault".to_string(),
+        password: "migration-pass-1".to_string(),
+        confirm_password: "migration-pass-1".to_string(),
+        base_currency: "USD".to_string(),
+        template: StarterTemplate::StandardUniversal,
+        custom_dir: None,
+    })?;
+    manager.lock_vault();
+
+    // Simulate a vault created by an older application version.
+    {
+        let vault =
+            VaultConnection::open_existing(Path::new(&session.file_path), "migration-pass-1")?;
+        vault
+            .conn()
+            .pragma_update(None, "user_version", 3)
+            .map_err(|err| format!("failed to pin old schema version: {err}"))?;
+    }
+
+    manager.unlock_vault(&session.vault_id, "migration-pass-1")?;
+
+    let backup_path = PathBuf::from(format!("{}.pre-v3.bak", session.file_path));
+    assert!(
+        backup_path.is_file(),
+        "expected pre-migration backup at {}",
+        backup_path.display()
+    );
+    assert!(fs::metadata(&backup_path)?.len() > VAULT_HEADER_SIZE as u64);
     Ok(())
 }

@@ -154,12 +154,12 @@ export function VaultDangerZonePanel() {
               <span className="text-xs font-medium text-ink">{activeVault.name}</span>
               <span
                 title={activeVault.filePath}
-                className="truncate font-mono text-[11px] text-ink-muted"
+                className="truncate font-mono text-label text-ink-muted"
               >
                 {shortenVaultPath(activeVault.filePath)}
               </span>
             </div>
-            <p className="text-[11px] leading-relaxed text-ink-muted">
+            <p className="text-label leading-relaxed text-ink-muted">
               This action permanently deletes the SQLCipher database file, all accounts, journal
               entries, FX snapshots, and budgets inside this vault. Export an encrypted backup first
               if you may need this data later.
@@ -193,7 +193,7 @@ export function VaultDangerZonePanel() {
 
           <form onSubmit={(event) => void handleConfirmDelete(event)} noValidate>
             <DialogBody className="space-y-4">
-              <div className="rounded-xs border border-hairline bg-canvas px-3 py-2 font-mono text-[11px] text-ink-muted">
+              <div className="rounded-xs border border-hairline bg-canvas px-3 py-2 font-mono text-label text-ink-muted">
                 <span className="block truncate" title={activeVault.filePath}>
                   {activeVault.filePath}
                 </span>

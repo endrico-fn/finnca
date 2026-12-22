@@ -1,5 +1,5 @@
 import { useQuery } from "@tanstack/react-query";
-import { useRef } from "react";
+import { useEffect, useRef } from "react";
 import { AccountPathDisplay, AlertBanner, Badge, InspectorDrawer, Status } from "@/components/ui";
 import { type AccountListItem, commands } from "@/lib/bindings";
 import { formatDisplayDate } from "@/lib/dates";
@@ -46,11 +46,13 @@ export function AccountInspectorDrawer({
   const liveAccount = initialAccount ?? detailQuery.data?.account ?? null;
   const lastSnapshotRef = useRef<AccountListItem | null>(null);
 
-  if (accountId && liveAccount) {
-    lastSnapshotRef.current = liveAccount;
-  } else if (accountId && !liveAccount && lastSnapshotRef.current?.id !== accountId) {
-    lastSnapshotRef.current = null;
-  }
+  useEffect(() => {
+    if (accountId && liveAccount) {
+      lastSnapshotRef.current = liveAccount;
+    } else if (accountId && !liveAccount && lastSnapshotRef.current?.id !== accountId) {
+      lastSnapshotRef.current = null;
+    }
+  }, [accountId, liveAccount]);
 
   const account = accountId ? liveAccount : lastSnapshotRef.current;
   const typeMeta = account ? getAccountTypeMeta(account.accountType) : null;

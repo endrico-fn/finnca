@@ -52,7 +52,7 @@ export function ReportsPage() {
         <PageHeader>
           <div>
             <div className="flex items-center gap-2">
-              <h1 className="text-[15px] font-semibold leading-tight tracking-tight text-ink">
+              <h1 className="text-title font-semibold leading-tight tracking-tight text-ink">
                 Reports
               </h1>
               {session?.baseCurrency && (
@@ -61,7 +61,7 @@ export function ReportsPage() {
                 </Badge>
               )}
             </div>
-            <p className="mt-0.5 text-[11px] text-ink-muted">
+            <p className="mt-0.5 text-label text-ink-muted">
               Double-entry financial statements, trial balance verification, and visual analytics.
             </p>
           </div>

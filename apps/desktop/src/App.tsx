@@ -1,7 +1,7 @@
 import { QueryClientProvider } from "@tanstack/react-query";
 import { MotionConfig } from "motion/react";
 import { useEffect } from "react";
-import { AppShell } from "@/components/shell";
+import { AppShell, ErrorBoundary } from "@/components/shell";
 import { ToastViewport, TooltipProvider } from "@/components/ui";
 import { UnlockVault } from "@/features/auth/UnlockVault";
 import { VaultGate } from "@/features/auth/VaultGate";
@@ -49,13 +49,15 @@ function FinncaApplication() {
   return (
     <MotionConfig reducedMotion={animationLevel === "Reduced" ? "always" : "user"}>
       <TooltipProvider>
-        {status !== "unlocked" ? (
-          <VaultGate hideToastViewport hideVaultManager />
-        ) : (
-          <AppShell hideToastViewport lockedContent={<UnlockVault />}>
-            <WorkspaceRouter />
-          </AppShell>
-        )}
+        <ErrorBoundary>
+          {status !== "unlocked" ? (
+            <VaultGate hideToastViewport hideVaultManager />
+          ) : (
+            <AppShell hideToastViewport lockedContent={<UnlockVault />}>
+              <WorkspaceRouter />
+            </AppShell>
+          )}
+        </ErrorBoundary>
         <VaultManagerModal />
         <ToastViewport />
       </TooltipProvider>

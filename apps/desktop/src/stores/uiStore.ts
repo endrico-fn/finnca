@@ -226,13 +226,13 @@ export const useUiStore = create<UiState>((set) => ({
       toasts: state.toasts.filter((toast) => toast.id !== id),
     })),
 
+  // Resets only ephemeral UI state. User preferences (animationLevel, density,
+  // dateFormat) are owned by vault settings and must survive a lock/unlock cycle.
   resetTransientUi: () =>
     set({
       commandPaletteOpen: false,
       vaultManagerOpen: false,
       vaultManagerView: "list",
-      animationLevel: "Full",
-      density: "Compact",
       entryComposerOpen: false,
       entryComposerMode: null,
       entryComposerEditing: null,
@@ -241,7 +241,6 @@ export const useUiStore = create<UiState>((set) => ({
       activeAccountRegisterId: null,
       ledgerAccountPrefixFilter: null,
       drilldownDateRange: null,
-      dateFormat: "YYYY-MM-DD",
       toasts: [],
     }),
 }));

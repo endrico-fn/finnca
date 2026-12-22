@@ -3,7 +3,7 @@ import { PortabilityImportSection } from "./PortabilityImportSection";
 
 export function PortabilityPanel() {
   return (
-    <div className="space-y-5">
+    <div className="space-y-[var(--space-section-gap)]">
       <PortabilityImportSection />
       <PortabilityExportSection />
     </div>

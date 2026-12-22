@@ -57,7 +57,7 @@ export function EntryPostingCard({
             )}
           </div>
           {posting.memo.trim().length > 0 && (
-            <p className="mt-0.5 truncate text-[11px] text-ink-muted">{posting.memo}</p>
+            <p className="mt-0.5 truncate text-label text-ink-muted">{posting.memo}</p>
           )}
         </div>
 
@@ -66,9 +66,9 @@ export function EntryPostingCard({
         </Badge>
       </div>
 
-      <div className="mt-2 grid grid-cols-2 gap-2 border-t border-hairline pt-1.5 text-[11px]">
+      <div className="mt-2 grid grid-cols-2 gap-2 border-t border-hairline pt-1.5 text-label">
         <div>
-          <span className="block font-mono text-[9px] uppercase tracking-wider text-ink-muted">
+          <span className="block font-mono text-micro uppercase tracking-wider text-ink-muted">
             Debit
           </span>
           <span
@@ -81,7 +81,7 @@ export function EntryPostingCard({
           </span>
         </div>
         <div className="text-right">
-          <span className="block font-mono text-[9px] uppercase tracking-wider text-ink-muted">
+          <span className="block font-mono text-micro uppercase tracking-wider text-ink-muted">
             Credit
           </span>
           <span

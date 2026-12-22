@@ -145,7 +145,7 @@ export function UnlockVault({ lockReason, className }: UnlockVaultProps) {
   const statusBlock = (
     <div className="flex items-center gap-2 rounded-xs border border-hairline bg-canvas px-3 py-2">
       <Lock aria-hidden="true" className="h-3.5 w-3.5 shrink-0 text-accent" strokeWidth={1.5} />
-      <span className="font-mono text-[11px] leading-snug text-ink-secondary">
+      <span className="font-mono text-label leading-snug text-ink-secondary">
         {formatLockReason(resolvedReason)}
       </span>
     </div>
@@ -155,10 +155,10 @@ export function UnlockVault({ lockReason, className }: UnlockVaultProps) {
     vaults.length > 0 ? (
       <div className="space-y-2">
         <div className="flex items-center justify-between">
-          <span className="font-mono text-[10px] font-medium uppercase tracking-[0.12em] text-ink-muted">
+          <span className="font-mono text-caption font-medium uppercase tracking-[0.12em] text-ink-muted">
             Registered Vaults
           </span>
-          <span className="font-mono text-[10px] text-ink-subtle tabular-nums">
+          <span className="font-mono text-caption text-ink-subtle tabular-nums">
             {vaults.length}
           </span>
         </div>
@@ -205,12 +205,12 @@ export function UnlockVault({ lockReason, className }: UnlockVaultProps) {
                     />
                     <span className="truncate text-xs font-medium">{vault.name}</span>
                   </div>
-                  <p className="mt-0.5 truncate pl-3 font-mono text-[10px] text-ink-subtle">
+                  <p className="mt-0.5 truncate pl-3 font-mono text-caption text-ink-subtle">
                     {shortenVaultPath(vault.filePath)}
                   </p>
                 </div>
                 {!vault.fileExists ? (
-                  <span className="shrink-0 font-mono text-[9px] uppercase text-negative">
+                  <span className="shrink-0 font-mono text-micro uppercase text-negative">
                     Missing
                   </span>
                 ) : selected ? (
@@ -259,13 +259,13 @@ export function UnlockVault({ lockReason, className }: UnlockVaultProps) {
       className={className}
     >
       <motion.div
-        initial={{ opacity: 0, y: 6 }}
+        initial={false}
         animate={{ opacity: 1, y: 0 }}
         transition={{ duration: DURATION_BASE, ease: EASE_OUT_EXPO }}
         className="space-y-5"
       >
         <div className="space-y-3">
-          <p className="font-mono text-[10px] font-medium uppercase tracking-[0.14em] text-accent">
+          <p className="font-mono text-caption font-medium uppercase tracking-[0.14em] text-accent">
             SESSION AUTHENTICATION
           </p>
 
@@ -287,7 +287,7 @@ export function UnlockVault({ lockReason, className }: UnlockVaultProps) {
             </div>
 
             {activeVault ? (
-              <dl className="mt-3 space-y-1.5 border-t border-hairline pt-2.5 font-mono text-[11px]">
+              <dl className="mt-3 space-y-1.5 border-t border-hairline pt-2.5 font-mono text-label">
                 <div className="flex items-baseline justify-between gap-4">
                   <dt className="shrink-0 uppercase tracking-[0.06em] text-ink-muted">Path</dt>
                   <dd
@@ -323,7 +323,7 @@ export function UnlockVault({ lockReason, className }: UnlockVaultProps) {
               <AlertTriangle aria-hidden="true" className="mt-0.5 h-4 w-4 shrink-0" />
               <div>
                 <p className="font-medium">Vault file missing on disk</p>
-                <p className="mt-0.5 text-[11px] leading-relaxed text-ink-secondary">
+                <p className="mt-0.5 text-label leading-relaxed text-ink-secondary">
                   The registered `.finnca` file could not be located. Switch vaults or re-import the
                   vault file from Vault Manager.
                 </p>

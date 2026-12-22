@@ -2,7 +2,7 @@
 
 use std::collections::HashSet;
 
-use chrono::Utc;
+use chrono::{NaiveDate, Utc};
 use finnca_core::{
     AccountType, FinncaError, JournalStatus, PostingDraft, QuickAccountRef, QuickCompileInput,
     ReconcileState, build_storno_reversal, compile_quick_entry, ensure_date_unlocked,
@@ -11,11 +11,12 @@ use finnca_core::{
 };
 use rusqlite::{Connection, OptionalExtension, Transaction, TransactionBehavior, params};
 use rust_decimal::Decimal;
+use serde_json::json;
 use uuid::Uuid;
 
 use crate::settings::{AccountingPolicy, EntryMode, load_settings};
 
-use super::super::audit::record_audit_log;
+use super::super::audit::{record_audit_event, record_audit_log};
 use super::super::tags::{load_tags_for_entry, sync_entry_tags};
 use super::super::{
     CurrencyMeta, account_type_from_str, ensure_trading_fx_account, lookup_currency,
@@ -59,8 +60,29 @@ pub(crate) fn create_quick_entry_in_tx(
     tx: &Transaction<'_>,
     input: CreateQuickEntryInput,
 ) -> Result<String, FinncaError> {
+    let fingerprint = canonical_fingerprint(&[
+        "quick",
+        &format!("{:?}", input.kind),
+        input.entry_date.trim(),
+        input.description.trim(),
+        input.payee.trim(),
+        &input.from_account_id,
+        &input.to_account_id,
+        input.amount_expression.trim(),
+        input.currency_code.as_deref().unwrap_or(""),
+        input.target_amount_expression.as_deref().unwrap_or(""),
+        input.fx_rate_decimal.as_deref().unwrap_or(""),
+        &sorted_tag_fingerprint(&input.tags),
+        if input.save_as_draft {
+            "draft"
+        } else {
+            "posted"
+        },
+        input.reference_no.as_deref().unwrap_or(""),
+    ]);
+
     let CreateQuickEntryInput {
-        kind: _,
+        kind,
         entry_date,
         description,
         payee,
@@ -78,9 +100,9 @@ pub(crate) fn create_quick_entry_in_tx(
 
     let norm_idempotency = normalize_optional(idempotency_key.as_deref()).map(str::to_string);
     if let Some(ref key) = norm_idempotency
-        && let Some(existing_id) = lookup_entry_id_by_idempotency_key(tx, key)?
+        && let Some(existing) = lookup_idempotent_entry(tx, key)?
     {
-        return Ok(existing_id);
+        return verify_idempotent_replay(existing, &fingerprint, key);
     }
 
     let settings = load_settings(tx)?;
@@ -93,6 +115,13 @@ pub(crate) fn create_quick_entry_in_tx(
 
     let from_account = load_quick_account_ref(tx, &from_account_id)?;
     let to_account = load_quick_account_ref(tx, &to_account_id)?;
+    if !kind.allows(from_account.account_type, to_account.account_type) {
+        return Err(FinncaError::QuickEntryKindMismatch {
+            kind,
+            from_account_type: from_account.account_type,
+            to_account_type: to_account.account_type,
+        });
+    }
 
     let (source_meta, target_meta) = resolve_quick_currencies(
         tx,
@@ -126,6 +155,7 @@ pub(crate) fn create_quick_entry_in_tx(
             save_as_draft,
             reference_no: reference_no.as_deref(),
             idempotency_key: norm_idempotency.as_deref(),
+            request_fingerprint: Some(&fingerprint),
         },
     )
 }
@@ -138,6 +168,7 @@ pub(crate) struct PersistQuickEntryMeta<'a> {
     pub(crate) save_as_draft: bool,
     pub(crate) reference_no: Option<&'a str>,
     pub(crate) idempotency_key: Option<&'a str>,
+    pub(crate) request_fingerprint: Option<&'a str>,
 }
 
 pub(crate) fn resolve_quick_currencies(
@@ -201,11 +232,6 @@ pub(crate) fn persist_compiled_quick_entry_in_tx(
     let entry_id = Uuid::now_v7().to_string();
     let fx_rate_id = insert_quick_fx_rate(tx, compiled.fx_rate.as_ref(), meta.entry_date)?;
     let now_iso = Utc::now().to_rfc3339();
-    let status = if meta.save_as_draft {
-        JournalStatus::Draft
-    } else {
-        JournalStatus::Posted
-    };
 
     insert_journal_entry_header(
         tx,
@@ -214,11 +240,11 @@ pub(crate) fn persist_compiled_quick_entry_in_tx(
             entry_date: meta.entry_date,
             description: meta.description.trim(),
             payee: meta.payee.trim(),
-            status,
             entry_mode: EntryMode::Quick,
             reference_no: normalize_optional(meta.reference_no).unwrap_or(""),
             reversal_of_id: None,
             idempotency_key: meta.idempotency_key,
+            request_fingerprint: meta.request_fingerprint,
             timestamp: &now_iso,
         },
     )?;
@@ -226,6 +252,19 @@ pub(crate) fn persist_compiled_quick_entry_in_tx(
     insert_quick_postings(tx, &entry_id, &compiled.postings, fx_rate_id.as_deref())?;
     sync_entry_tags(tx, &entry_id, meta.tags)?;
     verify_entry_balanced_in_db(tx, &entry_id)?;
+    if !meta.save_as_draft {
+        post_entry_in_tx(tx, &entry_id, &now_iso)?;
+    }
+    record_entry_created_audit(
+        tx,
+        &entry_id,
+        meta.entry_date,
+        if meta.save_as_draft {
+            "Draft"
+        } else {
+            "Posted"
+        },
+    )?;
 
     Ok(entry_id)
 }
@@ -262,6 +301,31 @@ pub(crate) fn create_split_entry_in_tx(
     tx: &Transaction<'_>,
     input: CreateSplitEntryInput,
 ) -> Result<String, FinncaError> {
+    let mut line_fingerprint = String::new();
+    for line in &input.lines {
+        line_fingerprint.push_str(&canonical_fingerprint(&[
+            &line.account_id,
+            &line.currency_code,
+            line.debit_expression.as_deref().unwrap_or(""),
+            line.credit_expression.as_deref().unwrap_or(""),
+            line.memo.trim(),
+        ]));
+    }
+    let fingerprint = canonical_fingerprint(&[
+        "split",
+        input.entry_date.trim(),
+        input.description.trim(),
+        input.payee.trim(),
+        &line_fingerprint,
+        &sorted_tag_fingerprint(&input.tags),
+        if input.save_as_draft {
+            "draft"
+        } else {
+            "posted"
+        },
+        input.reference_no.as_deref().unwrap_or(""),
+    ]);
+
     let CreateSplitEntryInput {
         entry_date,
         description,
@@ -275,9 +339,9 @@ pub(crate) fn create_split_entry_in_tx(
 
     let norm_idempotency = normalize_optional(idempotency_key.as_deref()).map(str::to_string);
     if let Some(ref key) = norm_idempotency
-        && let Some(existing_id) = lookup_entry_id_by_idempotency_key(tx, key)?
+        && let Some(existing) = lookup_idempotent_entry(tx, key)?
     {
-        return Ok(existing_id);
+        return verify_idempotent_replay(existing, &fingerprint, key);
     }
 
     let settings = load_settings(tx)?;
@@ -291,11 +355,6 @@ pub(crate) fn create_split_entry_in_tx(
     let drafts = resolve_split_lines(tx, &lines)?;
     let entry_id = Uuid::now_v7().to_string();
     let now_iso = Utc::now().to_rfc3339();
-    let status = if save_as_draft {
-        JournalStatus::Draft
-    } else {
-        JournalStatus::Posted
-    };
 
     insert_journal_entry_header(
         tx,
@@ -304,11 +363,11 @@ pub(crate) fn create_split_entry_in_tx(
             entry_date: &entry_date,
             description: description.trim(),
             payee: payee.trim(),
-            status,
             entry_mode: EntryMode::Split,
             reference_no: normalize_optional(reference_no.as_deref()).unwrap_or(""),
             reversal_of_id: None,
             idempotency_key: norm_idempotency.as_deref(),
+            request_fingerprint: Some(&fingerprint),
             timestamp: &now_iso,
         },
     )?;
@@ -316,6 +375,15 @@ pub(crate) fn create_split_entry_in_tx(
     insert_split_postings(tx, &entry_id, &drafts)?;
     sync_entry_tags(tx, &entry_id, &tags)?;
     verify_entry_balanced_in_db(tx, &entry_id)?;
+    if !save_as_draft {
+        post_entry_in_tx(tx, &entry_id, &now_iso)?;
+    }
+    record_entry_created_audit(
+        tx,
+        &entry_id,
+        &entry_date,
+        if save_as_draft { "Draft" } else { "Posted" },
+    )?;
 
     Ok(entry_id)
 }
@@ -362,6 +430,7 @@ pub fn update_entry(
             settings.lock_before_date.as_deref(),
             strict_audit,
         )?;
+        let before_snapshot = load_entry_audit_snapshot(&tx, &id)?;
 
         let drafts = resolve_split_lines(&tx, &lines)?;
         let preserved = load_existing_posting_states(&tx, &id)?;
@@ -400,12 +469,16 @@ pub fn update_entry(
         .map_err(|err| map_sqlite_error("failed to update journal entry header", &err))?;
 
         verify_entry_balanced_in_db(&tx, &id)?;
-        record_audit_log(
+        let after_snapshot = load_entry_audit_snapshot(&tx, &id)?;
+        record_audit_event(
             &tx,
             "entry.update",
             "journal_entry",
             &id,
             &format!("Updated entry '{id}' ({entry_date})"),
+            Some(&before_snapshot),
+            Some(&after_snapshot),
+            None,
         )?;
 
         tx.commit()
@@ -449,6 +522,14 @@ pub fn reverse_entry(
         )?;
 
         let original = load_entry_header(&tx, &entry_id)?;
+        if original.status != JournalStatus::Posted {
+            return Err(FinncaError::ImmutableEntry { entry_id });
+        }
+        ensure_reversal_date_after_original(&reversal_date, &original.entry_date)?;
+        if entry_has_reconciled_postings(&tx, &entry_id)? {
+            return Err(FinncaError::ImmutableEntry { entry_id });
+        }
+        ensure_reversal_open_after_reconciliation(&tx, &entry_id, &reversal_date)?;
         let already_reversed: bool = tx
             .query_row(
                 "SELECT EXISTS(SELECT 1 FROM journal_entries WHERE reversal_of_id = ?1)",
@@ -463,6 +544,7 @@ pub fn reverse_entry(
         let stored_postings = load_stored_posting_refs(&tx, &entry_id)?;
         let reversed_postings =
             build_storno_reversal(original.status, &stored_postings, &entry_id)?;
+        let before_snapshot = load_entry_audit_snapshot(&tx, &entry_id)?;
 
         let reversal_desc = normalize_optional(description.as_deref()).map_or_else(
             || {
@@ -483,37 +565,19 @@ pub fn reverse_entry(
                 entry_date: &reversal_date,
                 description: &reversal_desc,
                 payee: &original.payee,
-                status: JournalStatus::Posted,
                 entry_mode: original.entry_mode,
                 reference_no: &original.reference_no,
                 reversal_of_id: Some(&entry_id),
                 idempotency_key: None,
+                request_fingerprint: None,
                 timestamp: &now_iso,
             },
         )?;
 
-        let mut stmt = tx
-            .prepare(
-                "INSERT INTO postings
-                    (id, entry_id, account_id, currency_code, amount_minor, memo, fx_rate_id, reconcile_state, reconciliation_id, sort_order)
-                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, NULL, ?7, NULL, ?8)",
-            )
-            .map_err(|err| map_sqlite_error("failed to prepare reversal posting insert", &err))?;
+        insert_reversal_postings(&tx, &reversal_id, &reversed_postings)?;
 
-        for line in reversed_postings {
-            stmt.execute(params![
-                Uuid::now_v7().to_string(),
-                reversal_id,
-                line.account_id,
-                line.currency_code,
-                line.amount_minor,
-                line.memo,
-                ReconcileState::Uncleared.as_str(),
-                i64::from(line.sort_order),
-            ])
-            .map_err(|err| map_sqlite_error("failed to insert reversal posting", &err))?;
-        }
-        drop(stmt);
+        verify_entry_balanced_in_db(&tx, &reversal_id)?;
+        post_entry_in_tx(&tx, &reversal_id, &now_iso)?;
 
         tx.execute(
             "UPDATE journal_entries SET status = ?1, updated_at = ?2 WHERE id = ?3",
@@ -521,13 +585,16 @@ pub fn reverse_entry(
         )
         .map_err(|err| map_sqlite_error("failed to mark original entry as Reversed", &err))?;
 
-        verify_entry_balanced_in_db(&tx, &reversal_id)?;
-        record_audit_log(
+        let after_snapshot = load_entry_audit_snapshot(&tx, &reversal_id)?;
+        record_audit_event(
             &tx,
             "entry.reverse",
             "journal_entry",
             &entry_id,
             &format!("Reversed entry '{entry_id}' via storno '{reversal_id}' ({reversal_date})"),
+            Some(&before_snapshot),
+            Some(&after_snapshot),
+            None,
         )?;
 
         tx.commit()
@@ -535,6 +602,36 @@ pub fn reverse_entry(
     }
 
     get_entry(conn, &reversal_id)
+}
+
+fn insert_reversal_postings(
+    tx: &Transaction<'_>,
+    reversal_id: &str,
+    reversed_postings: &[finnca_core::ReversedPosting],
+) -> Result<(), FinncaError> {
+    let mut stmt = tx
+        .prepare(
+            "INSERT INTO postings
+                (id, entry_id, account_id, currency_code, amount_minor, memo, fx_rate_id, reconcile_state, reconciliation_id, sort_order)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, NULL, ?9)",
+        )
+        .map_err(|err| map_sqlite_error("failed to prepare reversal posting insert", &err))?;
+
+    for line in reversed_postings {
+        stmt.execute(params![
+            Uuid::now_v7().to_string(),
+            reversal_id,
+            line.account_id,
+            line.currency_code,
+            line.amount_minor,
+            line.memo,
+            line.fx_rate_id,
+            ReconcileState::Uncleared.as_str(),
+            i64::from(line.sort_order),
+        ])
+        .map_err(|err| map_sqlite_error("failed to insert reversal posting", &err))?;
+    }
+    Ok(())
 }
 
 /// Transitions a balanced `Draft` journal entry to `Posted`.
@@ -572,19 +669,20 @@ pub fn post_draft_entry(
         )?;
 
         verify_entry_balanced_in_db(&tx, entry_id)?;
+        let before_snapshot = load_entry_audit_snapshot(&tx, entry_id)?;
 
         let now_iso = Utc::now().to_rfc3339();
-        tx.execute(
-            "UPDATE journal_entries SET status = ?1, updated_at = ?2 WHERE id = ?3",
-            params![JournalStatus::Posted.as_str(), now_iso, entry_id],
-        )
-        .map_err(|err| map_sqlite_error("failed to transition draft entry to Posted", &err))?;
-        record_audit_log(
+        post_entry_in_tx(&tx, entry_id, &now_iso)?;
+        let after_snapshot = load_entry_audit_snapshot(&tx, entry_id)?;
+        record_audit_event(
             &tx,
             "entry.post_draft",
             "journal_entry",
             entry_id,
             &format!("Posted draft entry '{entry_id}'"),
+            Some(&before_snapshot),
+            Some(&after_snapshot),
+            None,
         )?;
 
         tx.commit().map_err(|err| {
@@ -624,7 +722,12 @@ pub fn update_posting_reconcile_state(
         })?;
 
     let mut select_stmt = tx
-        .prepare("SELECT entry_id, account_id, reconcile_state FROM postings WHERE id = ?1")
+        .prepare(
+            "SELECT p.entry_id, p.account_id, p.reconcile_state, je.status
+             FROM postings p
+             JOIN journal_entries je ON je.id = p.entry_id
+             WHERE p.id = ?1",
+        )
         .map_err(|err| map_sqlite_error("failed to prepare posting reconcile lookup", &err))?;
     let mut update_stmt = tx
         .prepare("UPDATE postings SET reconcile_state = ?1 WHERE id = ?2")
@@ -634,27 +737,65 @@ pub fn update_posting_reconcile_state(
     let mut affected_accounts = Vec::new();
 
     for posting_id in posting_ids {
-        let row_opt: Option<(String, String, String)> = select_stmt
+        let row_opt: Option<(String, String, String, String)> = select_stmt
             .query_row(params![posting_id], |row| {
-                Ok((row.get(0)?, row.get(1)?, row.get(2)?))
+                Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?))
             })
             .optional()
             .map_err(|err| map_sqlite_error("failed to query posting reconcile state", &err))?;
 
-        let Some((entry_id, account_id, current_raw)) = row_opt else {
+        let Some((entry_id, account_id, current_raw, status_raw)) = row_opt else {
             return Err(FinncaError::StorageError {
                 message: format!("Posting not found: {posting_id}"),
             });
         };
 
+        let status = JournalStatus::from_str_db(&status_raw)?;
+        if status != JournalStatus::Posted {
+            return Err(FinncaError::ImmutableEntry {
+                entry_id: entry_id.clone(),
+            });
+        }
+
         let current_state = ReconcileState::from_str_db(&current_raw)?;
         if current_state == ReconcileState::Reconciled {
-            return Err(FinncaError::ImmutableEntry { entry_id });
+            return Err(FinncaError::ImmutableEntry {
+                entry_id: entry_id.clone(),
+            });
+        }
+        if current_state == target_state {
+            if seen_accounts.insert(account_id.clone()) {
+                affected_accounts.push(account_id);
+            }
+            continue;
         }
 
         update_stmt
             .execute(params![target_state.as_str(), posting_id])
             .map_err(|err| map_sqlite_error("failed to update posting reconcile state", &err))?;
+
+        record_audit_event(
+            &tx,
+            "posting.reconcile_state",
+            "posting",
+            posting_id,
+            &format!(
+                "Changed posting '{posting_id}' reconciliation state from {} to {}",
+                current_state.as_str(),
+                target_state.as_str()
+            ),
+            Some(&json!({
+                "entryId": entry_id,
+                "accountId": account_id,
+                "reconcileState": current_state.as_str(),
+            })),
+            Some(&json!({
+                "entryId": entry_id,
+                "accountId": account_id,
+                "reconcileState": target_state.as_str(),
+            })),
+            None,
+        )?;
 
         if seen_accounts.insert(account_id.clone()) {
             affected_accounts.push(account_id);
@@ -691,6 +832,12 @@ pub fn delete_entry(conn: &mut Connection, entry_id: &str) -> Result<Vec<String>
 
     let existing = load_entry_header(&tx, entry_id)?;
     ensure_header_mutable(&tx, &existing, strict_audit)?;
+    ensure_date_unlocked(
+        &existing.entry_date,
+        settings.lock_before_date.as_deref(),
+        strict_audit,
+    )?;
+    let before_snapshot = load_entry_audit_snapshot(&tx, entry_id)?;
 
     let affected_accounts = query_entry_account_ids(&tx, entry_id)?;
 
@@ -700,12 +847,15 @@ pub fn delete_entry(conn: &mut Connection, entry_id: &str) -> Result<Vec<String>
     )
     .map_err(|err| map_sqlite_error("failed to delete journal entry", &err))?;
     prune_orphaned_transaction_fx_rates(&tx)?;
-    record_audit_log(
+    record_audit_event(
         &tx,
         "entry.delete",
         "journal_entry",
         entry_id,
         &format!("Deleted entry '{entry_id}' ({})", existing.entry_date),
+        Some(&before_snapshot),
+        None,
+        None,
     )?;
 
     tx.commit()
@@ -756,11 +906,7 @@ pub fn bulk_post_drafts(
             strict_audit,
         )?;
         verify_entry_balanced_in_db(&tx, entry_id)?;
-        tx.execute(
-            "UPDATE journal_entries SET status = ?1, updated_at = ?2 WHERE id = ?3",
-            params![JournalStatus::Posted.as_str(), now_iso, entry_id],
-        )
-        .map_err(|err| map_sqlite_error("failed to bulk-post draft entry", &err))?;
+        post_entry_in_tx(&tx, entry_id, &now_iso)?;
 
         for acct_id in query_entry_account_ids(&tx, entry_id)? {
             if !affected.contains(&acct_id) {
@@ -855,17 +1001,52 @@ pub fn bulk_tag_entries(
     Ok(affected)
 }
 
-fn lookup_entry_id_by_idempotency_key(
+fn lookup_idempotent_entry(
     conn: &Connection,
     idempotency_key: &str,
-) -> Result<Option<String>, FinncaError> {
+) -> Result<Option<(String, Option<String>)>, FinncaError> {
     conn.query_row(
-        "SELECT id FROM journal_entries WHERE idempotency_key = ?1",
+        "SELECT id, request_fingerprint FROM journal_entries WHERE idempotency_key = ?1",
         params![idempotency_key],
-        |row| row.get(0),
+        |row| Ok((row.get(0)?, row.get(1)?)),
     )
     .optional()
     .map_err(|err| map_sqlite_error("failed to check entry idempotency key", &err))
+}
+
+fn canonical_fingerprint(fields: &[&str]) -> String {
+    let mut out = String::new();
+    for field in fields {
+        out.push_str(&field.len().to_string());
+        out.push(':');
+        out.push_str(field);
+        out.push('\u{1f}');
+    }
+    out
+}
+
+fn sorted_tag_fingerprint(tags: &[String]) -> String {
+    let mut sorted = tags.to_vec();
+    sorted.sort();
+    sorted.join("\u{1e}")
+}
+
+fn verify_idempotent_replay(
+    existing: (String, Option<String>),
+    fingerprint: &str,
+    idempotency_key: &str,
+) -> Result<String, FinncaError> {
+    let (existing_id, stored_fingerprint) = existing;
+    if let Some(stored) = stored_fingerprint
+        && stored != fingerprint
+    {
+        return Err(FinncaError::StorageError {
+            message: format!(
+                "idempotency key '{idempotency_key}' was already used for a different request"
+            ),
+        });
+    }
+    Ok(existing_id)
 }
 
 pub(crate) fn load_quick_account_ref(
@@ -1001,11 +1182,11 @@ struct NewEntryHeader<'a> {
     entry_date: &'a str,
     description: &'a str,
     payee: &'a str,
-    status: JournalStatus,
     entry_mode: EntryMode,
     reference_no: &'a str,
     reversal_of_id: Option<&'a str>,
     idempotency_key: Option<&'a str>,
+    request_fingerprint: Option<&'a str>,
     timestamp: &'a str,
 }
 
@@ -1015,22 +1196,155 @@ fn insert_journal_entry_header(
 ) -> Result<(), FinncaError> {
     tx.execute(
         "INSERT INTO journal_entries
-            (id, entry_date, description, payee, status, entry_mode, reference_no, reversal_of_id, idempotency_key, created_at, updated_at)
-         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?10)",
+            (id, entry_date, description, payee, status, entry_mode, reference_no, reversal_of_id, idempotency_key, request_fingerprint, created_at, updated_at)
+         VALUES (?1, ?2, ?3, ?4, 'Draft', ?5, ?6, ?7, ?8, ?9, ?10, ?10)",
         params![
             header.id,
             header.entry_date,
             header.description,
             header.payee,
-            header.status.as_str(),
             header.entry_mode.as_str(),
             header.reference_no,
             header.reversal_of_id,
             header.idempotency_key,
+            header.request_fingerprint,
             header.timestamp,
         ],
     )
     .map_err(|err| map_sqlite_error("failed to insert journal entry header", &err))?;
+    Ok(())
+}
+
+pub(crate) fn post_entry_in_tx(
+    tx: &Transaction<'_>,
+    entry_id: &str,
+    timestamp: &str,
+) -> Result<(), FinncaError> {
+    super::valuation::persist_missing_posting_valuations(tx, entry_id)?;
+    tx.execute(
+        "UPDATE journal_entries SET status = 'Posted', updated_at = ?1 WHERE id = ?2 AND status = 'Draft'",
+        params![timestamp, entry_id],
+    )
+    .map_err(|err| map_sqlite_error("failed to transition draft entry to Posted", &err))?;
+    Ok(())
+}
+
+fn record_entry_created_audit(
+    tx: &Transaction<'_>,
+    entry_id: &str,
+    entry_date: &str,
+    status: &str,
+) -> Result<(), FinncaError> {
+    let snapshot = load_entry_audit_snapshot(tx, entry_id)?;
+    record_audit_event(
+        tx,
+        "entry.create",
+        "journal_entry",
+        entry_id,
+        &format!("Created {status} entry '{entry_id}' ({entry_date})"),
+        None,
+        Some(&snapshot),
+        None,
+    )
+}
+
+fn load_entry_audit_snapshot(
+    conn: &Connection,
+    entry_id: &str,
+) -> Result<serde_json::Value, FinncaError> {
+    let row: Option<(String, String, String, String, String, Option<String>)> = conn
+        .query_row(
+            "SELECT entry_date, description, payee, status, entry_mode, reversal_of_id
+             FROM journal_entries
+             WHERE id = ?1",
+            params![entry_id],
+            |row| {
+                Ok((
+                    row.get(0)?,
+                    row.get(1)?,
+                    row.get(2)?,
+                    row.get(3)?,
+                    row.get(4)?,
+                    row.get(5)?,
+                ))
+            },
+        )
+        .optional()
+        .map_err(|err| map_sqlite_error("failed to load entry audit snapshot", &err))?;
+    let Some((entry_date, description, payee, status, entry_mode, reversal_of_id)) = row else {
+        return Ok(json!({ "id": entry_id, "deleted": true }));
+    };
+    let posting_count: i64 = conn
+        .query_row(
+            "SELECT COUNT(*) FROM postings WHERE entry_id = ?1",
+            params![entry_id],
+            |row| row.get(0),
+        )
+        .map_err(|err| map_sqlite_error("failed to count postings for audit snapshot", &err))?;
+    Ok(json!({
+        "id": entry_id,
+        "entryDate": entry_date,
+        "description": description,
+        "payee": payee,
+        "status": status,
+        "entryMode": entry_mode,
+        "reversalOfId": reversal_of_id,
+        "postingCount": posting_count,
+    }))
+}
+
+fn ensure_reversal_open_after_reconciliation(
+    conn: &Connection,
+    entry_id: &str,
+    reversal_date: &str,
+) -> Result<(), FinncaError> {
+    let latest: Option<String> = conn
+        .query_row(
+            "SELECT MAX(r.statement_date)
+             FROM reconciliations r
+             JOIN postings p ON p.account_id = r.account_id
+             WHERE p.entry_id = ?1
+               AND r.voided_at IS NULL",
+            params![entry_id],
+            |row| row.get(0),
+        )
+        .map_err(|err| {
+            map_sqlite_error("failed to query reconciliation cutoff for reversal", &err)
+        })?;
+    let Some(last_date) = latest else {
+        return Ok(());
+    };
+    if reversal_date <= last_date.as_str() {
+        let last = NaiveDate::parse_from_str(&last_date, "%Y-%m-%d").map_err(|err| {
+            FinncaError::StorageError {
+                message: format!("invalid reconciled date '{last_date}': {err}"),
+            }
+        })?;
+        let next_day = last
+            .succ_opt()
+            .ok_or_else(|| FinncaError::StorageError {
+                message: format!("reconciled date overflow: {last_date}"),
+            })?
+            .format("%Y-%m-%d")
+            .to_string();
+        return Err(FinncaError::LockedPeriod {
+            entry_date: reversal_date.to_string(),
+            lock_before_date: next_day,
+        });
+    }
+    Ok(())
+}
+
+fn ensure_reversal_date_after_original(
+    reversal_date: &str,
+    original_date: &str,
+) -> Result<(), FinncaError> {
+    if reversal_date < original_date {
+        return Err(FinncaError::InvalidAmount {
+            input: reversal_date.to_string(),
+            reason: format!("reversal date cannot precede the original entry date {original_date}"),
+        });
+    }
     Ok(())
 }
 

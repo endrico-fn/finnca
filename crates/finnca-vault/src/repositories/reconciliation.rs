@@ -4,15 +4,17 @@ use std::collections::HashSet;
 
 use chrono::Utc;
 use finnca_core::{
-    FinncaError, JournalStatus, ReconcileState, evaluate_expression, parse_decimal_to_minor,
-    validate_iso_date, validate_safe_js_minor,
+    FinncaError, JournalStatus, ReconcileState, ensure_date_unlocked, evaluate_expression,
+    parse_decimal_to_minor, validate_iso_date, validate_safe_js_minor,
 };
 use rusqlite::{Connection, OptionalExtension, TransactionBehavior, params};
 use serde::{Deserialize, Serialize};
+use serde_json::json;
 use uuid::Uuid;
 
 use crate::settings::{AccountingPolicy, load_settings};
 
+use super::audit::record_audit_event;
 use super::{
     CurrencyMeta, checked_add_i64, checked_sub_i64, lookup_currency, map_sqlite_error,
     parse_count_u32, parse_exponent_i64,
@@ -126,6 +128,7 @@ pub fn get_reconciliation_session(
             "SELECT statement_date
              FROM reconciliations
              WHERE account_id = ?1
+               AND voided_at IS NULL
              ORDER BY statement_date DESC, reconciled_at DESC, id DESC
              LIMIT 1",
             params![account_id],
@@ -170,6 +173,7 @@ pub fn get_reconciliation_session(
 /// balance, [`FinncaError::ImmutableEntry`] if any selected posting is a `Draft` or already
 /// `Reconciled`, [`FinncaError::AccountNotFound`] / [`FinncaError::CurrencyMismatch`] if the
 /// account is invalid or multi-currency, or [`FinncaError::StorageError`] on SQLite failures.
+#[allow(clippy::too_many_lines)]
 pub fn complete_reconciliation(
     conn: &mut Connection,
     input: CompleteReconciliationInput,
@@ -183,7 +187,33 @@ pub fn complete_reconciliation(
             map_sqlite_error("failed to start complete_reconciliation transaction", &err)
         })?;
 
+    let settings = load_settings(&tx)?;
+    ensure_date_unlocked(
+        &statement_date,
+        settings.lock_before_date.as_deref(),
+        settings.accounting_policy == AccountingPolicy::StrictAudit,
+    )?;
+
     let acct = load_reconcilable_account(&tx, &input.account_id)?;
+    let last_statement_date: Option<String> = tx
+        .query_row(
+            "SELECT MAX(statement_date)
+             FROM reconciliations
+             WHERE account_id = ?1
+               AND voided_at IS NULL",
+            params![input.account_id],
+            |row| row.get(0),
+        )
+        .map_err(|err| map_sqlite_error("failed to query latest reconciliation date", &err))?;
+    if let Some(last_date) = last_statement_date
+        && statement_date <= last_date
+    {
+        return Err(FinncaError::ReconciliationDateNotIncreasing {
+            account_path: acct.path,
+            last_statement_date: last_date,
+            statement_date,
+        });
+    }
     let evaluated = evaluate_expression(&input.statement_balance_expression)?;
     let statement_balance_minor =
         parse_decimal_to_minor(&evaluated.to_string(), acct.currency.exponent)?;
@@ -236,6 +266,27 @@ pub fn complete_reconciliation(
         u32::try_from(unique_posting_ids.len()).map_err(|err| FinncaError::StorageError {
             message: format!("reconciliation posting count exceeds u32: {err}"),
         })?;
+
+    record_audit_event(
+        &tx,
+        "reconciliation.complete",
+        "reconciliation",
+        &rec_id,
+        &format!(
+            "Completed reconciliation for account '{}' through {statement_date} ({} postings, balance {} minor)",
+            input.account_id, posting_count, statement_balance_minor
+        ),
+        None,
+        Some(&json!({
+            "id": rec_id,
+            "accountId": input.account_id,
+            "statementDate": statement_date,
+            "statementBalanceMinor": statement_balance_minor,
+            "postingIds": unique_posting_ids,
+            "postingCount": posting_count,
+        })),
+        None,
+    )?;
 
     tx.commit().map_err(|err| {
         map_sqlite_error("failed to commit complete_reconciliation transaction", &err)
@@ -348,7 +399,9 @@ fn lock_reconciled_postings(
     let mut update_stmt = tx
         .prepare(
             "UPDATE postings
-             SET reconcile_state = 'Reconciled', reconciliation_id = ?1
+             SET pre_reconciliation_state = reconcile_state,
+                 reconcile_state = 'Reconciled',
+                 reconciliation_id = ?1
              WHERE id = ?2",
         )
         .map_err(|err| map_sqlite_error("failed to prepare posting reconciliation lock", &err))?;
@@ -390,6 +443,7 @@ pub fn list_reconciliations(
                     (SELECT COUNT(*) FROM postings p WHERE p.reconciliation_id = r.id)
              FROM reconciliations r
              WHERE r.account_id = ?1
+               AND r.voided_at IS NULL
              ORDER BY r.statement_date DESC, r.reconciled_at DESC, r.id DESC",
         )
         .map_err(|err| map_sqlite_error("failed to prepare reconciliations query", &err))?;
@@ -432,6 +486,7 @@ pub fn list_reconciliations(
 ///
 /// Returns [`FinncaError::ImmutableEntry`] in `StrictAudit` mode, or [`FinncaError::StorageError`]
 /// if `reconciliation_id` is missing or database updates fail.
+#[allow(clippy::too_many_lines)]
 pub fn undo_reconciliation(
     conn: &mut Connection,
     reconciliation_id: &str,
@@ -454,38 +509,106 @@ pub fn undo_reconciliation(
         });
     }
 
-    let exists: bool = tx
+    let record: Option<(String, String, i64, Option<String>)> = tx
         .query_row(
-            "SELECT EXISTS(SELECT 1 FROM reconciliations WHERE id = ?1)",
+            "SELECT account_id, statement_date, statement_balance_minor, voided_at
+             FROM reconciliations
+             WHERE id = ?1",
             params![id],
-            |row| row.get(0),
+            |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?)),
         )
+        .optional()
         .map_err(|err| map_sqlite_error("failed to verify reconciliation record", &err))?;
-    if !exists {
+    let Some((account_id, statement_date, statement_balance_minor, voided_at)) = record else {
         return Err(FinncaError::StorageError {
             message: format!("Reconciliation record not found: {id}"),
+        });
+    };
+    if voided_at.is_some() {
+        return Err(FinncaError::StorageError {
+            message: format!("Reconciliation record is already voided: {id}"),
+        });
+    }
+    ensure_date_unlocked(
+        &statement_date,
+        settings.lock_before_date.as_deref(),
+        settings.accounting_policy == AccountingPolicy::StrictAudit,
+    )?;
+
+    let newer_exists: bool = tx
+        .query_row(
+            "SELECT EXISTS(
+                 SELECT 1 FROM reconciliations
+                 WHERE account_id = ?1
+                   AND voided_at IS NULL
+                   AND (statement_date > ?2 OR (statement_date = ?2 AND id > ?3))
+             )",
+            params![account_id, statement_date, id],
+            |row| row.get(0),
+        )
+        .map_err(|err| map_sqlite_error("failed to check newer reconciliation records", &err))?;
+    if newer_exists {
+        return Err(FinncaError::StorageError {
+            message: format!(
+                "Cannot undo reconciliation {id}: a newer reconciliation exists for this account"
+            ),
         });
     }
 
     let unlocked = tx
         .execute(
             "UPDATE postings
-             SET reconcile_state = ?1, reconciliation_id = NULL
-             WHERE reconciliation_id = ?2",
-            params![ReconcileState::Cleared.as_str(), id],
+             SET reconcile_state = COALESCE(pre_reconciliation_state, 'Cleared'),
+                 pre_reconciliation_state = NULL,
+                 reconciliation_id = NULL
+             WHERE reconciliation_id = ?1",
+            params![id],
         )
         .map_err(|err| map_sqlite_error("failed to revert reconciled postings", &err))?;
 
-    tx.execute("DELETE FROM reconciliations WHERE id = ?1", params![id])
-        .map_err(|err| map_sqlite_error("failed to delete reconciliation record", &err))?;
+    let unlocked_count = u32::try_from(unlocked).map_err(|err| FinncaError::StorageError {
+        message: format!("reverted posting count exceeds u32: {err}"),
+    })?;
+    let voided_at = Utc::now().to_rfc3339();
+    let void_reason = "Undone via flexible accounting policy";
+    tx.execute(
+        "UPDATE reconciliations
+         SET voided_at = ?1, void_reason = ?2
+         WHERE id = ?3 AND voided_at IS NULL",
+        params![voided_at, void_reason, id],
+    )
+    .map_err(|err| map_sqlite_error("failed to void reconciliation record", &err))?;
+
+    record_audit_event(
+        &tx,
+        "reconciliation.undo",
+        "reconciliation",
+        id,
+        &format!("Undid reconciliation '{id}' for account '{account_id}' through {statement_date}"),
+        Some(&json!({
+            "id": id,
+            "accountId": account_id,
+            "statementDate": statement_date,
+            "statementBalanceMinor": statement_balance_minor,
+            "voidedAt": null,
+        })),
+        Some(&json!({
+            "id": id,
+            "accountId": account_id,
+            "statementDate": statement_date,
+            "statementBalanceMinor": statement_balance_minor,
+            "voidedAt": voided_at,
+            "voidReason": void_reason,
+            "unlockedPostingCount": unlocked_count,
+        })),
+        Some(void_reason),
+    )?;
 
     tx.commit().map_err(|err| {
         map_sqlite_error("failed to commit undo_reconciliation transaction", &err)
     })?;
 
-    u32::try_from(unlocked).map_err(|err| FinncaError::StorageError {
-        message: format!("reverted posting count exceeds u32: {err}"),
-    })
+    Ok(unlocked_count)
 }
 
 fn load_reconcilable_account(

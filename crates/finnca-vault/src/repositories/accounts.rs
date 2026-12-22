@@ -4,9 +4,9 @@ use std::collections::{BTreeMap, HashMap, HashSet};
 
 use chrono::Utc;
 use finnca_core::{
-    AccountPath, AccountType, FinncaError, FxGraph, FxRatePreference, JournalStatus,
-    ReconcileState, ensure_date_unlocked, evaluate_expression, parse_decimal_to_minor,
-    validate_custom_exponent,
+    AccountPath, AccountType, CashFlowActivity, FinncaError, FxGraph, FxRatePreference,
+    JournalStatus, ReconcileState, ensure_date_unlocked, evaluate_expression,
+    parse_decimal_to_minor, validate_custom_exponent, validate_safe_js_minor,
 };
 use rusqlite::{Connection, OptionalExtension, Transaction, TransactionBehavior, params};
 use serde::{Deserialize, Serialize};
@@ -14,10 +14,12 @@ use uuid::Uuid;
 
 use crate::settings::{AccountingPolicy, load_settings};
 
+use super::audit::record_audit_event;
 use super::{
     CurrencyMeta, OPENING_BALANCES_CANONICAL, account_type_from_str, account_type_to_str,
-    convert_to_base_with_graph, ensure_opening_balances_account_for_currency, escape_like_pattern,
-    load_active_fx_graph, lookup_currency, map_sqlite_error, verify_entry_balanced_in_db,
+    checked_add_i64, convert_to_base_with_graph, ensure_opening_balances_account_for_currency,
+    escape_like_pattern, load_active_fx_graph, lookup_currency, map_sqlite_error,
+    verify_entry_balanced_in_db,
 };
 
 /// Native currency balance and optional base-currency equivalent for an account.
@@ -39,6 +41,7 @@ pub struct CurrencyBalance {
 /// Summary account row returned by [`list_accounts`] and account mutations.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, specta::Type)]
 #[serde(rename_all = "camelCase")]
+#[allow(clippy::struct_excessive_bools)]
 pub struct AccountListItem {
     /// Unique account identifier (`UUID v7`).
     pub id: String,
@@ -54,6 +57,10 @@ pub struct AccountListItem {
     pub is_system: bool,
     /// Whether this account is a placeholder group/header that disallows direct postings.
     pub is_placeholder: bool,
+    /// Cash flow statement activity classification for this account.
+    pub cash_flow_activity: CashFlowActivity,
+    /// Whether this Asset account is treated as a cash equivalent for liquidity and cash flow.
+    pub is_cash_equivalent: bool,
     /// Whether this account is archived from active selection lists.
     pub is_archived: bool,
     /// Number of nested descendant subaccounts under this account's path prefix.
@@ -105,6 +112,12 @@ pub struct CreateAccountInput {
     /// Marks this account as a group/header placeholder that aggregates subaccounts and rejects direct postings.
     #[serde(default)]
     pub is_placeholder: bool,
+    /// Optional cash flow activity override; inferred from the path when omitted.
+    #[serde(default)]
+    pub cash_flow_activity: Option<CashFlowActivity>,
+    /// Optional cash-equivalent override for Asset accounts; inferred from the path when omitted.
+    #[serde(default)]
+    pub is_cash_equivalent: Option<bool>,
 }
 
 const fn default_cascade_children() -> bool {
@@ -127,6 +140,12 @@ pub struct UpdateAccountInput {
     /// Optional currency update (`None` keeps existing; `Some("")` clears to multi-currency when permitted).
     #[serde(default)]
     pub currency_code: Option<String>,
+    /// Optional cash flow activity update (`None` keeps existing).
+    #[serde(default)]
+    pub cash_flow_activity: Option<CashFlowActivity>,
+    /// Optional cash-equivalent update for Asset accounts (`None` keeps existing).
+    #[serde(default)]
+    pub is_cash_equivalent: Option<bool>,
     /// When `true` (default), renames matching descendant subaccounts under the renamed path prefix.
     #[serde(default = "default_cascade_children")]
     pub cascade_children: bool,
@@ -172,6 +191,7 @@ pub struct AccountDetail {
     pub recent_postings: Vec<AccountPostingSummary>,
 }
 
+#[allow(clippy::struct_excessive_bools)]
 struct AccountRow {
     id: String,
     path: String,
@@ -183,6 +203,8 @@ struct AccountRow {
     is_placeholder: bool,
     is_archived: bool,
     created_at: String,
+    cash_flow_activity: CashFlowActivity,
+    is_cash_equivalent: bool,
 }
 
 /// Lists accounts matching `filter` ordered by `path ASC`, including native per-currency balances.
@@ -202,7 +224,7 @@ pub fn list_accounts(
     let type_filter = filter.account_type.map(account_type_to_str);
     let mut stmt = conn
         .prepare(
-            "SELECT id, path, canonical_path, account_type, currency_code, description, is_system, is_placeholder, is_archived, created_at
+            "SELECT id, path, canonical_path, account_type, currency_code, description, is_system, is_placeholder, is_archived, created_at, cash_flow_activity, is_cash_equivalent
              FROM accounts
              WHERE (?1 IS NULL OR account_type = ?1)
                AND (?2 = 1 OR is_archived = 0)
@@ -386,6 +408,54 @@ struct ValidatedCreateParams {
     account_type: AccountType,
     resolved_ccy: Option<String>,
     has_opening: bool,
+    cash_flow_activity: CashFlowActivity,
+    is_cash_equivalent: bool,
+}
+
+fn resolve_updated_classification(
+    existing: &AccountIdentity,
+    parsed_path: &AccountPath,
+    cash_flow_activity: Option<CashFlowActivity>,
+    is_cash_equivalent: Option<bool>,
+) -> Result<(CashFlowActivity, bool), FinncaError> {
+    let next_activity = cash_flow_activity.unwrap_or(existing.cash_flow_activity);
+    let next_cash_equivalent = is_cash_equivalent.unwrap_or(existing.is_cash_equivalent);
+    validate_cash_equivalent_flag(
+        existing.account_type,
+        parsed_path.as_str(),
+        next_cash_equivalent,
+    )?;
+    Ok((next_activity, next_cash_equivalent))
+}
+
+fn validate_cash_equivalent_flag(
+    account_type: AccountType,
+    path: &str,
+    is_cash_equivalent: bool,
+) -> Result<(), FinncaError> {
+    if is_cash_equivalent && !account_type.supports_cash_equivalent() {
+        return Err(FinncaError::InvalidAccountPath {
+            path: path.to_string(),
+            reason: "cash-equivalent classification is only valid for Asset accounts".to_string(),
+        });
+    }
+    Ok(())
+}
+
+fn ensure_opening_balance_account_type(
+    account_type: AccountType,
+    path: &str,
+) -> Result<(), FinncaError> {
+    if matches!(
+        account_type,
+        AccountType::Asset | AccountType::Liability | AccountType::Equity
+    ) {
+        return Ok(());
+    }
+    Err(FinncaError::InvalidAccountPath {
+        path: path.to_string(),
+        reason: "Opening balances require an Asset, Liability, or Equity account".to_string(),
+    })
 }
 
 fn validate_create_account_params(
@@ -394,6 +464,8 @@ fn validate_create_account_params(
     currency_code: Option<&str>,
     opening_balance_expression: Option<&str>,
     is_placeholder: bool,
+    cash_flow_activity: Option<CashFlowActivity>,
+    is_cash_equivalent: Option<bool>,
 ) -> Result<ValidatedCreateParams, FinncaError> {
     let parsed_path = AccountPath::parse(path)?;
     let account_type = parsed_path.account_type();
@@ -423,6 +495,10 @@ fn validate_create_account_params(
         .map(str::trim)
         .is_some_and(|s| !s.is_empty());
 
+    if has_opening {
+        ensure_opening_balance_account_type(account_type, parsed_path.as_str())?;
+    }
+
     if is_placeholder && has_opening {
         return Err(FinncaError::InvalidAccountPath {
             path: parsed_path.as_str().to_string(),
@@ -438,28 +514,35 @@ fn validate_create_account_params(
         });
     }
 
+    let inferred = account_type.infer_classification(parsed_path.as_str());
+    let resolved_activity = cash_flow_activity.unwrap_or(inferred.cash_flow_activity);
+    let resolved_cash_equivalent = is_cash_equivalent.unwrap_or(inferred.is_cash_equivalent);
+    validate_cash_equivalent_flag(account_type, parsed_path.as_str(), resolved_cash_equivalent)?;
+
     Ok(ValidatedCreateParams {
         parsed_path,
         account_type,
         resolved_ccy,
         has_opening,
+        cash_flow_activity: resolved_activity,
+        is_cash_equivalent: resolved_cash_equivalent,
     })
 }
 
 /// Creates a new flat-path account and optionally posts an atomic opening balance entry.
 ///
 /// Normal-balance sign conventions for opening balance entries:
-/// - `Asset` / `Expense` accounts receive `+opening_minor` (debit) and offset
+/// - `Asset` accounts receive `+opening_minor` (debit) and offset
 ///   `Equity:Opening-Balances` with `-opening_minor` (credit).
-/// - `Liability` / `Equity` / `Income` accounts receive `-opening_minor` (credit) and offset
+/// - `Liability` / `Equity` accounts receive `-opening_minor` (credit) and offset
 ///   `Equity:Opening-Balances` with `+opening_minor` (debit).
 ///
 /// # Errors
 ///
 /// Returns:
 /// - [`FinncaError::InvalidAccountPath`] if `path` is malformed, uses `Trading:*`, marks a
-///   placeholder with an opening balance, or attempts to post an opening balance on
-///   `Equity:Opening-Balances` itself,
+///   placeholder with an opening balance, attempts an opening balance on an `Income`/`Expense`
+///   account, or targets `Equity:Opening-Balances` itself,
 /// - [`FinncaError::CurrencyMismatch`] if non-placeholder `Asset`/`Liability` omits `currency_code`,
 ///   the opening currency mismatches a pinned account currency, or `Equity:Opening-Balances` is
 ///   pinned to an incompatible currency,
@@ -481,6 +564,8 @@ pub fn create_account(
         opening_balance_date,
         opening_balance_currency,
         is_placeholder,
+        cash_flow_activity,
+        is_cash_equivalent,
     } = input;
 
     let validated = validate_create_account_params(
@@ -489,6 +574,8 @@ pub fn create_account(
         currency_code.as_deref(),
         opening_balance_expression.as_deref(),
         is_placeholder,
+        cash_flow_activity,
+        is_cash_equivalent,
     )?;
 
     let account_id = Uuid::now_v7().to_string();
@@ -519,8 +606,8 @@ pub fn create_account(
 
         tx.execute(
             "INSERT INTO accounts
-                (id, path, canonical_path, account_type, currency_code, description, is_system, is_placeholder, is_archived, created_at)
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6, 0, ?7, 0, ?8)",
+                (id, path, canonical_path, account_type, currency_code, description, is_system, is_placeholder, is_archived, created_at, cash_flow_activity, is_cash_equivalent)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, 0, ?7, 0, ?8, ?9, ?10)",
             params![
                 account_id,
                 validated.parsed_path.as_str(),
@@ -530,6 +617,8 @@ pub fn create_account(
                 trimmed_description,
                 i64::from(is_placeholder),
                 now_iso,
+                validated.cash_flow_activity.as_str(),
+                i64::from(validated.is_cash_equivalent),
             ],
         )
         .map_err(|err| map_sqlite_error("failed to insert account", &err))?;
@@ -554,11 +643,48 @@ pub fn create_account(
             )?;
         }
 
+        record_audit_event(
+            &tx,
+            "account.create",
+            "account",
+            &account_id,
+            &format!("Created account '{}'", validated.parsed_path.as_str()),
+            None,
+            Some(&serde_json::json!({
+                "id": account_id,
+                "path": validated.parsed_path.as_str(),
+                "accountType": account_type_to_str(validated.account_type),
+                "currencyCode": validated.resolved_ccy,
+                "isPlaceholder": is_placeholder,
+                "cashFlowActivity": validated.cash_flow_activity.as_str(),
+                "isCashEquivalent": validated.is_cash_equivalent,
+            })),
+            None,
+        )?;
+
         tx.commit()
             .map_err(|err| map_sqlite_error("failed to commit create_account transaction", &err))?;
     }
 
     load_account_item(conn, &account_id)
+}
+
+fn rename_descendant_accounts(
+    tx: &Transaction<'_>,
+    descendant_updates: &[(String, String, String)],
+) -> Result<(), FinncaError> {
+    let mut stmt = tx
+        .prepare(
+            "UPDATE accounts
+             SET path = ?1, canonical_path = ?2
+             WHERE id = ?3",
+        )
+        .map_err(|err| map_sqlite_error("failed to prepare descendant account rename", &err))?;
+    for (child_id, child_path, child_canonical) in descendant_updates {
+        stmt.execute(params![child_path, child_canonical, child_id])
+            .map_err(|err| map_sqlite_error("failed to cascade descendant account rename", &err))?;
+    }
+    Ok(())
 }
 
 fn collect_descendant_renames(
@@ -590,6 +716,12 @@ fn collect_descendant_renames(
             continue;
         };
         let parsed_child = AccountPath::parse(&format!("{}{}", new_path.as_str(), suffix))?;
+        if parsed_child.as_str() == new_path.as_str() {
+            return Err(FinncaError::InvalidAccountPath {
+                path: new_path.as_str().to_string(),
+                reason: "cannot rename an account into its own subtree".to_string(),
+            });
+        }
         updates.push((
             child_id,
             parsed_child.as_str().to_string(),
@@ -682,6 +814,7 @@ fn validate_account_state_transition(
 /// or its root segment changes `account_type`, [`FinncaError::AccountInUse`] if currency or
 /// placeholder state is changed on a referenced account, [`FinncaError::DuplicateAccountPath`] if
 /// any target canonical path collides with another account, or [`FinncaError::StorageError`] on DB failure.
+#[allow(clippy::too_many_lines)]
 pub fn update_account(
     conn: &mut Connection,
     input: UpdateAccountInput,
@@ -692,6 +825,8 @@ pub fn update_account(
         description,
         is_placeholder,
         currency_code,
+        cash_flow_activity,
+        is_cash_equivalent,
         cascade_children,
     } = input;
 
@@ -707,6 +842,22 @@ pub fn update_account(
                 reason: "system-managed accounts cannot be modified".to_string(),
             });
         }
+        let existing_description: String = tx
+            .query_row(
+                "SELECT description FROM accounts WHERE id = ?1",
+                params![id],
+                |row| row.get(0),
+            )
+            .map_err(|err| map_sqlite_error("failed to load account description", &err))?;
+        let before_snapshot = serde_json::json!({
+            "id": id,
+            "path": existing.path,
+            "currencyCode": existing.currency_code,
+            "description": existing_description,
+            "isPlaceholder": existing.is_placeholder,
+            "cashFlowActivity": existing.cash_flow_activity.as_str(),
+            "isCashEquivalent": existing.is_cash_equivalent,
+        });
 
         let parsed_path = AccountPath::parse(&path)?;
         if parsed_path.account_type() != existing.account_type {
@@ -748,6 +899,12 @@ pub fn update_account(
             Some("") => None,
             Some(code) => Some(lookup_currency(&tx, code)?.code),
         };
+        let (next_activity, next_cash_equivalent) = resolve_updated_classification(
+            &existing,
+            &parsed_path,
+            cash_flow_activity,
+            is_cash_equivalent,
+        )?;
 
         validate_account_state_transition(
             &tx,
@@ -760,32 +917,52 @@ pub fn update_account(
 
         tx.execute(
             "UPDATE accounts
-             SET path = ?1, canonical_path = ?2, description = ?3, is_placeholder = ?4, currency_code = ?5
-             WHERE id = ?6",
+             SET path = ?1, canonical_path = ?2, description = ?3, is_placeholder = ?4, currency_code = ?5,
+                 cash_flow_activity = ?6, is_cash_equivalent = ?7
+             WHERE id = ?8",
             params![
                 parsed_path.as_str(),
                 canonical_path,
                 description.trim(),
                 i64::from(next_placeholder),
                 next_currency.as_deref(),
+                next_activity.as_str(),
+                i64::from(next_cash_equivalent),
                 id,
             ],
         )
         .map_err(|err| map_sqlite_error("failed to update account", &err))?;
 
-        for (child_id, child_path, child_canonical) in descendant_updates {
-            tx.execute(
-                "UPDATE accounts
-                 SET path = ?1, canonical_path = ?2
-                 WHERE id = ?3",
-                params![child_path, child_canonical, child_id],
-            )
-            .map_err(|err| map_sqlite_error("failed to cascade descendant account rename", &err))?;
-        }
+        rename_descendant_accounts(&tx, &descendant_updates)?;
 
         if existing.path != parsed_path.as_str() {
-            cascade_budget_prefix_rename(&tx, &existing.path, parsed_path.as_str())?;
+            cascade_budget_prefix_rename(
+                &tx,
+                &existing.path,
+                parsed_path.as_str(),
+                cascade_children,
+            )?;
         }
+
+        let after_snapshot = serde_json::json!({
+            "id": id,
+            "path": parsed_path.as_str(),
+            "currencyCode": next_currency,
+            "description": description.trim(),
+            "isPlaceholder": next_placeholder,
+            "cashFlowActivity": next_activity.as_str(),
+            "isCashEquivalent": next_cash_equivalent,
+        });
+        record_audit_event(
+            &tx,
+            "account.update",
+            "account",
+            &id,
+            &format!("Updated account '{}'", parsed_path.as_str()),
+            Some(&before_snapshot),
+            Some(&after_snapshot),
+            None,
+        )?;
 
         tx.commit()
             .map_err(|err| map_sqlite_error("failed to commit update_account transaction", &err))?;
@@ -1112,6 +1289,7 @@ fn post_opening_balance(
     tx: &Transaction<'_>,
     ob: &OpeningBalanceParams<'_>,
 ) -> Result<(), FinncaError> {
+    ensure_opening_balance_account_type(ob.account_path.account_type(), ob.account_path.as_str())?;
     let settings = load_settings(tx)?;
     let ob_meta = resolve_opening_currency(
         tx,
@@ -1137,21 +1315,17 @@ fn post_opening_balance(
     if opening_minor == 0 {
         return Ok(());
     }
+    let opening_minor = validate_safe_js_minor(opening_minor, ob.expr)?;
 
-    let account_amount = match ob.account_path.account_type() {
-        AccountType::Asset | AccountType::Expense => opening_minor,
-        AccountType::Liability | AccountType::Equity | AccountType::Income => opening_minor
+    let account_amount = if ob.account_path.account_type() == AccountType::Asset {
+        opening_minor
+    } else {
+        opening_minor
             .checked_neg()
             .ok_or_else(|| FinncaError::InvalidAmount {
                 input: ob.expr.to_string(),
                 reason: "opening balance overflows signed 64-bit minor units".to_string(),
-            })?,
-        AccountType::Trading => {
-            return Err(FinncaError::InvalidAccountPath {
-                path: ob.account_path.as_str().to_string(),
-                reason: "Trading accounts cannot carry user opening balances".to_string(),
-            });
-        }
+            })?
     };
     let equity_amount = account_amount
         .checked_neg()
@@ -1166,17 +1340,57 @@ fn post_opening_balance(
     tx.execute(
         "INSERT INTO journal_entries
             (id, entry_date, description, payee, status, entry_mode, reference_no, reversal_of_id, idempotency_key, created_at, updated_at)
-         VALUES (?1, ?2, ?3, '', ?4, 'Quick', '', NULL, NULL, ?5, ?5)",
-        params![
-            entry_id,
-            entry_date,
-            "Opening balance",
-            JournalStatus::Posted.as_str(),
-            ob.now_iso,
-        ],
+         VALUES (?1, ?2, ?3, '', 'Draft', 'Quick', '', NULL, NULL, ?4, ?4)",
+        params![entry_id, entry_date, "Opening balance", ob.now_iso],
     )
     .map_err(|err| map_sqlite_error("failed to insert opening balance journal entry", &err))?;
 
+    insert_opening_balance_postings(
+        tx,
+        &entry_id,
+        ob.account_id,
+        &equity_account_id,
+        &ob_meta.code,
+        account_amount,
+        equity_amount,
+    )?;
+
+    verify_entry_balanced_in_db(tx, &entry_id)?;
+    super::ledger::post_entry_in_tx(tx, &entry_id, ob.now_iso)?;
+
+    record_audit_event(
+        tx,
+        "account.opening_balance",
+        "journal_entry",
+        &entry_id,
+        &format!(
+            "Posted opening balance {opening_minor} {} for account '{}' on {entry_date}",
+            ob_meta.code,
+            ob.account_path.as_str()
+        ),
+        None,
+        Some(&serde_json::json!({
+            "entryDate": entry_date,
+            "accountId": ob.account_id,
+            "accountPath": ob.account_path.as_str(),
+            "currencyCode": ob_meta.code,
+            "amountMinor": account_amount,
+            "equityAccountId": equity_account_id,
+        })),
+        None,
+    )?;
+    Ok(())
+}
+
+fn insert_opening_balance_postings(
+    tx: &Transaction<'_>,
+    entry_id: &str,
+    account_id: &str,
+    equity_account_id: &str,
+    currency_code: &str,
+    account_amount: i64,
+    equity_amount: i64,
+) -> Result<(), FinncaError> {
     let mut stmt = tx
         .prepare(
             "INSERT INTO postings
@@ -1186,8 +1400,8 @@ fn post_opening_balance(
         .map_err(|err| map_sqlite_error("failed to prepare opening balance posting insert", &err))?;
 
     for (sort_order, (target_account_id, amount_minor)) in [
-        (ob.account_id, account_amount),
-        (equity_account_id.as_str(), equity_amount),
+        (account_id, account_amount),
+        (equity_account_id, equity_amount),
     ]
     .into_iter()
     .enumerate()
@@ -1199,15 +1413,13 @@ fn post_opening_balance(
             Uuid::now_v7().to_string(),
             entry_id,
             target_account_id,
-            ob_meta.code,
+            currency_code,
             amount_minor,
             ReconcileState::Uncleared.as_str(),
             order_i64,
         ])
         .map_err(|err| map_sqlite_error("failed to insert opening balance posting", &err))?;
     }
-
-    verify_entry_balanced_in_db(tx, &entry_id)?;
     Ok(())
 }
 
@@ -1240,6 +1452,7 @@ fn resolve_opening_currency(
     }
 }
 
+#[allow(clippy::struct_excessive_bools)]
 struct AccountIdentity {
     path: String,
     canonical_path: String,
@@ -1248,9 +1461,21 @@ struct AccountIdentity {
     is_system: bool,
     is_placeholder: bool,
     is_archived: bool,
+    cash_flow_activity: CashFlowActivity,
+    is_cash_equivalent: bool,
 }
 
-type RawIdentityTuple = (String, String, String, Option<String>, i64, i64, i64);
+type RawIdentityTuple = (
+    String,
+    String,
+    String,
+    Option<String>,
+    i64,
+    i64,
+    i64,
+    String,
+    i64,
+);
 
 fn load_account_identity(
     conn: &Connection,
@@ -1258,7 +1483,7 @@ fn load_account_identity(
 ) -> Result<AccountIdentity, FinncaError> {
     let row_opt: Option<RawIdentityTuple> = conn
         .query_row(
-            "SELECT path, canonical_path, account_type, currency_code, is_system, is_placeholder, is_archived
+            "SELECT path, canonical_path, account_type, currency_code, is_system, is_placeholder, is_archived, cash_flow_activity, is_cash_equivalent
              FROM accounts WHERE id = ?1",
             params![account_id],
             |row| {
@@ -1270,6 +1495,8 @@ fn load_account_identity(
                     row.get(4)?,
                     row.get(5)?,
                     row.get(6)?,
+                    row.get(7)?,
+                    row.get(8)?,
                 ))
             },
         )
@@ -1284,6 +1511,8 @@ fn load_account_identity(
         is_system_i64,
         is_placeholder_i64,
         is_archived_i64,
+        activity_raw,
+        is_cash_equivalent_i64,
     )) = row_opt
     else {
         return Err(FinncaError::AccountNotFound {
@@ -1299,6 +1528,8 @@ fn load_account_identity(
         is_system: is_system_i64 != 0,
         is_placeholder: is_placeholder_i64 != 0,
         is_archived: is_archived_i64 != 0,
+        cash_flow_activity: CashFlowActivity::from_str_db(&activity_raw)?,
+        is_cash_equivalent: is_cash_equivalent_i64 != 0,
     })
 }
 
@@ -1308,7 +1539,7 @@ pub(super) fn load_account_item(
 ) -> Result<AccountListItem, FinncaError> {
     let raw_opt = conn
         .query_row(
-            "SELECT id, path, canonical_path, account_type, currency_code, description, is_system, is_placeholder, is_archived, created_at
+            "SELECT id, path, canonical_path, account_type, currency_code, description, is_system, is_placeholder, is_archived, created_at, cash_flow_activity, is_cash_equivalent
              FROM accounts
              WHERE id = ?1",
             params![account_id],
@@ -1364,6 +1595,7 @@ fn cascade_budget_prefix_rename(
     tx: &Transaction<'_>,
     old_path: &str,
     new_path: &str,
+    include_descendants: bool,
 ) -> Result<(), FinncaError> {
     let old_lower = old_path.to_ascii_lowercase();
     let child_like = format!("{}:%", escape_like_pattern(&old_lower));
@@ -1373,13 +1605,14 @@ fn cascade_budget_prefix_rename(
                 "SELECT id, account_path_prefix
                  FROM budgets
                  WHERE LOWER(account_path_prefix) = ?1
-                    OR LOWER(account_path_prefix) LIKE ?2 ESCAPE '\\'",
+                    OR (?2 AND LOWER(account_path_prefix) LIKE ?3 ESCAPE '\\')",
             )
             .map_err(|err| map_sqlite_error("failed to query budgets for path rename", &err))?;
         let rows = stmt
-            .query_map(params![old_lower, child_like], |row| {
-                Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?))
-            })
+            .query_map(
+                params![old_lower, i64::from(include_descendants), child_like],
+                |row| Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?)),
+            )
             .map_err(|err| map_sqlite_error("failed to map budget path rename rows", &err))?;
         let mut out = Vec::new();
         for item in rows {
@@ -1418,6 +1651,8 @@ type RawAccountTuple = (
     i64,
     i64,
     String,
+    String,
+    i64,
 );
 
 fn map_account_row(row: &rusqlite::Row<'_>) -> rusqlite::Result<RawAccountTuple> {
@@ -1432,6 +1667,8 @@ fn map_account_row(row: &rusqlite::Row<'_>) -> rusqlite::Result<RawAccountTuple>
         row.get(7)?,
         row.get(8)?,
         row.get(9)?,
+        row.get(10)?,
+        row.get(11)?,
     ))
 }
 
@@ -1447,6 +1684,8 @@ fn parse_account_row(raw: RawAccountTuple) -> Result<AccountRow, FinncaError> {
         is_placeholder,
         is_archived,
         created_at,
+        activity_raw,
+        is_cash_equivalent_i64,
     ) = raw;
     Ok(AccountRow {
         id,
@@ -1459,6 +1698,8 @@ fn parse_account_row(raw: RawAccountTuple) -> Result<AccountRow, FinncaError> {
         is_placeholder: is_placeholder != 0,
         is_archived: is_archived != 0,
         created_at,
+        cash_flow_activity: CashFlowActivity::from_str_db(&activity_raw)?,
+        is_cash_equivalent: is_cash_equivalent_i64 != 0,
     })
 }
 
@@ -1659,7 +1900,8 @@ fn build_account_list_item(
 
     if let Some(direct) = balances_by_account.get(&row.id) {
         for (ccy, amount) in direct {
-            *rollup_totals.entry(ccy.clone()).or_insert(0) += amount;
+            let slot = rollup_totals.entry(ccy.clone()).or_insert(0);
+            *slot = checked_add_i64(*slot, *amount, "account rollup balance")?;
         }
     }
 
@@ -1668,7 +1910,8 @@ fn build_account_list_item(
             child_count = child_count.saturating_add(1);
             if let Some(child_bals) = balances_by_account.get(&node.id) {
                 for (ccy, amount) in child_bals {
-                    *rollup_totals.entry(ccy.clone()).or_insert(0) += amount;
+                    let slot = rollup_totals.entry(ccy.clone()).or_insert(0);
+                    *slot = checked_add_i64(*slot, *amount, "account rollup balance")?;
                 }
             }
         }
@@ -1700,6 +1943,8 @@ fn build_account_list_item(
         description: row.description,
         is_system: row.is_system,
         is_placeholder: row.is_placeholder,
+        cash_flow_activity: row.cash_flow_activity,
+        is_cash_equivalent: row.is_cash_equivalent,
         is_archived: row.is_archived,
         child_count,
         created_at: row.created_at,

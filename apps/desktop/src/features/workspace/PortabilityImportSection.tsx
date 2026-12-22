@@ -249,6 +249,7 @@ export function PortabilityImportSection() {
       }
 
       setImportSummary(result.data);
+      setImportProgress(null);
       await Promise.all([
         queryClient.invalidateQueries({ queryKey: LEDGER_QUERY_KEY }),
         queryClient.invalidateQueries({ queryKey: ACCOUNTS_QUERY_KEY }),
@@ -319,7 +320,7 @@ export function PortabilityImportSection() {
           </Tabs>
         }
       />
-      <PanelBody className="space-y-4">
+      <PanelBody className="space-y-[var(--space-section-gap)]">
         <div className="space-y-1.5">
           <FieldLabel htmlFor="import-file-path" required>
             Source File Path
@@ -480,7 +481,7 @@ export function PortabilityImportSection() {
 
         {(isImporting || importProgress) && (
           <div className="space-y-1.5 rounded-xs border border-hairline bg-canvas p-3">
-            <div className="flex items-center justify-between font-mono text-[11px] tabular-nums">
+            <div className="flex items-center justify-between font-mono text-label tabular-nums">
               <span className="text-ink-secondary">
                 Streaming import: {importProgress?.processed ?? 0} / {importProgress?.total ?? 0}{" "}
                 rows
@@ -522,9 +523,9 @@ export function PortabilityImportSection() {
             {importSummary.warnings.length > 0 && (
               <details
                 open
-                className="rounded-xs border border-warning-border bg-warning-subtle px-2.5 py-2 text-[11px] text-warning"
+                className="rounded-xs border border-warning-border bg-warning-subtle px-2.5 py-2 text-label text-warning"
               >
-                <summary className="cursor-pointer font-mono text-[10px] font-medium uppercase tracking-wider">
+                <summary className="cursor-pointer font-mono text-caption font-medium uppercase tracking-wider">
                   Import warnings ({importSummary.warnings.length})
                 </summary>
                 <ul className="mt-1.5 list-disc space-y-0.5 pl-4">

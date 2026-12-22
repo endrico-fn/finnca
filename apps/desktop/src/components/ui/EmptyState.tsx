@@ -21,7 +21,7 @@ export function EmptyState({ icon, title, description, action, className }: Empt
       {icon && <div className="mb-2.5 text-ink-muted">{icon}</div>}
       <p className="text-xs font-medium text-ink">{title}</p>
       {description && (
-        <p className="mt-1 max-w-sm text-[11px] leading-relaxed text-ink-muted">{description}</p>
+        <p className="mt-1 max-w-sm text-label leading-relaxed text-ink-muted">{description}</p>
       )}
       {action && <div className="mt-4 flex items-center gap-2">{action}</div>}
     </div>

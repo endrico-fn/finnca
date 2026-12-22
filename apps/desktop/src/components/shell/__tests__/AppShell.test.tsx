@@ -157,7 +157,7 @@ describe("Utilitarian App Shell", () => {
 
     expect(screen.getByText("AES-256 UNLOCKED")).toBeInTheDocument();
     expect(screen.getByText("BASE: IDR")).toBeInTheDocument();
-    expect(screen.getByText("BOOKS: BALANCED")).toBeInTheDocument();
+    expect(screen.getByText("BOOKS: UNVERIFIED")).toBeInTheDocument();
     expect(screen.getByText("ACCOUNTS: 6")).toBeInTheDocument();
 
     const warningBadge = screen.getByText("LOCK IN 00:25");
@@ -589,6 +589,8 @@ describe("Utilitarian App Shell", () => {
       description: "",
       isSystem: false,
       isPlaceholder: false,
+      cashFlowActivity: "Operating",
+      isCashEquivalent: true,
       isArchived: false,
       childCount: 0,
       createdAt: "2026-01-01T00:00:00Z",

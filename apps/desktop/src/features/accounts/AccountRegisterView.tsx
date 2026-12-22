@@ -228,7 +228,7 @@ export function AccountRegisterView({ accountId, onBack }: AccountRegisterViewPr
               </Badge>
             )}
           </div>
-          <p className="mt-0.5 text-[11px] text-ink-muted">
+          <p className="mt-0.5 text-label text-ink-muted">
             {account?.description.trim() ||
               "Per-account double-entry register with exact chronological running balances."}
           </p>
@@ -265,7 +265,7 @@ export function AccountRegisterView({ accountId, onBack }: AccountRegisterViewPr
             onClick={requestQuickEntry}
           >
             <span>New Entry</span>
-            <kbd className="ml-1 inline-flex h-4 min-w-4 items-center justify-center rounded-xs border border-ink-inverse/25 bg-ink-inverse/15 px-1 font-mono text-[10px] leading-none text-ink-inverse">
+            <kbd className="ml-1 inline-flex h-4 min-w-4 items-center justify-center rounded-xs border border-ink-inverse/25 bg-ink-inverse/15 px-1 font-mono text-caption leading-none text-ink-inverse">
               N
             </kbd>
           </Button>
@@ -276,13 +276,13 @@ export function AccountRegisterView({ accountId, onBack }: AccountRegisterViewPr
         <div className="flex flex-wrap items-center gap-2">
           <Tabs value={viewMode} onValueChange={(value) => setViewMode(value as RegisterViewMode)}>
             <TabsList variant="segmented" aria-label="Register view mode" className="h-7 p-0.5">
-              <TabsTrigger value="basic" className="h-6 px-2.5 text-[11px]">
+              <TabsTrigger value="basic" className="h-6 px-2.5 text-label">
                 Basic
               </TabsTrigger>
-              <TabsTrigger value="auto-split" className="h-6 px-2.5 text-[11px]">
+              <TabsTrigger value="auto-split" className="h-6 px-2.5 text-label">
                 Auto-Split
               </TabsTrigger>
-              <TabsTrigger value="journal" className="h-6 px-2.5 text-[11px]">
+              <TabsTrigger value="journal" className="h-6 px-2.5 text-label">
                 Journal
               </TabsTrigger>
             </TabsList>
@@ -296,16 +296,16 @@ export function AccountRegisterView({ accountId, onBack }: AccountRegisterViewPr
             }}
           >
             <TabsList variant="segmented" aria-label="Reconcile state filter" className="h-7 p-0.5">
-              <TabsTrigger value="ALL" className="h-6 px-2 text-[11px]">
+              <TabsTrigger value="ALL" className="h-6 px-2 text-label">
                 All
               </TabsTrigger>
-              <TabsTrigger value="Uncleared" className="h-6 px-2 text-[11px]">
+              <TabsTrigger value="Uncleared" className="h-6 px-2 text-label">
                 Uncleared
               </TabsTrigger>
-              <TabsTrigger value="Cleared" className="h-6 px-2 text-[11px]">
+              <TabsTrigger value="Cleared" className="h-6 px-2 text-label">
                 Cleared
               </TabsTrigger>
-              <TabsTrigger value="Reconciled" className="h-6 px-2 text-[11px]">
+              <TabsTrigger value="Reconciled" className="h-6 px-2 text-label">
                 Reconciled
               </TabsTrigger>
             </TabsList>

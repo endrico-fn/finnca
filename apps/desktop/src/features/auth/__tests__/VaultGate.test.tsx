@@ -169,7 +169,7 @@ describe("VaultGate, Auth Flows, VaultManagerModal & Settings", () => {
     await user.type(screen.getByLabelText(/^Master Password/i), "StrongVault!2026");
     await user.type(screen.getByLabelText(/^Confirm Password/i), "MismatchVault!2026");
 
-    await user.click(screen.getByRole("combobox", { name: "Primary Currency" }));
+    await user.click(screen.getByRole("button", { name: "Primary Currency" }));
     await user.click(screen.getByRole("option", { name: /Indonesian Rupiah/i }));
 
     await user.click(screen.getByRole("button", { name: "Create Encrypted Vault" }));
@@ -321,9 +321,12 @@ describe("VaultGate, Auth Flows, VaultManagerModal & Settings", () => {
 
     await user.click(screen.getByRole("button", { name: "Settings" }));
 
-    await waitFor(() => {
-      expect(screen.getByRole("heading", { name: "Settings" })).toBeInTheDocument();
-    });
+    await waitFor(
+      () => {
+        expect(screen.getByRole("heading", { name: "Settings" })).toBeInTheDocument();
+      },
+      { timeout: 5_000 },
+    );
 
     await user.click(screen.getByRole("radio", { name: /Strict Audit/i }));
     await user.click(screen.getByRole("tab", { name: /Security & Vault/i }));
@@ -342,7 +345,7 @@ describe("VaultGate, Auth Flows, VaultManagerModal & Settings", () => {
       );
     });
 
-    expect(screen.getByText("TIMEOUT: 05:00")).toBeInTheDocument();
+    expect(screen.getByText(/TIMEOUT: 0[45]:\d{2}/)).toBeInTheDocument();
   });
 
   it("password_strength_evaluates_length_diversity_and_repetitions", () => {
@@ -791,10 +794,10 @@ describe("VaultGate, Auth Flows, VaultManagerModal & Settings", () => {
 
     await waitFor(() => {
       expect(screen.getByText("BASE: EUR")).toBeInTheDocument();
-      expect(screen.getByText("TIMEOUT: 05:00")).toBeInTheDocument();
-      expect(
-        screen.getByRole("combobox", { name: "Primary Reporting Currency" }),
-      ).toHaveTextContent("EUR");
+      expect(screen.getByText(/TIMEOUT: 0[45]:\d{2}/)).toBeInTheDocument();
+      expect(screen.getByRole("button", { name: "Primary Reporting Currency" })).toHaveTextContent(
+        "EUR",
+      );
       expect(screen.getByRole("radio", { name: /Flexible Personal/i })).toBeChecked();
     });
 

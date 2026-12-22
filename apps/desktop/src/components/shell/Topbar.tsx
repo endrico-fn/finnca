@@ -33,7 +33,7 @@ export function Topbar({ onLock, className }: TopbarProps) {
       <header
         data-tauri-drag-region
         className={cn(
-          "grid h-9 shrink-0 grid-cols-[1fr_auto_1fr] items-center gap-3 border-b border-hairline bg-surface px-2.5 select-none",
+          "grid h-[var(--spacing-topbar)] shrink-0 grid-cols-[1fr_auto_1fr] items-center gap-3 border-b border-hairline bg-surface px-2.5 select-none",
           className,
         )}
       >
@@ -50,7 +50,7 @@ export function Topbar({ onLock, className }: TopbarProps) {
                 type="button"
                 aria-label="Manage vaults"
                 onClick={() => setVaultManagerOpen(true)}
-                className="inline-flex h-6 max-w-[180px] items-center gap-1.5 rounded-xs border border-hairline-strong bg-elevated px-2 text-[11px] font-medium text-ink-secondary transition-colors duration-100 hover:border-ink-subtle hover:bg-hover hover:text-ink cursor-pointer"
+                className="inline-flex h-6 max-w-[180px] items-center gap-1.5 rounded-xs border border-hairline-strong bg-elevated px-2 text-label font-medium text-ink-secondary transition-colors duration-100 hover:border-ink-subtle hover:bg-hover hover:text-ink cursor-pointer"
               >
                 <ShieldCheck aria-hidden="true" className="h-3 w-3 shrink-0 text-accent" />
                 <span className="truncate">{session?.vaultName ?? "Vault"}</span>
@@ -64,13 +64,13 @@ export function Topbar({ onLock, className }: TopbarProps) {
           type="button"
           aria-label="Open command palette"
           onClick={() => setCommandPaletteOpen(true)}
-          className="inline-flex h-6 w-64 items-center justify-between gap-2 rounded-xs border border-hairline-strong bg-canvas px-2 text-[11px] text-ink-muted transition-colors duration-100 hover:border-ink-subtle hover:text-ink-secondary cursor-pointer"
+          className="inline-flex h-6 w-64 items-center justify-between gap-2 rounded-xs border border-hairline-strong bg-canvas px-2 text-label text-ink-muted transition-colors duration-100 hover:border-ink-subtle hover:text-ink-secondary cursor-pointer"
         >
           <span className="inline-flex items-center gap-1.5 truncate">
             <Search aria-hidden="true" className="h-3 w-3 shrink-0 text-ink-subtle" />
             <span>Search or command...</span>
           </span>
-          <kbd className="inline-flex h-4 items-center rounded-xs border border-hairline-strong bg-surface px-1 font-mono text-[10px] leading-none text-ink-muted">
+          <kbd className="inline-flex h-4 items-center rounded-xs border border-hairline-strong bg-surface px-1 font-mono text-caption leading-none text-ink-muted">
             Ctrl K
           </kbd>
         </button>
@@ -108,7 +108,7 @@ export function Topbar({ onLock, className }: TopbarProps) {
                 type="button"
                 aria-label="Lock vault"
                 onClick={handleLock}
-                className="inline-flex h-7 items-center gap-1.5 rounded-xs border border-transparent px-2 text-[11px] font-medium text-ink-secondary transition-colors duration-100 hover:border-hairline-strong hover:bg-hover hover:text-ink cursor-pointer"
+                className="inline-flex h-7 items-center gap-1.5 rounded-xs border border-transparent px-2 text-label font-medium text-ink-secondary transition-colors duration-100 hover:border-hairline-strong hover:bg-hover hover:text-ink cursor-pointer"
               >
                 <Lock aria-hidden="true" className="h-3.5 w-3.5 text-ink-muted" strokeWidth={1.5} />
                 <span>Lock</span>

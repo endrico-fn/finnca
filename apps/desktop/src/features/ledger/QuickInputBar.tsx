@@ -227,7 +227,7 @@ export function QuickInputBar({
         disabled={form.isSubmitting}
       />
       {form.evalPreview?.error && (
-        <p className="text-[11px] text-negative">{form.evalPreview.error}</p>
+        <p className="text-label text-negative">{form.evalPreview.error}</p>
       )}
     </div>
   );
@@ -328,7 +328,7 @@ export function QuickInputBar({
     >
       <div className="flex items-center justify-between gap-2">
         {kindTabs}
-        <span className="font-mono text-[10px] uppercase tracking-wider text-ink-muted">
+        <span className="font-mono text-caption uppercase tracking-wider text-ink-muted">
           {form.kind === "Expense"
             ? "Asset / Liability → Expense"
             : form.kind === "Income"

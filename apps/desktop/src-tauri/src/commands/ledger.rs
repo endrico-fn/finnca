@@ -537,6 +537,8 @@ mod tests {
                     opening_balance_date: None,
                     opening_balance_currency: None,
                     is_placeholder: false,
+                    cash_flow_activity: None,
+                    is_cash_equivalent: None,
                 })
             })
             .await?;

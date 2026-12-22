@@ -47,6 +47,8 @@ const SAMPLE_ACCOUNTS: AccountListItem_Serialize[] = [
     description: "Main Rupiah checking",
     isSystem: false,
     isPlaceholder: false,
+    cashFlowActivity: "Operating",
+    isCashEquivalent: true,
     isArchived: false,
     childCount: 0,
     createdAt: "2026-01-01T00:00:00Z",
@@ -72,6 +74,8 @@ const SAMPLE_ACCOUNTS: AccountListItem_Serialize[] = [
     description: "International dollar treasury",
     isSystem: false,
     isPlaceholder: false,
+    cashFlowActivity: "Operating",
+    isCashEquivalent: true,
     isArchived: false,
     childCount: 0,
     createdAt: "2026-01-02T00:00:00Z",
@@ -97,6 +101,8 @@ const SAMPLE_ACCOUNTS: AccountListItem_Serialize[] = [
     description: "Server hosting & compute",
     isSystem: false,
     isPlaceholder: false,
+    cashFlowActivity: "Operating",
+    isCashEquivalent: false,
     isArchived: false,
     childCount: 0,
     createdAt: "2026-01-03T00:00:00Z",
@@ -124,6 +130,8 @@ const ARCHIVED_ACCOUNT: AccountListItem_Serialize = {
   description: "Closed legacy account",
   isSystem: false,
   isPlaceholder: false,
+  cashFlowActivity: "Operating",
+  isCashEquivalent: true,
   isArchived: true,
   childCount: 0,
   createdAt: "2025-12-01T00:00:00Z",
@@ -142,6 +150,8 @@ const SYSTEM_FX_ACCOUNT: AccountListItem_Serialize = {
   description: "Automated FX clearing account",
   isSystem: true,
   isPlaceholder: false,
+  cashFlowActivity: "Operating",
+  isCashEquivalent: false,
   isArchived: false,
   childCount: 0,
   createdAt: "2026-01-01T00:00:00Z",
@@ -322,6 +332,8 @@ describe("AccountsPage Flat Path Directory", () => {
       description: "Multi-region treasury",
       isSystem: false,
       isPlaceholder: false,
+      cashFlowActivity: "Operating",
+      isCashEquivalent: true,
       isArchived: false,
       childCount: 0,
       createdAt: "2026-03-06T00:00:00Z",
@@ -357,7 +369,7 @@ describe("AccountsPage Flat Path Directory", () => {
     const pathInput = within(dialog).getByLabelText(/account path/i);
     await user.type(pathInput, "Assets:Bank:Wise");
 
-    const currencyCombobox = within(dialog).getByRole("combobox", { name: /account currency/i });
+    const currencyCombobox = within(dialog).getByRole("button", { name: /account currency/i });
     await user.click(currencyCombobox);
     await user.click(screen.getByRole("option", { name: /USD.*US Dollar/i }));
 
@@ -383,6 +395,40 @@ describe("AccountsPage Flat Path Directory", () => {
       openingBalanceDate: expectedDate,
       openingBalanceCurrency: null,
       isPlaceholder: false,
+      cashFlowActivity: null,
+      isCashEquivalent: null,
+    });
+  });
+
+  it("create_account_modal_submits_classification_overrides", async () => {
+    const user = userEvent.setup();
+    const createAccountSpy = vi.spyOn(commands, "createAccount").mockResolvedValue({
+      status: "ok",
+      data: SAMPLE_ACCOUNTS[0] as AccountListItem_Serialize,
+    });
+
+    renderAccountsPage();
+
+    await user.click(await screen.findByRole("button", { name: "+ New Account" }));
+    const dialog = screen.getByRole("dialog");
+    await user.type(within(dialog).getByLabelText(/account path/i), "Assets:Bank:Brokerage");
+
+    await user.click(within(dialog).getByLabelText("Cash flow activity"));
+    await user.click(await screen.findByRole("option", { name: /Investing/i }));
+
+    await user.click(within(dialog).getByLabelText("Cash equivalent"));
+    await user.click(await screen.findByRole("option", { name: /Non-cash asset/i }));
+
+    await user.click(within(dialog).getByRole("button", { name: "Create Account" }));
+
+    await waitFor(() => {
+      expect(createAccountSpy).toHaveBeenCalledWith(
+        expect.objectContaining({
+          path: "Assets:Bank:Brokerage",
+          cashFlowActivity: "Investing",
+          isCashEquivalent: false,
+        }),
+      );
     });
   });
 
@@ -417,10 +463,12 @@ describe("AccountsPage Flat Path Directory", () => {
 
     await user.click(screen.getByRole("button", { name: "Edit account Assets:Bank:BCA" }));
 
-    const drawer = await screen.findByRole("complementary");
+    const drawer = await screen.findByRole("dialog");
     const editPathInput = within(drawer).getByLabelText(/account path/i);
     await user.clear(editPathInput);
     await user.type(editPathInput, "Assets:Bank:BCA-Primary");
+    await user.click(within(drawer).getByLabelText("Cash flow activity"));
+    await user.click(await screen.findByRole("option", { name: /Financing/i }));
     await user.click(within(drawer).getByRole("button", { name: "Save Changes" }));
 
     await waitFor(() => {
@@ -430,6 +478,8 @@ describe("AccountsPage Flat Path Directory", () => {
         description: "Main Rupiah checking",
         isPlaceholder: false,
         currencyCode: null,
+        cashFlowActivity: "Financing",
+        isCashEquivalent: null,
         cascadeChildren: true,
       });
     });
@@ -543,6 +593,7 @@ describe("AccountsPage Flat Path Directory", () => {
 
     const multiBtn = within(dialog).getByRole("button", { name: "Multi-currency (Default)" });
     expect(multiBtn).toHaveAttribute("aria-pressed", "true");
+    expect(within(dialog).queryByLabelText("Cash equivalent")).not.toBeInTheDocument();
 
     await user.click(within(dialog).getByRole("button", { name: "Create Account" }));
 
@@ -555,6 +606,8 @@ describe("AccountsPage Flat Path Directory", () => {
         openingBalanceDate: null,
         openingBalanceCurrency: null,
         isPlaceholder: false,
+        cashFlowActivity: null,
+        isCashEquivalent: null,
       });
     });
 
@@ -592,7 +645,7 @@ describe("AccountsPage Flat Path Directory", () => {
 
     await user.click(screen.getByRole("button", { name: "Edit account Trading:FX:USD" }));
 
-    const drawer = await screen.findByRole("complementary");
+    const drawer = await screen.findByRole("dialog");
     expect(within(drawer).getByText("System Locked")).toBeInTheDocument();
     expect(within(drawer).getByLabelText(/account path/i)).toBeDisabled();
     expect(within(drawer).getByRole("button", { name: "Save Changes" })).toBeDisabled();
@@ -610,6 +663,8 @@ describe("AccountsPage Flat Path Directory", () => {
       description: "Euro account without FX snapshot",
       isSystem: false,
       isPlaceholder: false,
+      cashFlowActivity: "Operating",
+      isCashEquivalent: true,
       isArchived: false,
       childCount: 0,
       createdAt: "2026-01-04T00:00:00Z",
@@ -716,7 +771,7 @@ describe("AccountsPage Flat Path Directory", () => {
 
     await user.click(screen.getByRole("button", { name: "Edit account Assets:Bank:BCA" }));
 
-    const drawer = await screen.findByRole("complementary");
+    const drawer = await screen.findByRole("dialog");
     const pathInput = within(drawer).getByLabelText(/account path/i);
 
     await user.clear(pathInput);
@@ -799,6 +854,8 @@ describe("AccountsPage Flat Path Directory", () => {
       description: "Unused cash drawer",
       isSystem: false,
       isPlaceholder: false,
+      cashFlowActivity: "Operating",
+      isCashEquivalent: true,
       isArchived: false,
       childCount: 0,
       createdAt: "2026-03-01T00:00:00Z",
@@ -825,12 +882,12 @@ describe("AccountsPage Flat Path Directory", () => {
     });
 
     await user.click(screen.getByRole("button", { name: "Edit account Assets:Bank:BCA" }));
-    const bcaDrawer = await screen.findByRole("complementary");
+    const bcaDrawer = await screen.findByRole("dialog");
     expect(within(bcaDrawer).getByRole("button", { name: "Delete Account" })).toBeDisabled();
 
     await user.click(within(bcaDrawer).getByRole("button", { name: /close/i }));
     await user.click(screen.getByRole("button", { name: "Edit account Assets:Cash:Petty" }));
-    const unusedDrawer = await screen.findByRole("complementary");
+    const unusedDrawer = await screen.findByRole("dialog");
     const deleteBtn = within(unusedDrawer).getByRole("button", { name: "Delete Account" });
     expect(deleteBtn).toBeEnabled();
 

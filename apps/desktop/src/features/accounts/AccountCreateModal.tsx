@@ -14,6 +14,11 @@ import {
   FieldError,
   FieldLabel,
   Input,
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
 } from "@/components/ui";
 import { type AccountListItem, commands } from "@/lib/bindings";
 import { cn } from "@/lib/cn";
@@ -29,8 +34,14 @@ import { queryClient } from "@/lib/queryClient";
 import { useSessionStore } from "@/stores/sessionStore";
 import { useUiStore } from "@/stores/uiStore";
 import {
+  AUTO_CLASSIFICATION,
+  CASH_FLOW_ACTIVITIES,
+  type CashEquivalentChoice,
+  type CashFlowActivityChoice,
+  formatCashEquivalentChoice,
   getAccountTypeMeta,
   inferAccountTypeFromPath,
+  parseCashEquivalentChoice,
   replacePathRootPrefix,
   USER_ACCOUNT_TYPES,
   type UserAccountType,
@@ -69,6 +80,9 @@ export function AccountCreateModal({
   const [currencyMode, setCurrencyMode] = useState<CurrencyMode>("pinned");
   const [currencyCode, setCurrencyCode] = useState(baseCurrency);
   const [description, setDescription] = useState("");
+  const [cashFlowActivity, setCashFlowActivity] =
+    useState<CashFlowActivityChoice>(AUTO_CLASSIFICATION);
+  const [cashEquivalent, setCashEquivalent] = useState<CashEquivalentChoice>(AUTO_CLASSIFICATION);
   const [showOpeningBalance, setShowOpeningBalance] = useState(false);
   const [openingAmount, setOpeningAmount] = useState("");
   const [openingDate, setOpeningDate] = useState(getTodayIsoDate);
@@ -102,6 +116,8 @@ export function AccountCreateModal({
     setCurrencyMode(initialMeta.requiresSingleCurrency ? "pinned" : "multi");
     setCurrencyCode(baseCurrency);
     setDescription("");
+    setCashFlowActivity(AUTO_CLASSIFICATION);
+    setCashEquivalent(AUTO_CLASSIFICATION);
     setShowOpeningBalance(false);
     setOpeningAmount("");
     setOpeningDate(getTodayIsoDate());
@@ -142,6 +158,9 @@ export function AccountCreateModal({
   const handleSelectAccountType = (nextType: UserAccountType) => {
     setAccountType(nextType);
     setPath((prev) => replacePathRootPrefix(prev, nextType));
+    if (nextType !== "Asset") {
+      setCashEquivalent(AUTO_CLASSIFICATION);
+    }
     setFormError(null);
 
     const nextMeta = getAccountTypeMeta(nextType);
@@ -162,6 +181,9 @@ export function AccountCreateModal({
       const inferred = inferAccountTypeFromPath(nextValue);
       if (inferred && inferred !== accountType) {
         setAccountType(inferred);
+        if (inferred !== "Asset") {
+          setCashEquivalent(AUTO_CLASSIFICATION);
+        }
         const inferredMeta = getAccountTypeMeta(inferred);
         if (inferredMeta.requiresSingleCurrency) {
           setCurrencyMode("pinned");
@@ -213,6 +235,9 @@ export function AccountCreateModal({
         openingBalanceCurrency:
           hasOpeningAmount && isMultiCurrency ? openingCurrency.trim() || null : null,
         isPlaceholder,
+        cashFlowActivity: cashFlowActivity === AUTO_CLASSIFICATION ? null : cashFlowActivity,
+        isCashEquivalent:
+          accountType === "Asset" ? parseCashEquivalentChoice(cashEquivalent) : null,
       });
 
       if (result.status === "error") {
@@ -315,7 +340,7 @@ export function AccountCreateModal({
               <FieldError>{pathError}</FieldError>
 
               <div className="flex flex-wrap items-center gap-1 pt-0.5">
-                <span className="mr-1 font-mono text-[10px] uppercase tracking-wider text-ink-muted">
+                <span className="mr-1 font-mono text-caption uppercase tracking-wider text-ink-muted">
                   Prefixes:
                 </span>
                 {prefixSuggestions.map((prefix) => (
@@ -324,7 +349,7 @@ export function AccountCreateModal({
                     type="button"
                     onClick={() => handlePrefixChipClick(prefix)}
                     disabled={isSubmitting}
-                    className="rounded-xs border border-hairline-strong bg-elevated px-1.5 py-0.5 font-mono text-[11px] text-ink-secondary transition-colors hover:border-accent-border hover:text-accent cursor-pointer"
+                    className="rounded-xs border border-hairline-strong bg-elevated px-1.5 py-0.5 font-mono text-label text-ink-secondary transition-colors hover:border-accent-border hover:text-accent cursor-pointer"
                   >
                     {prefix}
                   </button>
@@ -355,7 +380,7 @@ export function AccountCreateModal({
               />
               <span className="min-w-0 flex-1">
                 <span className="block font-medium text-ink">Group / Placeholder account</span>
-                <span className="block text-[11px] text-ink-muted">
+                <span className="block text-label text-ink-muted">
                   Organizes nested subaccounts and displays rolled-up totals without accepting
                   direct postings.
                 </span>
@@ -468,6 +493,73 @@ export function AccountCreateModal({
               />
             </div>
 
+            <div className="space-y-3 rounded-xs border border-hairline bg-canvas/60 px-3 py-3">
+              <div className="flex items-center justify-between gap-2">
+                <span className="font-mono text-caption font-medium uppercase tracking-wider text-ink-muted">
+                  Classification
+                </span>
+                <span className="text-caption text-ink-subtle">Reports &amp; cash flow</span>
+              </div>
+              <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                <div className="space-y-1.5">
+                  <FieldLabel htmlFor="create-cash-flow-activity" hint="Auto infers from path">
+                    Cash Flow Activity
+                  </FieldLabel>
+                  <Select
+                    value={cashFlowActivity}
+                    onValueChange={(value) => {
+                      setCashFlowActivity(value as CashFlowActivityChoice);
+                      setFormError(null);
+                    }}
+                  >
+                    <SelectTrigger id="create-cash-flow-activity" aria-label="Cash flow activity">
+                      <SelectValue />
+                    </SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value={AUTO_CLASSIFICATION}>Auto (Inferred)</SelectItem>
+                      {CASH_FLOW_ACTIVITIES.map((item) => (
+                        <SelectItem key={item.value} value={item.value}>
+                          <span>{item.label}</span>
+                          <span className="ml-2 text-label text-ink-muted">· {item.hint}</span>
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                </div>
+                {accountType === "Asset" && (
+                  <div className="space-y-1.5">
+                    <FieldLabel htmlFor="create-cash-equivalent" hint="Liquidity treatment">
+                      Cash Equivalent
+                    </FieldLabel>
+                    <Select
+                      value={cashEquivalent}
+                      onValueChange={(value) => {
+                        setCashEquivalent(value as CashEquivalentChoice);
+                        setFormError(null);
+                      }}
+                    >
+                      <SelectTrigger id="create-cash-equivalent" aria-label="Cash equivalent">
+                        <SelectValue />
+                      </SelectTrigger>
+                      <SelectContent>
+                        <SelectItem value={AUTO_CLASSIFICATION}>Auto (Inferred)</SelectItem>
+                        <SelectItem value={formatCashEquivalentChoice(true)}>
+                          Cash equivalent
+                        </SelectItem>
+                        <SelectItem value={formatCashEquivalentChoice(false)}>
+                          Non-cash asset
+                        </SelectItem>
+                      </SelectContent>
+                    </Select>
+                  </div>
+                )}
+              </div>
+              <p className="text-label text-ink-muted">
+                Classification drives the cash flow statement, liquidity metrics, and runway. Auto
+                uses path-based heuristics until overridden.
+              </p>
+            </div>
+
             {!isPlaceholder && (
               <div className="rounded-xs border border-hairline bg-canvas/60">
                 <button
@@ -485,7 +577,7 @@ export function AccountCreateModal({
                     )}
                     <span>Opening Balance</span>
                   </span>
-                  <span className="font-mono text-[10px] uppercase tracking-wider text-ink-muted">
+                  <span className="font-mono text-caption uppercase tracking-wider text-ink-muted">
                     Optional
                   </span>
                 </button>
@@ -549,7 +641,7 @@ export function AccountCreateModal({
                       </div>
                     )}
 
-                    <p className="text-[11px] text-ink-muted">
+                    <p className="text-label text-ink-muted">
                       Posts an atomic opening balance offset against{" "}
                       <span className="font-mono text-ink-secondary">Equity:Opening-Balances</span>.
                     </p>

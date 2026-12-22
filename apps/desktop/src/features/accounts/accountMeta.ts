@@ -1,9 +1,62 @@
 import type { BadgeTone } from "@/components/ui";
-import type { AccountType, CurrencyBalance, CurrencyDef } from "@/lib/bindings";
+import type { AccountType, CashFlowActivity, CurrencyBalance, CurrencyDef } from "@/lib/bindings";
 import { formatMinorMoney } from "@/lib/format";
 import { clampExponent } from "@/lib/money";
 
 export type UserAccountType = Exclude<AccountType, "Trading">;
+
+export interface CashFlowActivityMeta {
+  value: CashFlowActivity;
+  label: string;
+  hint: string;
+}
+
+const CASH_FLOW_ACTIVITY_META: Record<CashFlowActivity, CashFlowActivityMeta> = {
+  Operating: {
+    value: "Operating",
+    label: "Operating",
+    hint: "Day-to-day cash movement",
+  },
+  Investing: {
+    value: "Investing",
+    label: "Investing",
+    hint: "Long-term asset purchases and disposals",
+  },
+  Financing: {
+    value: "Financing",
+    label: "Financing",
+    hint: "Debt, equity, and capital flows",
+  },
+};
+
+export const CASH_FLOW_ACTIVITIES: readonly CashFlowActivityMeta[] = [
+  CASH_FLOW_ACTIVITY_META.Operating,
+  CASH_FLOW_ACTIVITY_META.Investing,
+  CASH_FLOW_ACTIVITY_META.Financing,
+];
+
+export function getCashFlowActivityMeta(activity: CashFlowActivity): CashFlowActivityMeta {
+  return CASH_FLOW_ACTIVITY_META[activity];
+}
+
+export const AUTO_CLASSIFICATION = "auto";
+
+export type CashFlowActivityChoice = typeof AUTO_CLASSIFICATION | CashFlowActivity;
+export type CashEquivalentChoice = typeof AUTO_CLASSIFICATION | "cash" | "non-cash";
+
+export function parseCashEquivalentChoice(value: CashEquivalentChoice): boolean | null {
+  if (value === "cash") {
+    return true;
+  }
+  if (value === "non-cash") {
+    return false;
+  }
+  return null;
+}
+
+export function formatCashEquivalentChoice(value: boolean): Exclude<CashEquivalentChoice, "auto"> {
+  return value ? "cash" : "non-cash";
+}
 
 export interface AccountTypeMeta<TType extends AccountType = AccountType> {
   type: TType;

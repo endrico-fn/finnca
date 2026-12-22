@@ -28,14 +28,14 @@ export function LockCurtain({ children, lockReason, className }: LockCurtainProp
     <motion.div
       role="region"
       aria-label="Locked vault screen"
-      initial={{ opacity: 0 }}
+      initial={false}
       animate={{ opacity: 1 }}
       transition={{ duration: DURATION_CURTAIN, ease: EASE_OUT_EXPO }}
       className={cn("fixed inset-0 z-40 flex flex-col bg-canvas text-ink select-none", className)}
     >
       <header
         data-tauri-drag-region
-        className="flex h-9 shrink-0 items-center justify-between border-b border-hairline bg-surface px-2.5"
+        className="flex h-[var(--spacing-topbar)] shrink-0 items-center justify-between border-b border-hairline bg-surface px-2.5"
       >
         <div data-tauri-drag-region className="flex items-center gap-2 pl-0.5">
           <BrandMark size={16} />
@@ -59,7 +59,7 @@ export function LockCurtain({ children, lockReason, className }: LockCurtainProp
                   <h1 className="truncate text-sm font-semibold tracking-tight text-ink">
                     {activeVault ? activeVault.name : "Encrypted Vault"}
                   </h1>
-                  <p className="mt-0.5 font-mono text-[11px] text-ink-muted">
+                  <p className="mt-0.5 font-mono text-label text-ink-muted">
                     {formatLockReason(resolvedReason)}
                   </p>
                 </div>
@@ -69,7 +69,7 @@ export function LockCurtain({ children, lockReason, className }: LockCurtainProp
                 <p className="text-xs text-ink-secondary">
                   All decrypted ledger memory and cached queries have been wiped.
                 </p>
-                <p className="mt-1.5 font-mono text-[11px] text-ink-muted">
+                <p className="mt-1.5 font-mono text-label text-ink-muted">
                   Verify your master passphrase to unlock this vault.
                 </p>
               </div>

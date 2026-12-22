@@ -49,6 +49,8 @@ const TEST_ACCOUNTS: AccountListItem_Serialize[] = [
     description: "Operating checking",
     isSystem: false,
     isPlaceholder: false,
+    cashFlowActivity: "Operating",
+    isCashEquivalent: true,
     isArchived: false,
     childCount: 0,
     createdAt: "2026-01-01T00:00:00Z",
@@ -66,6 +68,8 @@ const TEST_ACCOUNTS: AccountListItem_Serialize[] = [
     description: "Euro operating account",
     isSystem: false,
     isPlaceholder: false,
+    cashFlowActivity: "Operating",
+    isCashEquivalent: true,
     isArchived: false,
     childCount: 0,
     createdAt: "2026-01-01T00:00:00Z",
@@ -83,6 +87,8 @@ const TEST_ACCOUNTS: AccountListItem_Serialize[] = [
     description: "Primary salary",
     isSystem: false,
     isPlaceholder: false,
+    cashFlowActivity: "Operating",
+    isCashEquivalent: false,
     isArchived: false,
     childCount: 0,
     createdAt: "2026-01-01T00:00:00Z",
@@ -100,6 +106,8 @@ const TEST_ACCOUNTS: AccountListItem_Serialize[] = [
     description: "Cloud hosting",
     isSystem: false,
     isPlaceholder: false,
+    cashFlowActivity: "Operating",
+    isCashEquivalent: false,
     isArchived: false,
     childCount: 0,
     createdAt: "2026-01-01T00:00:00Z",
@@ -117,6 +125,8 @@ const TEST_ACCOUNTS: AccountListItem_Serialize[] = [
     description: "Dining & groceries",
     isSystem: false,
     isPlaceholder: false,
+    cashFlowActivity: "Operating",
+    isCashEquivalent: false,
     isArchived: false,
     childCount: 0,
     createdAt: "2026-01-01T00:00:00Z",
@@ -463,17 +473,17 @@ describe("PlanningPage Budgets & Scheduled Workbench", () => {
     const dialog = await screen.findByRole("dialog");
 
     await user.click(within(dialog).getByRole("tab", { name: "Income" }));
-    await user.click(within(dialog).getByRole("combobox", { name: /Scheduled From Account/i }));
+    await user.click(within(dialog).getByRole("button", { name: /Scheduled From Account/i }));
     await user.click(await screen.findByRole("option", { name: /Income.*Salary.*Primary/i }));
-    await user.click(within(dialog).getByRole("combobox", { name: /Scheduled To Account/i }));
+    await user.click(within(dialog).getByRole("button", { name: /Scheduled To Account/i }));
     await user.click(await screen.findByRole("option", { name: /Assets.*Bank.*WiseEUR/i }));
 
-    const currencyCombo = within(dialog).getByRole("combobox", { name: /Scheduled Currency/i });
+    const currencyCombo = within(dialog).getByRole("button", { name: /Scheduled Currency/i });
     expect(currencyCombo).toBeDisabled();
     expect(currencyCombo).toHaveTextContent("EUR");
 
     await user.click(within(dialog).getByRole("tab", { name: "Transfer" }));
-    await user.click(within(dialog).getByRole("combobox", { name: /Scheduled From Account/i }));
+    await user.click(within(dialog).getByRole("button", { name: /Scheduled From Account/i }));
     await user.click(await screen.findByRole("option", { name: /Assets.*Bank.*Mercury/i }));
 
     expect(

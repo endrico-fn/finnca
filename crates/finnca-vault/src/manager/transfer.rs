@@ -3,6 +3,17 @@
 #[allow(clippy::wildcard_imports)]
 use super::*;
 
+use crate::fs_perms::paths_refer_to_same_file;
+
+fn reject_vault_path_collision(vault_path: &Path, output_path: &Path) -> Result<(), FinncaError> {
+    if paths_refer_to_same_file(vault_path, output_path) {
+        return Err(FinncaError::StorageError {
+            message: "Export destination cannot overwrite the active vault file".to_string(),
+        });
+    }
+    Ok(())
+}
+
 impl VaultManager {
     /// Previews a CSV, OFX/QFX, or Beancount import file with rule suggestions and duplicate checks.
     ///
@@ -48,8 +59,9 @@ impl VaultManager {
     where
         F: FnMut(ExportProgress),
     {
-        let conn = self.active_connection()?.conn();
-        portability::export_ledger(conn, format, output_path, on_progress)
+        let active = self.active_connection()?;
+        reject_vault_path_collision(active.path(), output_path)?;
+        portability::export_ledger(active.conn(), format, output_path, on_progress)
     }
 
     /// Exports the active vault ledger over an optional `[date_from, date_to]` range to `output_path`.
@@ -68,9 +80,10 @@ impl VaultManager {
     where
         F: FnMut(ExportProgress),
     {
-        let conn = self.active_connection()?.conn();
+        let active = self.active_connection()?;
+        reject_vault_path_collision(active.path(), output_path)?;
         portability::export::export_ledger_range(
-            conn,
+            active.conn(),
             format,
             output_path,
             date_from,

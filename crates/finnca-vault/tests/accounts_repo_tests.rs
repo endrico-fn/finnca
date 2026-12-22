@@ -1,7 +1,8 @@
 mod common;
 use common::fast_test_kdf;
 use finnca_core::{
-    AccountType, FinncaError, JournalStatus, QuickEntryKind, ReconcileState, StarterTemplate,
+    AccountType, CashFlowActivity, FinncaError, JournalStatus, QuickEntryKind, ReconcileState,
+    StarterTemplate,
 };
 use finnca_vault::repositories::accounts::{
     AccountDetail, AccountFilter, AccountListItem, AccountPostingSummary, CreateAccountInput,
@@ -52,6 +53,8 @@ fn account_input(path: &str, currency_code: Option<&str>, description: &str) -> 
         opening_balance_date: None,
         opening_balance_currency: None,
         is_placeholder: false,
+        cash_flow_activity: None,
+        is_cash_equivalent: None,
     }
 }
 
@@ -71,6 +74,8 @@ fn opening_input(
         opening_balance_date: Some(date.to_string()),
         opening_balance_currency: ob_currency.map(str::to_string),
         is_placeholder: false,
+        cash_flow_activity: None,
+        is_cash_equivalent: None,
     }
 }
 
@@ -83,7 +88,7 @@ fn insert_posted_entry(
     let entry_id = Uuid::now_v7().to_string();
     conn.execute(
         "INSERT INTO journal_entries (id, entry_date, description, payee, status, entry_mode, reference_no, created_at, updated_at)
-         VALUES (?1, ?2, ?3, '', 'Posted', 'Quick', '', '2026-01-20T00:00:00Z', '2026-01-20T00:00:00Z')",
+         VALUES (?1, ?2, ?3, '', 'Draft', 'Quick', '', '2026-01-20T00:00:00Z', '2026-01-20T00:00:00Z')",
         params![entry_id, date, description],
     )?;
     for (idx, (account_id, currency, amount_minor, memo, reconcile)) in postings.iter().enumerate()
@@ -104,6 +109,10 @@ fn insert_posted_entry(
             ],
         )?;
     }
+    conn.execute(
+        "UPDATE journal_entries SET status = 'Posted' WHERE id = ?1",
+        params![entry_id],
+    )?;
     Ok(entry_id)
 }
 
@@ -242,6 +251,8 @@ fn create_account_with_opening_balance_auto_provisions_equity_contra()
             .ok_or("missing auto-provisioned Equity:Opening-Balances")?;
         assert!(!eq.is_system);
         assert_eq!(eq.account_type, AccountType::Equity);
+        assert_eq!(eq.cash_flow_activity, CashFlowActivity::Financing);
+        assert!(!eq.is_cash_equivalent);
         assert_eq!(eq.currency_code, None);
         assert_eq!(eq.posting_count, 2);
         assert_eq!(eq.last_activity_date.as_deref(), Some("2026-01-16"));
@@ -319,6 +330,22 @@ fn create_account_opening_balance_guards_and_multi_currency()
         ),
         Err(FinncaError::InvalidAccountPath { .. })
     ));
+    for (path, expression) in [
+        ("Expenses:Adjustment", "100.00"),
+        ("Income:Adjustment", "100.00"),
+        ("Expenses:ZeroAdjustment", "0"),
+    ] {
+        assert!(
+            matches!(
+                create_account(
+                    conn,
+                    opening_input(path, None, "P&L opening", expression, "2026-02-10", None)
+                ),
+                Err(FinncaError::InvalidAccountPath { .. })
+            ),
+            "expected InvalidAccountPath for opening balance on '{path}'"
+        );
+    }
     assert!(matches!(
         create_account(
             conn,
@@ -512,6 +539,8 @@ fn update_input(id: &str, path: &str, description: &str) -> UpdateAccountInput {
         path: path.to_string(),
         description: description.to_string(),
         is_placeholder: None,
+        cash_flow_activity: None,
+        is_cash_equivalent: None,
         currency_code: None,
         cascade_children: true,
     }
@@ -1035,6 +1064,8 @@ fn account_register_computes_exact_running_balances_and_reconcile_summaries()
         opening_balance_date: Some("2026-01-01".to_string()),
         opening_balance_currency: None,
         is_placeholder: false,
+        cash_flow_activity: None,
+        is_cash_equivalent: None,
     })?;
     let salary = manager.create_account(CreateAccountInput {
         path: "Income:Salary".to_string(),
@@ -1044,6 +1075,8 @@ fn account_register_computes_exact_running_balances_and_reconcile_summaries()
         opening_balance_date: None,
         opening_balance_currency: None,
         is_placeholder: false,
+        cash_flow_activity: None,
+        is_cash_equivalent: None,
     })?;
     let groceries = manager.create_account(CreateAccountInput {
         path: "Expenses:Food:Groceries".to_string(),
@@ -1053,6 +1086,8 @@ fn account_register_computes_exact_running_balances_and_reconcile_summaries()
         opening_balance_date: None,
         opening_balance_currency: None,
         is_placeholder: false,
+        cash_flow_activity: None,
+        is_cash_equivalent: None,
     })?;
     let tax = manager.create_account(CreateAccountInput {
         path: "Expenses:Tax:Income".to_string(),
@@ -1062,6 +1097,8 @@ fn account_register_computes_exact_running_balances_and_reconcile_summaries()
         opening_balance_date: None,
         opening_balance_currency: None,
         is_placeholder: false,
+        cash_flow_activity: None,
+        is_cash_equivalent: None,
     })?;
 
     // Entry 2: Split paycheck (+2500 checking, +500 tax, -3000 salary) on 2026-01-10
@@ -1172,6 +1209,7 @@ fn account_register_computes_exact_running_balances_and_reconcile_summaries()
 }
 
 #[test]
+#[allow(clippy::too_many_lines)]
 fn placeholder_rollup_and_unused_currency_edit() -> Result<(), Box<dyn std::error::Error>> {
     let dir = tempdir()?;
     let mut manager = setup_empty_vault(dir.path(), "USD")?;
@@ -1186,6 +1224,8 @@ fn placeholder_rollup_and_unused_currency_edit() -> Result<(), Box<dyn std::erro
             opening_balance_date: None,
             opening_balance_currency: None,
             is_placeholder: true,
+            cash_flow_activity: None,
+            is_cash_equivalent: None,
         }),
         Err(FinncaError::InvalidAccountPath { .. })
     ));
@@ -1198,6 +1238,8 @@ fn placeholder_rollup_and_unused_currency_edit() -> Result<(), Box<dyn std::erro
         opening_balance_date: None,
         opening_balance_currency: None,
         is_placeholder: true,
+        cash_flow_activity: None,
+        is_cash_equivalent: None,
     })?;
     assert!(bank_group.is_placeholder);
     assert_eq!(bank_group.currency_code, None);
@@ -1210,6 +1252,8 @@ fn placeholder_rollup_and_unused_currency_edit() -> Result<(), Box<dyn std::erro
         opening_balance_date: Some("2026-01-01".to_string()),
         opening_balance_currency: None,
         is_placeholder: false,
+        cash_flow_activity: None,
+        is_cash_equivalent: None,
     })?;
     let _savings = manager.create_account(CreateAccountInput {
         path: "Assets:Bank:Reserve:EUR".to_string(),
@@ -1219,6 +1263,8 @@ fn placeholder_rollup_and_unused_currency_edit() -> Result<(), Box<dyn std::erro
         opening_balance_date: Some("2026-01-01".to_string()),
         opening_balance_currency: None,
         is_placeholder: false,
+        cash_flow_activity: None,
+        is_cash_equivalent: None,
     })?;
     let expense = manager.create_account(account_input("Expenses:Office:SaaS", None, "Cloud"))?;
 
@@ -1247,6 +1293,8 @@ fn placeholder_rollup_and_unused_currency_edit() -> Result<(), Box<dyn std::erro
         path: "Expenses:Office:SaaS".to_string(),
         description: "Cloud".to_string(),
         is_placeholder: None,
+        cash_flow_activity: None,
+        is_cash_equivalent: None,
         currency_code: Some("USD".to_string()),
         cascade_children: true,
     })?;
@@ -1257,6 +1305,8 @@ fn placeholder_rollup_and_unused_currency_edit() -> Result<(), Box<dyn std::erro
             path: checking.path.clone(),
             description: checking.description.clone(),
             is_placeholder: None,
+            cash_flow_activity: None,
+            is_cash_equivalent: None,
             currency_code: Some("EUR".to_string()),
             cascade_children: true,
         }),
@@ -1298,6 +1348,8 @@ fn cascade_rename_archive_and_delete_guards() -> Result<(), Box<dyn std::error::
         opening_balance_date: None,
         opening_balance_currency: None,
         is_placeholder: true,
+        cash_flow_activity: None,
+        is_cash_equivalent: None,
     })?;
     let checking = manager.create_account(account_input(
         "Assets:Bank:Checking",
@@ -1337,6 +1389,8 @@ fn cascade_rename_archive_and_delete_guards() -> Result<(), Box<dyn std::error::
         path: "Assets:Banking".to_string(),
         description: "All banking".to_string(),
         is_placeholder: None,
+        cash_flow_activity: None,
+        is_cash_equivalent: None,
         currency_code: None,
         cascade_children: true,
     })?;
@@ -1406,5 +1460,135 @@ fn delete_account_guards_exact_budgets() -> Result<(), Box<dyn std::error::Error
         Err(FinncaError::AccountInUse { .. })
     ));
 
+    Ok(())
+}
+
+#[test]
+fn account_metadata_infers_overrides_and_validates_cash_equivalence()
+-> Result<(), Box<dyn std::error::Error>> {
+    let dir = tempdir()?;
+    let mut manager = setup_empty_vault(dir.path(), "USD")?;
+    let conn = manager.active_connection_mut()?.conn_mut();
+
+    let checking = create_account(
+        conn,
+        account_input("Assets:Bank:Checking", Some("USD"), "Checking"),
+    )?;
+    assert_eq!(checking.cash_flow_activity, CashFlowActivity::Operating);
+    assert!(checking.is_cash_equivalent);
+
+    let investments = create_account(
+        conn,
+        CreateAccountInput {
+            cash_flow_activity: Some(CashFlowActivity::Financing),
+            is_cash_equivalent: Some(true),
+            ..account_input("Assets:Investments", Some("USD"), "Brokerage")
+        },
+    )?;
+    assert_eq!(investments.cash_flow_activity, CashFlowActivity::Financing);
+    assert!(investments.is_cash_equivalent);
+
+    let food = create_account(
+        conn,
+        CreateAccountInput {
+            cash_flow_activity: Some(CashFlowActivity::Investing),
+            ..account_input("Expenses:Food", None, "Food")
+        },
+    )?;
+    assert_eq!(food.cash_flow_activity, CashFlowActivity::Investing);
+    assert!(!food.is_cash_equivalent);
+
+    assert!(matches!(
+        create_account(
+            conn,
+            CreateAccountInput {
+                is_cash_equivalent: Some(true),
+                ..account_input("Liabilities:Card", Some("USD"), "Card")
+            }
+        ),
+        Err(FinncaError::InvalidAccountPath { .. })
+    ));
+
+    let updated = update_account(
+        conn,
+        UpdateAccountInput {
+            cash_flow_activity: Some(CashFlowActivity::Operating),
+            is_cash_equivalent: Some(false),
+            ..update_input(&investments.id, &investments.path, &investments.description)
+        },
+    )?;
+    assert_eq!(updated.cash_flow_activity, CashFlowActivity::Operating);
+    assert!(!updated.is_cash_equivalent);
+
+    let unchanged = update_account(
+        conn,
+        update_input(&updated.id, &updated.path, "Renamed brokerage"),
+    )?;
+    assert_eq!(unchanged.cash_flow_activity, CashFlowActivity::Operating);
+    assert!(!unchanged.is_cash_equivalent);
+
+    assert!(matches!(
+        update_account(
+            conn,
+            UpdateAccountInput {
+                is_cash_equivalent: Some(true),
+                ..update_input(&food.id, &food.path, &food.description)
+            }
+        ),
+        Err(FinncaError::InvalidAccountPath { .. })
+    ));
+
+    {
+        let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
+        let _ = ensure_trading_fx_account(&tx, "USD")?;
+        tx.commit()?;
+    }
+    let all_accounts = list_accounts(conn, &make_filter(None, None, false, true))?;
+    let trading = all_accounts
+        .iter()
+        .find(|account| account.path == "Trading:FX:USD")
+        .ok_or("missing Trading:FX:USD account")?;
+    assert_eq!(trading.cash_flow_activity, CashFlowActivity::Operating);
+    assert!(!trading.is_cash_equivalent);
+
+    Ok(())
+}
+
+#[test]
+fn starter_catalog_persists_account_classification() -> Result<(), Box<dyn std::error::Error>> {
+    let dir = tempdir()?;
+    let mut manager = VaultManager::with_kdf_params(dir.path().to_path_buf(), fast_test_kdf())?;
+    manager.create_vault(CreateVaultInput {
+        name: "Starter Vault".to_string(),
+        password: "strong-test-password".to_string(),
+        confirm_password: "strong-test-password".to_string(),
+        base_currency: "USD".to_string(),
+        template: StarterTemplate::StandardUniversal,
+        custom_dir: None,
+    })?;
+
+    let conn = manager.active_connection_mut()?.conn_mut();
+    let accounts = list_accounts(conn, &AccountFilter::default())?;
+    let by_path = |target: &str| {
+        accounts
+            .iter()
+            .find(|account| account.path == target)
+            .unwrap_or_else(|| panic!("missing starter account '{target}'"))
+    };
+
+    assert!(by_path("Assets:Cash").is_cash_equivalent);
+    assert!(!by_path("Assets:Investments").is_cash_equivalent);
+    assert_eq!(
+        by_path("Assets:Investments").cash_flow_activity,
+        CashFlowActivity::Investing
+    );
+    assert_eq!(
+        by_path("Liabilities:Loans").cash_flow_activity,
+        CashFlowActivity::Financing
+    );
+    assert_eq!(
+        by_path("Equity:Capital").cash_flow_activity,
+        CashFlowActivity::Financing
+    );
     Ok(())
 }

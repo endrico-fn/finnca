@@ -357,7 +357,7 @@ export function NewEntryModal() {
                   {baseCurrency}
                 </Badge>
               </div>
-              <DialogDescription className="mt-0.5 truncate text-[11px]">
+              <DialogDescription className="mt-0.5 truncate text-label">
                 {isEditing
                   ? "Modify multi-line postings while preserving per-currency zero-sum balance."
                   : "Record balanced double-entry transactions from anywhere."}
@@ -382,12 +382,12 @@ export function NewEntryModal() {
                   aria-label="Journal composer mode"
                   className="h-7 p-0.5"
                 >
-                  <TabsTrigger value="quick" className="h-6 px-2.5 text-[11px]">
+                  <TabsTrigger value="quick" className="h-6 px-2.5 text-label">
                     Quick Entry
                   </TabsTrigger>
-                  <TabsTrigger value="split" className="h-6 px-2.5 text-[11px]">
+                  <TabsTrigger value="split" className="h-6 px-2.5 text-label">
                     <span>Split Journal</span>
-                    <kbd className="ml-0.5 hidden h-4 items-center rounded-xs border border-hairline-strong bg-canvas px-1 font-mono text-[9px] leading-none text-ink-muted sm:inline-flex">
+                    <kbd className="ml-0.5 hidden h-4 items-center rounded-xs border border-hairline-strong bg-canvas px-1 font-mono text-micro leading-none text-ink-muted sm:inline-flex">
                       ⇧J
                     </kbd>
                   </TabsTrigger>
@@ -427,7 +427,7 @@ export function NewEntryModal() {
         </DialogBody>
 
         {!isEditing && (
-          <div className="flex shrink-0 flex-wrap items-center justify-between gap-3 border-t border-hairline bg-canvas/50 px-5 py-2.5 text-[11px] text-ink-muted">
+          <div className="flex shrink-0 flex-wrap items-center justify-between gap-3 border-t border-hairline bg-canvas/50 px-5 py-2.5 text-label text-ink-muted">
             <label className="inline-flex items-center gap-2 text-xs text-ink-secondary select-none cursor-pointer">
               <input
                 type="checkbox"
@@ -438,7 +438,7 @@ export function NewEntryModal() {
               <span>Keep open after posting</span>
             </label>
 
-            <div className="flex flex-wrap items-center gap-3 font-mono text-[10px] text-ink-muted">
+            <div className="flex flex-wrap items-center gap-3 font-mono text-caption text-ink-muted">
               <span className="inline-flex items-center gap-1">
                 <kbd className="rounded-xs border border-hairline-strong bg-surface px-1 py-0.5 text-ink">
                   Shift+J

@@ -52,7 +52,7 @@ export function ReconcileHistoryTable({
     <div className="max-h-72 overflow-y-auto rounded-xs border border-hairline bg-canvas">
       <table className="w-full border-collapse text-left text-xs">
         <thead>
-          <tr className="border-b border-hairline bg-elevated font-mono text-[10px] uppercase tracking-wider text-ink-muted">
+          <tr className="border-b border-hairline bg-elevated font-mono text-caption uppercase tracking-wider text-ink-muted">
             <th className="px-[var(--space-cell-x)] py-[var(--space-cell-y)] font-medium">
               Statement Date
             </th>
@@ -86,7 +86,7 @@ export function ReconcileHistoryTable({
               <td className="px-[var(--space-cell-x)] py-[var(--space-cell-y)] text-right font-mono text-ink-secondary tabular-nums">
                 {record.postingCount}
               </td>
-              <td className="px-[var(--space-cell-x)] py-[var(--space-cell-y)] text-right font-mono text-[11px] text-ink-muted tabular-nums">
+              <td className="px-[var(--space-cell-x)] py-[var(--space-cell-y)] text-right font-mono text-label text-ink-muted tabular-nums">
                 {formatReconciledTimestamp(record.reconciledAt)}
               </td>
               {canUnreconcile && (

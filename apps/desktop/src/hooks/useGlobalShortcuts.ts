@@ -23,7 +23,9 @@ export interface UseGlobalShortcutsOptions {
 export function useGlobalShortcuts(options?: UseGlobalShortcutsOptions): void {
   const status = useSessionStore((state) => state.status);
   const onLockRef = useRef(options?.onLock);
-  onLockRef.current = options?.onLock;
+  useEffect(() => {
+    onLockRef.current = options?.onLock;
+  }, [options?.onLock]);
 
   useEffect(() => {
     if (status !== "unlocked") {

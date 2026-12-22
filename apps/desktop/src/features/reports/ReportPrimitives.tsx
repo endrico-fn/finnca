@@ -1,5 +1,6 @@
 import { AlertBanner, KpiCard, type KpiCardProps, LoadingState } from "@/components/ui";
 import type { StatementLine_Serialize } from "@/lib/bindings";
+import { PRIVACY_MASK } from "@/lib/money";
 import { matchesFuzzyPath } from "@/lib/pathFilter";
 
 export { KpiCard as ReportKpiCard, type KpiCardProps as ReportKpiCardProps };
@@ -36,7 +37,7 @@ export function computeShareRatio(
   privacyMode: boolean,
 ): ShareRatioResult {
   if (privacyMode) {
-    return { pct: null, label: "••••••" };
+    return { pct: null, label: PRIVACY_MASK };
   }
   if (totalMinor === 0) {
     return { pct: null, label: "—" };

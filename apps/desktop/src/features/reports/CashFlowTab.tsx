@@ -2,6 +2,7 @@ import { AccountPathDisplay, Badge, Panel, PanelBody, PanelHeader } from "@/comp
 import type { CashFlowStatementReport_Serialize, PathBreakdownItem } from "@/lib/bindings";
 import { cn } from "@/lib/cn";
 import { formatPercentageValue } from "@/lib/dates";
+import { activateOnEnterOrSpace } from "@/lib/dom";
 import { formatMinorMoney } from "@/lib/format";
 import {
   computeShareRatio,
@@ -73,13 +74,15 @@ function BreakdownPanel({
                 <button
                   key={item.pathPrefix}
                   type="button"
+                  tabIndex={0}
+                  onKeyDown={activateOnEnterOrSpace(() => onDrilldownPath(item.pathPrefix))}
                   onClick={() => onDrilldownPath(item.pathPrefix)}
                   className="block w-full rounded-xs border border-transparent px-2 py-1.5 text-left transition-colors hover:border-hairline hover:bg-hover/60 cursor-pointer"
                 >
                   <div className="flex items-center justify-between gap-2">
                     <AccountPathDisplay path={item.pathPrefix} compact className="min-w-0 flex-1" />
                     <div className="flex shrink-0 items-center gap-2 font-mono text-xs tabular-nums">
-                      <span className="text-[11px] text-ink-muted">
+                      <span className="text-label text-ink-muted">
                         {formatPercentageValue(item.sharePct, privacyMode)}
                       </span>
                       <span className="font-medium text-ink">
@@ -121,7 +124,7 @@ export function CashFlowTab({
     : null;
 
   return (
-    <div className="flex min-h-0 flex-1 flex-col gap-3">
+    <div className="flex min-h-0 flex-1 flex-col gap-[var(--space-section-gap)]">
       {isError && (
         <ReportErrorAlert
           message={errorMessage ?? "Failed to compute Cash Flow Statement."}
@@ -131,7 +134,7 @@ export function CashFlowTab({
 
       {report && (
         <>
-          <div className="grid shrink-0 grid-cols-2 gap-2.5 lg:grid-cols-4">
+          <div className="grid shrink-0 grid-cols-2 gap-[var(--space-section-gap)] lg:grid-cols-4">
             <ReportKpiCard
               label="Total Cash Inflows"
               value={formatMinorMoney(
@@ -191,7 +194,7 @@ export function CashFlowTab({
           <Panel className="shrink-0">
             <PanelBody compact className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-6">
               <div>
-                <div className="font-mono text-[10px] uppercase tracking-wider text-ink-muted">
+                <div className="font-mono text-caption uppercase tracking-wider text-ink-muted">
                   Beginning Cash
                 </div>
                 <div className="mt-0.5 font-mono text-xs font-medium text-ink tabular-nums">
@@ -204,7 +207,7 @@ export function CashFlowTab({
                 </div>
               </div>
               <div>
-                <div className="font-mono text-[10px] uppercase tracking-wider text-ink-muted">
+                <div className="font-mono text-caption uppercase tracking-wider text-ink-muted">
                   Operating Net
                 </div>
                 <div
@@ -226,7 +229,7 @@ export function CashFlowTab({
                 </div>
               </div>
               <div>
-                <div className="font-mono text-[10px] uppercase tracking-wider text-ink-muted">
+                <div className="font-mono text-caption uppercase tracking-wider text-ink-muted">
                   Investing Net
                 </div>
                 <div
@@ -248,7 +251,7 @@ export function CashFlowTab({
                 </div>
               </div>
               <div>
-                <div className="font-mono text-[10px] uppercase tracking-wider text-ink-muted">
+                <div className="font-mono text-caption uppercase tracking-wider text-ink-muted">
                   Financing Net
                 </div>
                 <div
@@ -270,7 +273,7 @@ export function CashFlowTab({
                 </div>
               </div>
               <div>
-                <div className="font-mono text-[10px] uppercase tracking-wider text-ink-muted">
+                <div className="font-mono text-caption uppercase tracking-wider text-ink-muted">
                   FX Effect
                 </div>
                 <div className="mt-0.5 font-mono text-xs font-medium text-ink-secondary tabular-nums">
@@ -281,7 +284,7 @@ export function CashFlowTab({
                 </div>
               </div>
               <div>
-                <div className="font-mono text-[10px] uppercase tracking-wider text-ink-muted">
+                <div className="font-mono text-caption uppercase tracking-wider text-ink-muted">
                   Ending Cash
                 </div>
                 <div className="mt-0.5 font-mono text-xs font-semibold text-accent tabular-nums">
@@ -296,7 +299,7 @@ export function CashFlowTab({
             </PanelBody>
           </Panel>
 
-          <div className="grid min-h-0 flex-1 grid-cols-1 gap-3 lg:grid-cols-[minmax(0,1.2fr)_minmax(0,1fr)]">
+          <div className="grid min-h-0 flex-1 grid-cols-1 gap-[var(--space-section-gap)] lg:grid-cols-[minmax(0,1.2fr)_minmax(0,1fr)]">
             <Panel className="flex h-full min-h-0 flex-col overflow-hidden">
               <PanelHeader
                 className="shrink-0"
@@ -332,7 +335,7 @@ export function CashFlowTab({
               <div className="min-h-0 flex-1 overflow-auto">
                 <table className="w-full border-collapse text-left text-xs">
                   <thead className="sticky top-0 z-10 bg-elevated">
-                    <tr className="border-b border-hairline font-mono text-[10px] uppercase tracking-wider text-ink-muted">
+                    <tr className="border-b border-hairline font-mono text-caption uppercase tracking-wider text-ink-muted">
                       <th className="px-[var(--space-cell-x)] py-[var(--space-cell-y)] font-medium">
                         Account Path
                       </th>
@@ -356,13 +359,15 @@ export function CashFlowTab({
                       return (
                         <tr
                           key={line.path}
+                          tabIndex={0}
+                          onKeyDown={activateOnEnterOrSpace(() => onDrilldownPath(line.path))}
                           onClick={() => onDrilldownPath(line.path)}
                           className="cursor-pointer transition-colors hover:bg-hover/60"
                         >
                           <td className="px-[var(--space-cell-x)] py-[var(--space-cell-y)]">
                             <AccountPathDisplay path={line.path} />
                           </td>
-                          <td className="px-[var(--space-cell-x)] py-[var(--space-cell-y)] text-right font-mono text-[11px] text-ink-muted tabular-nums">
+                          <td className="px-[var(--space-cell-x)] py-[var(--space-cell-y)] text-right font-mono text-label text-ink-muted tabular-nums">
                             {showNative &&
                             line.nativeMinor !== null &&
                             line.nativeExponent !== null &&
@@ -431,7 +436,7 @@ export function CashFlowTab({
               </div>
             </Panel>
 
-            <div className="flex min-h-0 flex-col gap-3">
+            <div className="flex min-h-0 flex-col gap-[var(--space-section-gap)]">
               <BreakdownPanel
                 title="Inflow Category Breakdown"
                 emptyText="No external cash inflows in this period."

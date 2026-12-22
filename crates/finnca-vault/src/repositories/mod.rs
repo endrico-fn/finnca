@@ -13,8 +13,8 @@ pub mod tags;
 
 use chrono::{Months, NaiveDate, Utc};
 use finnca_core::{
-    AccountPath, AccountType, FinncaError, FxGraph, FxRatePoint, FxRatePreference, FxRateType,
-    validate_custom_exponent, validate_iso_date,
+    AccountPath, AccountType, CashFlowActivity, FinncaError, FxGraph, FxRatePoint,
+    FxRatePreference, FxRateType, validate_custom_exponent, validate_iso_date,
 };
 use rusqlite::{Connection, OptionalExtension, Transaction, params};
 use rust_decimal::Decimal;
@@ -107,23 +107,39 @@ pub(crate) fn ensure_opening_balances_account_for_currency(
     tx: &Transaction<'_>,
     currency_code: Option<&str>,
 ) -> Result<String, FinncaError> {
-    let existing_opt: Option<(String, String, Option<String>, i64)> = tx
+    let existing_opt: Option<(String, String, Option<String>, i64, i64)> = tx
         .query_row(
-            "SELECT id, path, currency_code, is_archived
+            "SELECT id, path, currency_code, is_archived, is_placeholder
              FROM accounts
              WHERE canonical_path = ?1",
             params![OPENING_BALANCES_CANONICAL],
-            |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?)),
+            |row| {
+                Ok((
+                    row.get(0)?,
+                    row.get(1)?,
+                    row.get(2)?,
+                    row.get(3)?,
+                    row.get(4)?,
+                ))
+            },
         )
         .optional()
         .map_err(|err| {
             map_sqlite_error("failed to look up Equity:Opening-Balances account", &err)
         })?;
 
-    if let Some((existing_id, existing_path, pinned_ccy, is_archived)) = existing_opt {
+    if let Some((existing_id, existing_path, pinned_ccy, is_archived, is_placeholder)) =
+        existing_opt
+    {
         if is_archived != 0 {
             return Err(FinncaError::AccountArchived {
                 path: existing_path,
+            });
+        }
+        if is_placeholder != 0 {
+            return Err(FinncaError::InvalidAccountPath {
+                path: existing_path,
+                reason: "placeholder accounts cannot receive opening balance postings".to_string(),
             });
         }
         if let (Some(expected), Some(actual)) = (pinned_ccy.as_deref(), currency_code)
@@ -144,8 +160,8 @@ pub(crate) fn ensure_opening_balances_account_for_currency(
 
     tx.execute(
         "INSERT INTO accounts
-            (id, path, canonical_path, account_type, currency_code, description, is_system, is_archived, created_at)
-         VALUES (?1, ?2, ?3, ?4, NULL, ?5, 0, 0, ?6)",
+            (id, path, canonical_path, account_type, currency_code, description, is_system, is_archived, created_at, cash_flow_activity, is_cash_equivalent)
+         VALUES (?1, ?2, ?3, ?4, NULL, ?5, 0, 0, ?6, ?7, 0)",
         params![
             new_id,
             parsed.as_str(),
@@ -153,6 +169,7 @@ pub(crate) fn ensure_opening_balances_account_for_currency(
             account_type_to_str(AccountType::Equity),
             "Opening balance equity offset",
             now_iso,
+            CashFlowActivity::Financing.as_str(),
         ],
     )
     .map_err(|err| map_sqlite_error("failed to provision Equity:Opening-Balances account", &err))?;
@@ -186,8 +203,8 @@ pub fn ensure_trading_fx_account(
 
     tx.execute(
         "INSERT INTO accounts
-            (id, path, canonical_path, account_type, currency_code, description, is_system, is_archived, created_at)
-         VALUES (?1, ?2, ?3, ?4, ?5, ?6, 1, 0, ?7)",
+            (id, path, canonical_path, account_type, currency_code, description, is_system, is_archived, created_at, cash_flow_activity, is_cash_equivalent)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, 1, 0, ?7, ?8, 0)",
         params![
             new_id,
             parsed.as_str(),
@@ -196,6 +213,7 @@ pub fn ensure_trading_fx_account(
             meta.code,
             description,
             now_iso,
+            CashFlowActivity::Operating.as_str(),
         ],
     )
     .map_err(|err| map_sqlite_error("failed to provision Trading:FX clearing account", &err))?;
@@ -347,28 +365,11 @@ pub(crate) fn convert_to_base_with_graph(
 }
 
 pub(crate) const fn account_type_to_str(kind: AccountType) -> &'static str {
-    match kind {
-        AccountType::Asset => "Asset",
-        AccountType::Liability => "Liability",
-        AccountType::Equity => "Equity",
-        AccountType::Income => "Income",
-        AccountType::Expense => "Expense",
-        AccountType::Trading => "Trading",
-    }
+    kind.as_str()
 }
 
 pub(crate) fn account_type_from_str(raw: &str) -> Result<AccountType, FinncaError> {
-    match raw {
-        "Asset" => Ok(AccountType::Asset),
-        "Liability" => Ok(AccountType::Liability),
-        "Equity" => Ok(AccountType::Equity),
-        "Income" => Ok(AccountType::Income),
-        "Expense" => Ok(AccountType::Expense),
-        "Trading" => Ok(AccountType::Trading),
-        _ => Err(FinncaError::StorageError {
-            message: format!("invalid account_type value '{raw}'"),
-        }),
-    }
+    AccountType::from_str_db(raw)
 }
 
 pub(crate) fn map_sqlite_error(context: &str, err: &rusqlite::Error) -> FinncaError {
@@ -398,7 +399,7 @@ pub(crate) fn resolve_as_of_date(as_of_date: Option<&str>) -> Result<String, Fin
             validate_iso_date(raw)?;
             Ok(raw.to_string())
         }
-        None => Ok(Utc::now().format("%Y-%m-%d").to_string()),
+        None => Ok(chrono::Local::now().format("%Y-%m-%d").to_string()),
     }
 }
 
@@ -540,7 +541,7 @@ pub(crate) fn load_active_fx_rate_points(
                  OR EXISTS (
                      SELECT 1 FROM postings p
                      JOIN journal_entries je ON je.id = p.entry_id
-                     WHERE p.fx_rate_id = fx_rates.id AND je.status = 'Posted'
+                     WHERE p.fx_rate_id = fx_rates.id AND je.status != 'Draft'
                  )
              )
              ORDER BY observed_at DESC, id DESC",

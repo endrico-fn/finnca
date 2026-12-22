@@ -2,6 +2,7 @@
 
 mod mutations;
 mod queries;
+mod valuation;
 
 pub use mutations::*;
 pub use queries::*;
@@ -623,7 +624,7 @@ pub(super) fn load_stored_posting_refs(
 ) -> Result<Vec<StoredPostingRef>, FinncaError> {
     let mut stmt = conn
         .prepare(
-            "SELECT account_id, currency_code, amount_minor, memo, sort_order
+            "SELECT account_id, currency_code, amount_minor, memo, sort_order, fx_rate_id
              FROM postings
              WHERE entry_id = ?1
              ORDER BY sort_order ASC, id ASC",
@@ -638,13 +639,14 @@ pub(super) fn load_stored_posting_refs(
                 row.get::<_, i64>(2)?,
                 row.get::<_, String>(3)?,
                 row.get::<_, i64>(4)?,
+                row.get::<_, Option<String>>(5)?,
             ))
         })
         .map_err(|err| map_sqlite_error("failed to execute stored postings lookup", &err))?;
 
     let mut refs = Vec::new();
     for row_res in rows {
-        let (account_id, currency_code, amount_minor, memo, sort_order_i64) =
+        let (account_id, currency_code, amount_minor, memo, sort_order_i64, fx_rate_id) =
             row_res.map_err(|err| map_sqlite_error("failed to read stored posting ref", &err))?;
         let sort_order =
             i32::try_from(sort_order_i64).map_err(|err| FinncaError::StorageError {
@@ -656,6 +658,7 @@ pub(super) fn load_stored_posting_refs(
             amount_minor,
             memo,
             sort_order,
+            fx_rate_id,
         });
     }
 

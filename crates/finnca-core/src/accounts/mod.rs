@@ -60,7 +60,115 @@ impl AccountType {
             _ => None,
         }
     }
+
+    /// Returns whether accounts of this type may be classified as cash equivalents.
+    #[must_use]
+    pub const fn supports_cash_equivalent(self) -> bool {
+        matches!(self, Self::Asset)
+    }
+
+    /// Infers default cash flow activity and cash-equivalent status from the type and path.
+    #[must_use]
+    pub fn infer_classification(self, path: &str) -> AccountClassification {
+        let has_segment = |keywords: &[&str]| {
+            path.split(':')
+                .skip(1)
+                .any(|segment| keywords.contains(&segment.to_ascii_lowercase().as_str()))
+        };
+        match self {
+            Self::Asset => {
+                let is_cash_equivalent = !has_segment(&[
+                    "receivable",
+                    "accountsreceivable",
+                    "ar",
+                    "investments",
+                    "investment",
+                    "fixed",
+                    "fixedassets",
+                    "property",
+                    "equipment",
+                    "realestate",
+                    "inventory",
+                    "prepaid",
+                    "loan",
+                    "loans",
+                ]);
+                let cash_flow_activity = if is_cash_equivalent
+                    || has_segment(&[
+                        "receivable",
+                        "accountsreceivable",
+                        "ar",
+                        "inventory",
+                        "prepaid",
+                    ]) {
+                    CashFlowActivity::Operating
+                } else {
+                    CashFlowActivity::Investing
+                };
+                AccountClassification {
+                    cash_flow_activity,
+                    is_cash_equivalent,
+                }
+            }
+            Self::Liability => AccountClassification {
+                cash_flow_activity: if has_segment(&[
+                    "loan", "loans", "mortgage", "debt", "note", "notes",
+                ]) {
+                    CashFlowActivity::Financing
+                } else {
+                    CashFlowActivity::Operating
+                },
+                is_cash_equivalent: false,
+            },
+            Self::Equity => AccountClassification {
+                cash_flow_activity: CashFlowActivity::Financing,
+                is_cash_equivalent: false,
+            },
+            Self::Income | Self::Expense | Self::Trading => AccountClassification {
+                cash_flow_activity: CashFlowActivity::Operating,
+                is_cash_equivalent: false,
+            },
+        }
+    }
 }
+
+crate::db_string_enum!(AccountType, "account type" {
+    Asset => "Asset",
+    Liability => "Liability",
+    Equity => "Equity",
+    Income => "Income",
+    Expense => "Expense",
+    Trading => "Trading",
+});
+
+/// Inferred cash flow activity and cash-equivalent classification for an account.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct AccountClassification {
+    /// Cash flow statement section attributed to this account's postings.
+    pub cash_flow_activity: CashFlowActivity,
+    /// Whether the account counts as cash for liquidity and cash flow reports.
+    pub is_cash_equivalent: bool,
+}
+
+/// Cash flow statement section attributed to an account's postings.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, specta::Type)]
+pub enum CashFlowActivity {
+    /// Day-to-day operating receipts and payments.
+    Operating,
+    /// Acquisition or disposal of long-term assets and investments.
+    Investing,
+    /// Debt, equity, and owner capital movements.
+    Financing,
+}
+
+crate::db_string_enum!(
+    CashFlowActivity,
+    "cash flow activity" {
+        Operating => "Operating",
+        Investing => "Investing",
+        Financing => "Financing"
+    }
+);
 
 /// Validated flat colon-delimited account path (`Root:Segment:...`).
 #[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize, specta::Type)]
@@ -206,158 +314,213 @@ pub struct StarterAccountSpec {
     pub currency_code: Option<String>,
     /// Short English description of the account purpose.
     pub description: String,
+    pub cash_flow_activity: CashFlowActivity,
+    pub is_cash_equivalent: bool,
 }
 
-const UNIVERSAL_STARTER_CATALOG: &[(&str, AccountType, &str)] = &[
-    // Assets (6)
+const UNIVERSAL_STARTER_CATALOG: &[(&str, AccountType, &str, CashFlowActivity, bool)] = &[
     (
         "Assets:Cash",
         AccountType::Asset,
         "Cash on hand and petty cash",
+        CashFlowActivity::Operating,
+        true,
     ),
     (
         "Assets:Bank:Checking",
         AccountType::Asset,
         "Primary operational checking and daily bank account",
+        CashFlowActivity::Operating,
+        true,
     ),
     (
         "Assets:Bank:Savings",
         AccountType::Asset,
         "Savings, emergency fund, and cash reserves",
+        CashFlowActivity::Operating,
+        true,
     ),
     (
         "Assets:Wallet:Digital",
         AccountType::Asset,
         "E-wallets, payment processors, and online balances",
+        CashFlowActivity::Operating,
+        true,
     ),
     (
         "Assets:Receivable",
         AccountType::Asset,
         "Money owed to you, reimbursements, and client invoices (A/R)",
+        CashFlowActivity::Operating,
+        false,
     ),
     (
         "Assets:Investments",
         AccountType::Asset,
         "Stocks, funds, bonds, precious metals, and long-term assets",
+        CashFlowActivity::Investing,
+        false,
     ),
-    // Liabilities (4)
     (
         "Liabilities:Credit-Card",
         AccountType::Liability,
         "Credit card balances and revolving credit lines",
+        CashFlowActivity::Operating,
+        false,
     ),
     (
         "Liabilities:Payable",
         AccountType::Liability,
         "Unpaid bills, vendor invoices, and short-term obligations (A/P)",
+        CashFlowActivity::Operating,
+        false,
     ),
     (
         "Liabilities:Tax-Payable",
         AccountType::Liability,
         "Tax reserves, VAT/sales tax collected, and taxes owed",
+        CashFlowActivity::Operating,
+        false,
     ),
     (
         "Liabilities:Loans",
         AccountType::Liability,
         "Personal loans, mortgages, and business financing",
+        CashFlowActivity::Financing,
+        false,
     ),
-    // Equity (3)
     (
         "Equity:Opening-Balances",
         AccountType::Equity,
         "Opening balance equity offset",
+        CashFlowActivity::Financing,
+        false,
     ),
     (
         "Equity:Capital",
         AccountType::Equity,
         "Owner contributions and paid-in capital",
+        CashFlowActivity::Financing,
+        false,
     ),
     (
         "Equity:Drawings",
         AccountType::Equity,
         "Owner withdrawals and personal distributions",
+        CashFlowActivity::Financing,
+        false,
     ),
-    // Income (5)
     (
         "Income:Salary",
         AccountType::Income,
         "Employment wages, salary, and bonuses",
+        CashFlowActivity::Operating,
+        false,
     ),
     (
         "Income:Business",
         AccountType::Income,
         "Freelance services, client retainers, and product sales",
+        CashFlowActivity::Operating,
+        false,
     ),
     (
         "Income:Investments",
         AccountType::Income,
         "Interest, dividends, and realized capital gains",
+        CashFlowActivity::Operating,
+        false,
     ),
     (
         "Income:Reimbursements",
         AccountType::Income,
         "Expense repayments, refunds, and rebates",
+        CashFlowActivity::Operating,
+        false,
     ),
     (
         "Income:Other",
         AccountType::Income,
         "Gifts, grants, and miscellaneous income",
+        CashFlowActivity::Operating,
+        false,
     ),
-    // Expenses (11)
     (
         "Expenses:Housing",
         AccountType::Expense,
         "Rent, workspace, mortgage interest, and property upkeep",
+        CashFlowActivity::Operating,
+        false,
     ),
     (
         "Expenses:Utilities",
         AccountType::Expense,
         "Electricity, water, internet, phone, and telecom",
+        CashFlowActivity::Operating,
+        false,
     ),
     (
         "Expenses:Food",
         AccountType::Expense,
         "Groceries, dining, and team or client meals",
+        CashFlowActivity::Operating,
+        false,
     ),
     (
         "Expenses:Transport",
         AccountType::Expense,
         "Fuel, transit, ride-share, and travel",
+        CashFlowActivity::Operating,
+        false,
     ),
     (
         "Expenses:Health",
         AccountType::Expense,
         "Medical care, pharmacy, and insurance",
+        CashFlowActivity::Operating,
+        false,
     ),
     (
         "Expenses:Software",
         AccountType::Expense,
         "Subscriptions, SaaS tools, domains, and cloud services",
+        CashFlowActivity::Operating,
+        false,
     ),
     (
         "Expenses:Operations",
         AccountType::Expense,
         "Supplies, equipment, COGS/materials, and contractors",
+        CashFlowActivity::Operating,
+        false,
     ),
     (
         "Expenses:Marketing",
         AccountType::Expense,
         "Advertising, promotion, and growth spend",
+        CashFlowActivity::Operating,
+        false,
     ),
     (
         "Expenses:Finance",
         AccountType::Expense,
         "Bank fees, interest charges, and transfer or FX fees",
+        CashFlowActivity::Operating,
+        false,
     ),
     (
         "Expenses:Tax",
         AccountType::Expense,
         "Income tax, business tax, and government levies",
+        CashFlowActivity::Operating,
+        false,
     ),
     (
         "Expenses:General",
         AccountType::Expense,
         "Lifestyle, education, and miscellaneous expenses",
+        CashFlowActivity::Operating,
+        false,
     ),
 ];
 
@@ -370,14 +533,20 @@ pub fn starter_accounts(template: StarterTemplate, base_currency: &str) -> Vec<S
             let currency = base_currency.trim().to_ascii_uppercase();
             UNIVERSAL_STARTER_CATALOG
                 .iter()
-                .map(|&(path, account_type, description)| StarterAccountSpec {
-                    path: path.to_string(),
-                    account_type,
-                    currency_code: account_type
-                        .is_single_currency_required()
-                        .then(|| currency.clone()),
-                    description: description.to_string(),
-                })
+                .map(
+                    |&(path, account_type, description, cash_flow_activity, is_cash_equivalent)| {
+                        StarterAccountSpec {
+                            path: path.to_string(),
+                            account_type,
+                            currency_code: account_type
+                                .is_single_currency_required()
+                                .then(|| currency.clone()),
+                            description: description.to_string(),
+                            cash_flow_activity,
+                            is_cash_equivalent,
+                        }
+                    },
+                )
                 .collect()
         }
     }
@@ -387,7 +556,10 @@ pub fn starter_accounts(template: StarterTemplate, base_currency: &str) -> Vec<S
 mod tests {
     use crate::error::FinncaError;
 
-    use super::{AccountPath, AccountType, StarterAccountSpec, StarterTemplate, starter_accounts};
+    use super::{
+        AccountClassification, AccountPath, AccountType, CashFlowActivity, StarterAccountSpec,
+        StarterTemplate, starter_accounts,
+    };
 
     fn assert_specta_type<T: specta::Type>() {}
 
@@ -444,6 +616,7 @@ mod tests {
 
         assert_specta_type::<StarterTemplate>();
         assert_specta_type::<StarterAccountSpec>();
+        assert_specta_type::<super::CashFlowActivity>();
 
         let universal = starter_accounts(StarterTemplate::StandardUniversal, "idr");
         assert_eq!(universal.len(), 29);
@@ -465,7 +638,40 @@ mod tests {
             } else {
                 assert_eq!(spec.currency_code, None);
             }
+            if spec.is_cash_equivalent {
+                assert_eq!(spec.account_type, AccountType::Asset);
+            }
         }
+
+        let spec_by_path = |target: &str| {
+            universal
+                .iter()
+                .find(|spec| spec.path == target)
+                .unwrap_or_else(|| panic!("missing starter account '{target}'"))
+        };
+        assert!(spec_by_path("Assets:Cash").is_cash_equivalent);
+        assert!(spec_by_path("Assets:Bank:Checking").is_cash_equivalent);
+        assert!(!spec_by_path("Assets:Receivable").is_cash_equivalent);
+        assert_eq!(
+            spec_by_path("Assets:Receivable").cash_flow_activity,
+            super::CashFlowActivity::Operating
+        );
+        assert_eq!(
+            spec_by_path("Assets:Investments").cash_flow_activity,
+            super::CashFlowActivity::Investing
+        );
+        assert_eq!(
+            spec_by_path("Liabilities:Loans").cash_flow_activity,
+            super::CashFlowActivity::Financing
+        );
+        assert_eq!(
+            spec_by_path("Equity:Capital").cash_flow_activity,
+            super::CashFlowActivity::Financing
+        );
+        assert_eq!(
+            spec_by_path("Income:Salary").cash_flow_activity,
+            super::CashFlowActivity::Operating
+        );
 
         for required in [
             "Assets:Cash",
@@ -513,5 +719,100 @@ mod tests {
             );
         }
         assert_eq!(AccountType::from_root_segment("Other"), None);
+    }
+
+    #[test]
+    fn account_type_infers_cash_flow_classification_and_roundtrips_db_strings() {
+        let classify = |kind: AccountType, path: &str| kind.infer_classification(path);
+
+        assert_eq!(
+            classify(AccountType::Asset, "Assets:Bank:Checking"),
+            AccountClassification {
+                cash_flow_activity: CashFlowActivity::Operating,
+                is_cash_equivalent: true,
+            }
+        );
+        assert_eq!(
+            classify(AccountType::Asset, "Assets:Receivable:Client"),
+            AccountClassification {
+                cash_flow_activity: CashFlowActivity::Operating,
+                is_cash_equivalent: false,
+            }
+        );
+        assert_eq!(
+            classify(AccountType::Asset, "Assets:Investments:Brokerage"),
+            AccountClassification {
+                cash_flow_activity: CashFlowActivity::Investing,
+                is_cash_equivalent: false,
+            }
+        );
+        assert_eq!(
+            classify(AccountType::Liability, "Liabilities:Credit-Card"),
+            AccountClassification {
+                cash_flow_activity: CashFlowActivity::Operating,
+                is_cash_equivalent: false,
+            }
+        );
+        assert_eq!(
+            classify(AccountType::Liability, "Liabilities:Loans:Mortgage"),
+            AccountClassification {
+                cash_flow_activity: CashFlowActivity::Financing,
+                is_cash_equivalent: false,
+            }
+        );
+        assert_eq!(
+            classify(AccountType::Equity, "Equity:Capital"),
+            AccountClassification {
+                cash_flow_activity: CashFlowActivity::Financing,
+                is_cash_equivalent: false,
+            }
+        );
+        for kind in [
+            AccountType::Income,
+            AccountType::Expense,
+            AccountType::Trading,
+        ] {
+            assert_eq!(
+                classify(kind, "Income:Salary"),
+                AccountClassification {
+                    cash_flow_activity: CashFlowActivity::Operating,
+                    is_cash_equivalent: false,
+                }
+            );
+        }
+
+        assert!(AccountType::Asset.supports_cash_equivalent());
+        for kind in [
+            AccountType::Liability,
+            AccountType::Equity,
+            AccountType::Income,
+            AccountType::Expense,
+            AccountType::Trading,
+        ] {
+            assert!(!kind.supports_cash_equivalent());
+        }
+
+        for kind in [
+            AccountType::Asset,
+            AccountType::Liability,
+            AccountType::Equity,
+            AccountType::Income,
+            AccountType::Expense,
+            AccountType::Trading,
+        ] {
+            assert_eq!(AccountType::from_str_db(kind.as_str()), Ok(kind));
+        }
+        assert!(matches!(
+            AccountType::from_str_db("Unknown"),
+            Err(FinncaError::StorageError { .. })
+        ));
+        assert_eq!(
+            CashFlowActivity::from_str_db("Financing"),
+            Ok(CashFlowActivity::Financing)
+        );
+        assert!(matches!(
+            CashFlowActivity::from_str_db("Unknown"),
+            Err(FinncaError::StorageError { .. })
+        ));
     }
 }

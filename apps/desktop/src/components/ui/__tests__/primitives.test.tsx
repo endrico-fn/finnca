@@ -139,7 +139,7 @@ describe("UI primitives and uiStore", () => {
       />,
     );
 
-    await user.click(screen.getByRole("combobox", { name: "Base currency" }));
+    await user.click(screen.getByRole("button", { name: "Base currency" }));
     const searchInput = screen.getByPlaceholderText("Filter by code or name...");
     await user.type(searchInput, "dollar");
     await user.click(screen.getByRole("option", { name: /US Dollar/ }));
@@ -171,7 +171,7 @@ describe("UI primitives and uiStore", () => {
         />,
       );
 
-      const trigger = screen.getByRole("combobox", { name: "Currency picker" });
+      const trigger = screen.getByRole("button", { name: "Currency picker" });
       await user.click(trigger);
 
       const listbox = screen.getByRole("listbox");

@@ -241,14 +241,14 @@ export function AccountsPage({ baseCurrency: propBaseCurrency }: AccountsPagePro
       <PageHeader>
         <div>
           <div className="flex items-center gap-2">
-            <h1 className="text-[15px] font-semibold leading-tight tracking-tight text-ink">
+            <h1 className="text-title font-semibold leading-tight tracking-tight text-ink">
               Accounts
             </h1>
             <Badge tone="neutral" mono size="xs">
               {filteredAccounts.length} {filteredAccounts.length === 1 ? "account" : "accounts"}
             </Badge>
           </div>
-          <p className="mt-0.5 text-[11px] text-ink-muted">
+          <p className="mt-0.5 text-label text-ink-muted">
             Hierarchical chart of accounts with rollup subtotals and native multi-currency balances.
           </p>
         </div>
@@ -273,11 +273,11 @@ export function AccountsPage({ baseCurrency: propBaseCurrency }: AccountsPagePro
             aria-label="Account root classification filter"
             className="h-7 p-0.5"
           >
-            <TabsTrigger value="ALL" className="h-6 px-2.5 text-[11px]">
+            <TabsTrigger value="ALL" className="h-6 px-2.5 text-label">
               All
             </TabsTrigger>
             {USER_ACCOUNT_TYPES.map((item) => (
-              <TabsTrigger key={item.type} value={item.type} className="h-6 px-2.5 text-[11px]">
+              <TabsTrigger key={item.type} value={item.type} className="h-6 px-2.5 text-label">
                 {item.tabLabel}
               </TabsTrigger>
             ))}
@@ -422,7 +422,7 @@ export function AccountsPage({ baseCurrency: propBaseCurrency }: AccountsPagePro
                             key={header.id}
                             aria-sort={ariaSort}
                             className={cn(
-                              "select-none px-3 py-2 font-mono text-[10px] font-medium uppercase tracking-wider text-ink-muted",
+                              "select-none px-3 py-2 font-mono text-caption font-medium uppercase tracking-wider text-ink-muted",
                               alignRight && "text-right",
                             )}
                           >

@@ -364,9 +364,9 @@ export function CommandPalette({ onLock }: CommandPaletteProps) {
             }}
             onKeyDown={handleKeyDown}
             placeholder="Type a command or route..."
-            className="w-full min-w-0 bg-transparent text-[13px] text-ink placeholder:text-ink-subtle focus:outline-none"
+            className="w-full min-w-0 bg-transparent text-body text-ink placeholder:text-ink-subtle focus:outline-none"
           />
-          <kbd className="inline-flex h-5 shrink-0 items-center rounded-xs border border-hairline-strong bg-surface px-1.5 font-mono text-[10px] leading-none text-ink-muted">
+          <kbd className="inline-flex h-5 shrink-0 items-center rounded-xs border border-hairline-strong bg-surface px-1.5 font-mono text-caption leading-none text-ink-muted">
             ESC
           </kbd>
         </div>
@@ -390,7 +390,7 @@ export function CommandPalette({ onLock }: CommandPaletteProps) {
 
               return (
                 <div key={groupName} className="mb-1 last:mb-0">
-                  <div className="px-2.5 py-1 font-mono text-[10px] font-medium uppercase tracking-[0.08em] text-ink-subtle">
+                  <div className="px-2.5 py-1 font-mono text-caption font-medium uppercase tracking-[0.08em] text-ink-subtle">
                     {groupName}
                   </div>
                   <div className="flex flex-col gap-0.5">
@@ -440,7 +440,7 @@ export function CommandPalette({ onLock }: CommandPaletteProps) {
                               {item.shortcut.map((keyLabel) => (
                                 <kbd
                                   key={`${item.id}-${keyLabel}`}
-                                  className="inline-flex h-4 min-w-4 items-center justify-center rounded-xs border border-hairline-strong bg-canvas px-1 font-mono text-[10px] leading-none text-ink-muted"
+                                  className="inline-flex h-4 min-w-4 items-center justify-center rounded-xs border border-hairline-strong bg-canvas px-1 font-mono text-caption leading-none text-ink-muted"
                                 >
                                   {keyLabel}
                                 </kbd>

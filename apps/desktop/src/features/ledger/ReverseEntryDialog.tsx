@@ -124,7 +124,7 @@ export function ReverseEntryDialog({
           <DialogBody className="space-y-4">
             <div className="rounded-xs border border-hairline bg-canvas px-3 py-2.5 text-xs">
               <div className="flex items-center justify-between gap-2">
-                <span className="font-mono text-[10px] uppercase tracking-wider text-ink-muted">
+                <span className="font-mono text-caption uppercase tracking-wider text-ink-muted">
                   Original Entry
                 </span>
                 <div className="flex items-center gap-1.5">
@@ -138,7 +138,7 @@ export function ReverseEntryDialog({
               </div>
               <p className="mt-1 truncate font-medium text-ink">{originalSummary}</p>
               {entry.payee.trim().length > 0 && entry.payee.trim() !== originalSummary && (
-                <p className="mt-0.5 truncate text-[11px] text-ink-muted">Payee: {entry.payee}</p>
+                <p className="mt-0.5 truncate text-label text-ink-muted">Payee: {entry.payee}</p>
               )}
             </div>
 

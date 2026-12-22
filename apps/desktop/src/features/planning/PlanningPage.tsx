@@ -138,14 +138,14 @@ export function PlanningPage({ baseCurrency: propBaseCurrency }: PlanningPagePro
       <PageHeader>
         <div>
           <div className="flex items-center gap-2">
-            <h1 className="text-[15px] font-semibold leading-tight tracking-tight text-ink">
+            <h1 className="text-title font-semibold leading-tight tracking-tight text-ink">
               Planning
             </h1>
             <Badge tone="accent" mono size="xs">
               {resolvedBaseCurrency}
             </Badge>
           </div>
-          <p className="mt-0.5 text-[11px] text-ink-muted">
+          <p className="mt-0.5 text-label text-ink-muted">
             Multi-currency prefix spending budgets with rollover carry and recurring journal
             schedules.
           </p>
@@ -190,13 +190,13 @@ export function PlanningPage({ baseCurrency: propBaseCurrency }: PlanningPagePro
       >
         <PageToolbar innerClassName="flex flex-wrap items-center justify-between gap-2.5">
           <TabsList variant="segmented" aria-label="Planning sections" className="h-7 p-0.5">
-            <TabsTrigger value="budgets" className="h-6 px-2.5 text-[11px]">
+            <TabsTrigger value="budgets" className="h-6 px-2.5 text-label">
               <span>Budgets</span>
               <Badge tone="neutral" mono size="xs">
                 {budgets.length}
               </Badge>
             </TabsTrigger>
-            <TabsTrigger value="scheduled" className="h-6 px-2.5 text-[11px]">
+            <TabsTrigger value="scheduled" className="h-6 px-2.5 text-label">
               <span>Scheduled</span>
               {dueScheduledQueue.length > 0 ? (
                 <Badge tone="warning" mono size="xs">
@@ -218,7 +218,7 @@ export function PlanningPage({ baseCurrency: propBaseCurrency }: PlanningPagePro
                 value={scheduledViewMode}
                 onValueChange={setScheduledViewMode}
               />
-              <span className="hidden font-mono text-[11px] text-ink-muted sm:inline">
+              <span className="hidden font-mono text-label text-ink-muted sm:inline">
                 {scheduledEntries.length} total
               </span>
             </div>

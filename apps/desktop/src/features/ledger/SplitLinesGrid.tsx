@@ -54,7 +54,7 @@ export function SplitLinesGrid({
       <div className="overflow-x-auto rounded-xs border border-hairline bg-canvas">
         <div className="min-w-[660px]">
           <div
-            className={`grid ${gridTemplateClass} items-center gap-2 border-b border-hairline bg-elevated px-2.5 py-1.5 font-mono text-[10px] font-medium uppercase tracking-wider text-ink-muted`}
+            className={`grid ${gridTemplateClass} items-center gap-2 border-b border-hairline bg-elevated px-2.5 py-1.5 font-mono text-caption font-medium uppercase tracking-wider text-ink-muted`}
           >
             <span>Account Path</span>
             <span>Currency</span>
@@ -198,7 +198,7 @@ export function SplitLinesGrid({
           )}
 
           {deltasResult.deltas.length === 0 && !deltasResult.hasParseError ? (
-            <span className="font-mono text-[11px] text-ink-muted">
+            <span className="font-mono text-label text-ink-muted">
               Enter debit & credit amounts to verify zero-sum delta
             </span>
           ) : (

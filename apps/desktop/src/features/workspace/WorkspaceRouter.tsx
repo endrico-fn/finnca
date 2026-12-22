@@ -1,18 +1,34 @@
 import { useQuery } from "@tanstack/react-query";
-import { useCallback, useEffect, useRef, useState } from "react";
-import { AccountsPage } from "@/features/accounts";
-import { CurrenciesPage } from "@/features/currencies";
-import { LedgerPage } from "@/features/ledger";
-import { OverviewPage } from "@/features/overview";
-import { PlanningPage } from "@/features/planning";
-import { ReportsPage } from "@/features/reports";
+import { lazy, Suspense, useEffect, useRef } from "react";
+import { LoadingState } from "@/components/ui";
 import { commands } from "@/lib/bindings";
 import { formatFinncaError } from "@/lib/format";
 import { applyDensityPreference, applyMotionPreference } from "@/lib/preferences";
 import { useSessionStore } from "@/stores/sessionStore";
 import { useUiStore } from "@/stores/uiStore";
 import { vaultSettingsQueryKey } from "./queryKeys";
-import { SettingsView } from "./SettingsView";
+
+const OverviewPage = lazy(() =>
+  import("@/features/overview").then((module) => ({ default: module.OverviewPage })),
+);
+const LedgerPage = lazy(() =>
+  import("@/features/ledger").then((module) => ({ default: module.LedgerPage })),
+);
+const AccountsPage = lazy(() =>
+  import("@/features/accounts").then((module) => ({ default: module.AccountsPage })),
+);
+const ReportsPage = lazy(() =>
+  import("@/features/reports").then((module) => ({ default: module.ReportsPage })),
+);
+const PlanningPage = lazy(() =>
+  import("@/features/planning").then((module) => ({ default: module.PlanningPage })),
+);
+const CurrenciesPage = lazy(() =>
+  import("@/features/currencies").then((module) => ({ default: module.CurrenciesPage })),
+);
+const SettingsView = lazy(() =>
+  import("./SettingsView").then((module) => ({ default: module.SettingsView })),
+);
 
 export function WorkspaceRouter() {
   const activeRoute = useUiStore((state) => state.activeRoute);
@@ -24,20 +40,11 @@ export function WorkspaceRouter() {
 
   const syncedVaultIdRef = useRef<string | null>(null);
   const prevVaultIdRef = useRef<string | null>(session?.vaultId ?? null);
-  const [pendingLedgerEntry, setPendingLedgerEntry] = useState<{
-    vaultId: string;
-    entryId: string;
-  } | null>(null);
-
-  const handleInitialEntryConsumed = useCallback(() => {
-    setPendingLedgerEntry(null);
-  }, []);
 
   useEffect(() => {
     const nextVaultId = session?.vaultId ?? null;
     if (prevVaultIdRef.current !== nextVaultId) {
       prevVaultIdRef.current = nextVaultId;
-      setPendingLedgerEntry(null);
       const uiState = useUiStore.getState();
       uiState.closeEntryComposer();
       uiState.clearCreateAccountRequest();
@@ -83,33 +90,30 @@ export function WorkspaceRouter() {
 
   const resolvedBaseCurrency = settingsQuery.data?.baseCurrency ?? session.baseCurrency;
 
-  switch (activeRoute) {
-    case "overview":
-      return <OverviewPage key={session.vaultId} />;
-    case "ledger":
-      return (
-        <LedgerPage
-          key={session.vaultId}
-          baseCurrency={resolvedBaseCurrency}
-          initialEntryId={
-            pendingLedgerEntry?.vaultId === session.vaultId ? pendingLedgerEntry.entryId : null
-          }
-          onInitialEntryConsumed={handleInitialEntryConsumed}
-        />
-      );
-    case "accounts":
-      return <AccountsPage key={session.vaultId} baseCurrency={resolvedBaseCurrency} />;
-    case "reports":
-      return <ReportsPage key={session.vaultId} />;
-    case "planning":
-      return <PlanningPage key={session.vaultId} baseCurrency={resolvedBaseCurrency} />;
-    case "currencies":
-      return <CurrenciesPage key={session.vaultId} baseCurrency={resolvedBaseCurrency} />;
-    case "settings":
-      return <SettingsView key={session.vaultId} />;
-    default: {
-      const exhaustive: never = activeRoute;
-      return exhaustive;
+  const routeContent = (() => {
+    switch (activeRoute) {
+      case "overview":
+        return <OverviewPage key={session.vaultId} />;
+      case "ledger":
+        return <LedgerPage key={session.vaultId} baseCurrency={resolvedBaseCurrency} />;
+      case "accounts":
+        return <AccountsPage key={session.vaultId} baseCurrency={resolvedBaseCurrency} />;
+      case "reports":
+        return <ReportsPage key={session.vaultId} />;
+      case "planning":
+        return <PlanningPage key={session.vaultId} baseCurrency={resolvedBaseCurrency} />;
+      case "currencies":
+        return <CurrenciesPage key={session.vaultId} baseCurrency={resolvedBaseCurrency} />;
+      case "settings":
+        return <SettingsView key={session.vaultId} />;
+      default: {
+        const exhaustive: never = activeRoute;
+        return exhaustive;
+      }
     }
-  }
+  })();
+
+  return (
+    <Suspense fallback={<LoadingState label="Loading workspace..." />}>{routeContent}</Suspense>
+  );
 }

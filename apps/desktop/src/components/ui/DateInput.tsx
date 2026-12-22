@@ -1,6 +1,6 @@
 import * as PopoverPrimitive from "@radix-ui/react-popover";
 import { Calendar, ChevronLeft, ChevronRight, X } from "lucide-react";
-import { type Ref, useMemo, useState } from "react";
+import { type KeyboardEvent, type Ref, useEffect, useMemo, useRef, useState } from "react";
 import { cn } from "@/lib/cn";
 import { getTodayIsoDate, isValidIsoDate } from "@/lib/dates";
 import { Input } from "./Input";
@@ -36,12 +36,25 @@ const MONTH_NAMES = [
 
 const WEEKDAYS = ["Su", "Mo", "Tu", "We", "Th", "Fr", "Sa"] as const;
 
+const DAY_MS = 86_400_000;
+
 function parseMonthAnchor(isoDate: string): { year: number; month: number } {
   const valid = isValidIsoDate(isoDate) ? isoDate : getTodayIsoDate();
   return {
     year: Number(valid.slice(0, 4)),
     month: Number(valid.slice(5, 7)) - 1,
   };
+}
+
+function isoFromUtcDate(date: Date): string {
+  return date.toISOString().slice(0, 10);
+}
+
+function utcDateFromIso(iso: string): Date | null {
+  if (!isValidIsoDate(iso)) {
+    return null;
+  }
+  return new Date(`${iso}T00:00:00.000Z`);
 }
 
 function buildCalendarDays(
@@ -52,9 +65,9 @@ function buildCalendarDays(
   const gridStartUtc = Date.UTC(year, month, 1 - firstWeekday);
   const cells: Array<{ iso: string; day: number; inMonth: boolean }> = [];
   for (let i = 0; i < 42; i += 1) {
-    const dt = new Date(gridStartUtc + i * 86_400_000);
+    const dt = new Date(gridStartUtc + i * DAY_MS);
     cells.push({
-      iso: dt.toISOString().slice(0, 10),
+      iso: isoFromUtcDate(dt),
       day: dt.getUTCDate(),
       inMonth: dt.getUTCFullYear() === year && dt.getUTCMonth() === month,
     });
@@ -77,6 +90,10 @@ export function DateInput({
 }: DateInputProps) {
   const [open, setOpen] = useState(false);
   const [viewMonth, setViewMonth] = useState(() => parseMonthAnchor(value));
+  const [focusedIso, setFocusedIso] = useState(() =>
+    isValidIsoDate(value) ? value : getTodayIsoDate(),
+  );
+  const dayRefs = useRef(new Map<string, HTMLButtonElement>());
   const todayIso = getTodayIsoDate();
 
   const days = useMemo(
@@ -84,12 +101,24 @@ export function DateInput({
     [viewMonth.year, viewMonth.month],
   );
 
+  const focusTargetIso = days.some((cell) => cell.iso === focusedIso)
+    ? focusedIso
+    : (days.find((cell) => cell.inMonth)?.iso ?? focusedIso);
+
+  useEffect(() => {
+    if (!open) {
+      return;
+    }
+    dayRefs.current.get(focusTargetIso)?.focus();
+  }, [open, focusTargetIso]);
+
   const handleOpenChange = (nextOpen: boolean) => {
     if (disabled) {
       return;
     }
     if (nextOpen) {
       setViewMonth(parseMonthAnchor(value));
+      setFocusedIso(isValidIsoDate(value) ? value : todayIso);
     }
     setOpen(nextOpen);
   };
@@ -99,6 +128,63 @@ export function DateInput({
       const shifted = new Date(Date.UTC(prev.year, prev.month + delta, 1));
       return { year: shifted.getUTCFullYear(), month: shifted.getUTCMonth() };
     });
+  };
+
+  const moveFocusByDays = (deltaDays: number) => {
+    const anchor = utcDateFromIso(focusTargetIso) ?? new Date(`${todayIso}T00:00:00.000Z`);
+    const next = new Date(anchor.getTime() + deltaDays * DAY_MS);
+    setFocusedIso(isoFromUtcDate(next));
+    setViewMonth({ year: next.getUTCFullYear(), month: next.getUTCMonth() });
+  };
+
+  const shiftFocusedMonth = (deltaMonths: number) => {
+    const anchor = utcDateFromIso(focusTargetIso) ?? new Date(`${todayIso}T00:00:00.000Z`);
+    const targetYear = anchor.getUTCFullYear();
+    const targetMonth = anchor.getUTCMonth() + deltaMonths;
+    const monthStart = new Date(Date.UTC(targetYear, targetMonth, 1));
+    const daysInMonth = new Date(
+      Date.UTC(monthStart.getUTCFullYear(), monthStart.getUTCMonth() + 1, 0),
+    ).getUTCDate();
+    const day = Math.min(anchor.getUTCDate(), daysInMonth);
+    const next = new Date(Date.UTC(monthStart.getUTCFullYear(), monthStart.getUTCMonth(), day));
+    setFocusedIso(isoFromUtcDate(next));
+    setViewMonth({ year: next.getUTCFullYear(), month: next.getUTCMonth() });
+  };
+
+  const handleGridKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
+    switch (event.key) {
+      case "ArrowLeft":
+        moveFocusByDays(-1);
+        break;
+      case "ArrowRight":
+        moveFocusByDays(1);
+        break;
+      case "ArrowUp":
+        moveFocusByDays(-7);
+        break;
+      case "ArrowDown":
+        moveFocusByDays(7);
+        break;
+      case "Home": {
+        const anchor = utcDateFromIso(focusTargetIso);
+        moveFocusByDays(anchor ? -anchor.getUTCDay() : 0);
+        break;
+      }
+      case "End": {
+        const anchor = utcDateFromIso(focusTargetIso);
+        moveFocusByDays(anchor ? 6 - anchor.getUTCDay() : 0);
+        break;
+      }
+      case "PageUp":
+        shiftFocusedMonth(-1);
+        break;
+      case "PageDown":
+        shiftFocusedMonth(1);
+        break;
+      default:
+        return;
+    }
+    event.preventDefault();
   };
 
   return (
@@ -124,7 +210,6 @@ export function DateInput({
                 {clearable && value.length > 0 && !disabled && (
                   <button
                     type="button"
-                    tabIndex={-1}
                     aria-label={ariaLabel ? `Clear ${ariaLabel}` : "Clear date"}
                     onClick={() => onValueChange("")}
                     className="inline-flex h-4 w-4 cursor-pointer items-center justify-center rounded-xs text-ink-muted hover:text-ink"
@@ -135,7 +220,6 @@ export function DateInput({
                 <PopoverPrimitive.Trigger asChild>
                   <button
                     type="button"
-                    tabIndex={-1}
                     disabled={disabled}
                     aria-label={ariaLabel ? `Open calendar for ${ariaLabel}` : "Open calendar"}
                     className="inline-flex h-5 w-5 cursor-pointer items-center justify-center rounded-xs text-ink-muted transition-colors hover:bg-hover hover:text-accent disabled:cursor-not-allowed disabled:opacity-50"
@@ -153,6 +237,12 @@ export function DateInput({
         <PopoverPrimitive.Content
           align="end"
           sideOffset={6}
+          role="dialog"
+          aria-label="Choose date"
+          onOpenAutoFocus={(event) => {
+            event.preventDefault();
+            dayRefs.current.get(focusTargetIso)?.focus();
+          }}
           className={cn(
             "finnca-popover z-50 w-64 rounded-sm border border-hairline-strong bg-elevated p-2.5 text-ink shadow-xl outline-none",
           )}
@@ -166,7 +256,7 @@ export function DateInput({
             >
               <ChevronLeft aria-hidden="true" className="h-3.5 w-3.5" />
             </button>
-            <span className="font-mono text-xs font-medium text-ink">
+            <span aria-live="polite" className="font-mono text-xs font-medium text-ink">
               {MONTH_NAMES[viewMonth.month]} {viewMonth.year}
             </span>
             <button
@@ -179,41 +269,70 @@ export function DateInput({
             </button>
           </div>
 
-          <div className="mb-1 grid grid-cols-7 gap-0.5 text-center font-mono text-[10px] uppercase text-ink-muted">
-            {WEEKDAYS.map((dayLabel) => (
-              <span key={dayLabel} className="py-1">
-                {dayLabel}
-              </span>
-            ))}
-          </div>
-
-          <div className="grid grid-cols-7 gap-0.5">
-            {days.map((cell) => {
-              const isSelected = cell.iso === value;
-              const isToday = cell.iso === todayIso;
-              return (
-                <button
-                  key={cell.iso}
-                  type="button"
-                  onClick={() => {
-                    onValueChange(cell.iso);
-                    setOpen(false);
-                  }}
-                  className={cn(
-                    "flex h-7 cursor-pointer items-center justify-center rounded-xs font-mono text-[11px] tabular-nums transition-colors",
-                    isSelected
-                      ? "bg-accent font-semibold text-ink-inverse"
-                      : cell.inMonth
-                        ? "text-ink hover:bg-hover"
-                        : "text-ink-subtle hover:bg-hover/60",
-                    isToday && !isSelected && "border border-accent/60 text-accent",
-                  )}
-                >
-                  {cell.day}
-                </button>
-              );
-            })}
-          </div>
+          <table
+            aria-label="Calendar days"
+            onKeyDown={handleGridKeyDown}
+            className="w-full border-separate border-spacing-0.5"
+          >
+            <thead>
+              <tr>
+                {WEEKDAYS.map((dayLabel) => (
+                  <th
+                    key={dayLabel}
+                    scope="col"
+                    className="py-1 text-center font-mono font-normal text-caption uppercase text-ink-muted"
+                  >
+                    {dayLabel}
+                  </th>
+                ))}
+              </tr>
+            </thead>
+            <tbody>
+              {Array.from({ length: 6 }, (_, weekIndex) =>
+                days.slice(weekIndex * 7, weekIndex * 7 + 7),
+              ).map((week) => (
+                <tr key={week[0]?.iso}>
+                  {week.map((cell) => {
+                    const isSelected = cell.iso === value;
+                    const isToday = cell.iso === todayIso;
+                    return (
+                      <td key={cell.iso} className="p-0 text-center">
+                        <button
+                          ref={(element) => {
+                            if (element) {
+                              dayRefs.current.set(cell.iso, element);
+                            } else {
+                              dayRefs.current.delete(cell.iso);
+                            }
+                          }}
+                          type="button"
+                          tabIndex={cell.iso === focusTargetIso ? 0 : -1}
+                          aria-current={isToday ? "date" : undefined}
+                          aria-pressed={isSelected}
+                          onFocus={() => setFocusedIso(cell.iso)}
+                          onClick={() => {
+                            onValueChange(cell.iso);
+                            setOpen(false);
+                          }}
+                          className={cn(
+                            "flex h-7 w-full cursor-pointer items-center justify-center rounded-xs font-mono text-label tabular-nums transition-colors",
+                            isSelected
+                              ? "bg-accent font-semibold text-ink-inverse"
+                              : cell.inMonth
+                                ? "text-ink hover:bg-hover"
+                                : "text-ink-subtle hover:bg-hover/60",
+                            isToday && !isSelected && "border border-accent/60 text-accent",
+                          )}
+                        >
+                          {cell.day}
+                        </button>
+                      </td>
+                    );
+                  })}
+                </tr>
+              ))}
+            </tbody>
+          </table>
 
           <div className="mt-2 flex items-center justify-between border-t border-hairline pt-2">
             <button
@@ -222,7 +341,7 @@ export function DateInput({
                 onValueChange(todayIso);
                 setOpen(false);
               }}
-              className="cursor-pointer rounded-xs px-2 py-1 font-mono text-[11px] font-medium text-accent hover:bg-accent-subtle"
+              className="cursor-pointer rounded-xs px-2 py-1 font-mono text-label font-medium text-accent hover:bg-accent-subtle"
             >
               Today
             </button>
@@ -233,7 +352,7 @@ export function DateInput({
                   onValueChange("");
                   setOpen(false);
                 }}
-                className="cursor-pointer rounded-xs px-2 py-1 font-mono text-[11px] text-ink-muted hover:bg-hover hover:text-ink"
+                className="cursor-pointer rounded-xs px-2 py-1 font-mono text-label text-ink-muted hover:bg-hover hover:text-ink"
               >
                 Clear
               </button>

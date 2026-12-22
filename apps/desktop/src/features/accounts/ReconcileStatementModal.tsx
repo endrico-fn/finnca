@@ -29,6 +29,7 @@ import { formatFinncaError, formatMinorMoney } from "@/lib/format";
 import {
   formatMinorBigIntDecimal,
   formatMinorBigIntMoney,
+  PRIVACY_MASK,
   parseSignedDecimalToMinorBigInt,
 } from "@/lib/money";
 import { queryClient } from "@/lib/queryClient";
@@ -419,7 +420,7 @@ export function ReconcileStatementModal({
                 <TabsContent value="reconcile" className="space-y-4">
                   <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-3">
                     <div className="rounded-xs border border-hairline bg-canvas px-3 py-2.5">
-                      <div className="font-mono text-[10px] uppercase tracking-wider text-ink-muted">
+                      <div className="font-mono text-caption uppercase tracking-wider text-ink-muted">
                         Last Reconciled Balance
                       </div>
                       <div className="mt-1 font-mono text-sm font-semibold text-ink tabular-nums">
@@ -427,7 +428,7 @@ export function ReconcileStatementModal({
                           privacyBlur: privacyMode,
                         })}
                       </div>
-                      <div className="mt-0.5 font-mono text-[10px] text-ink-muted">
+                      <div className="mt-0.5 font-mono text-caption text-ink-muted">
                         {recSession.lastReconciledDate
                           ? `Through ${recSession.lastReconciledDate}`
                           : "No prior statement"}
@@ -435,21 +436,21 @@ export function ReconcileStatementModal({
                     </div>
 
                     <div className="rounded-xs border border-hairline bg-canvas px-3 py-2.5">
-                      <div className="font-mono text-[10px] uppercase tracking-wider text-ink-muted">
+                      <div className="font-mono text-caption uppercase tracking-wider text-ink-muted">
                         Selected Total
                       </div>
                       <div className="mt-1 font-mono text-sm font-semibold text-ink tabular-nums">
                         {privacyMode
-                          ? "••••••"
+                          ? PRIVACY_MASK
                           : formatMinorBigIntMoney(selectedTotalMinor, exponent, symbol)}
                       </div>
-                      <div className="mt-0.5 font-mono text-[10px] text-ink-muted tabular-nums">
+                      <div className="mt-0.5 font-mono text-caption text-ink-muted tabular-nums">
                         {selectedPostingIds.size} of {candidatePostings.length} selected
                       </div>
                     </div>
 
                     <div className="rounded-xs border border-hairline bg-canvas px-3 py-2.5">
-                      <div className="font-mono text-[10px] uppercase tracking-wider text-ink-muted">
+                      <div className="font-mono text-caption uppercase tracking-wider text-ink-muted">
                         Difference
                       </div>
                       <div className="mt-1.5">
@@ -514,7 +515,7 @@ export function ReconcileStatementModal({
                         disabled={isSubmitting}
                       />
                       {evaluatedBalance?.error && (
-                        <p className="font-mono text-[10px] text-negative">
+                        <p className="font-mono text-caption text-negative">
                           {evaluatedBalance.error}
                         </p>
                       )}

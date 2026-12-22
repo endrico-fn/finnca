@@ -419,7 +419,7 @@ export function ScheduledModal({
 
             <div className="space-y-3 rounded-xs border border-hairline bg-canvas/60 p-3">
               <div className="flex flex-wrap items-center justify-between gap-2">
-                <span className="font-mono text-[10px] font-medium uppercase tracking-wider text-ink-muted">
+                <span className="font-mono text-caption font-medium uppercase tracking-wider text-ink-muted">
                   Entry Template
                 </span>
                 <Tabs value={kind} onValueChange={handleKindChange}>
@@ -530,7 +530,7 @@ export function ScheduledModal({
                   {evalPreview && (
                     <p
                       className={cn(
-                        "font-mono text-[10px]",
+                        "font-mono text-caption",
                         evalPreview.error ? "text-negative" : "text-accent",
                       )}
                     >

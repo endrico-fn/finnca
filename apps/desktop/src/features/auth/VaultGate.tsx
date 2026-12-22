@@ -14,7 +14,6 @@ export interface VaultGateProps {
 
 export function VaultGate({ hideToastViewport = false, hideVaultManager = false }: VaultGateProps) {
   const status = useSessionStore((state) => state.status);
-  const vaults = useSessionStore((state) => state.vaults);
   const lockReason = useSessionStore((state) => state.lockReason);
   const setVaultManagerOpen = useUiStore((state) => state.setVaultManagerOpen);
 
@@ -28,7 +27,7 @@ export function VaultGate({ hideToastViewport = false, hideVaultManager = false 
         <div className="flex h-screen w-screen flex-col overflow-hidden bg-canvas text-ink select-none">
           <header
             data-tauri-drag-region
-            className="flex h-9 shrink-0 items-center justify-between border-b border-hairline bg-surface px-2.5"
+            className="flex h-[var(--spacing-topbar)] shrink-0 items-center justify-between border-b border-hairline bg-surface px-2.5"
           >
             <div data-tauri-drag-region className="flex items-center gap-2 pl-0.5">
               <BrandMark size={16} />
@@ -49,7 +48,7 @@ export function VaultGate({ hideToastViewport = false, hideVaultManager = false 
       );
     }
 
-    if (status === "register" || vaults.length === 0) {
+    if (status === "register") {
       return (
         <div className="flex h-screen w-screen flex-col overflow-hidden bg-canvas text-ink select-none">
           <header

@@ -25,7 +25,7 @@ export function AccountPathDisplay({
     return (
       <span
         title={path}
-        className={cn("font-mono text-ink-muted", compact ? "text-[11px]" : "text-xs", className)}
+        className={cn("font-mono text-ink-muted", compact ? "text-label" : "text-xs", className)}
       >
         —
       </span>
@@ -37,7 +37,7 @@ export function AccountPathDisplay({
       title={path}
       className={cn(
         "inline-flex min-w-0 max-w-full items-baseline font-mono leading-snug",
-        compact ? "text-[11px]" : "text-xs",
+        compact ? "text-label" : "text-xs",
         className,
       )}
     >
@@ -45,7 +45,7 @@ export function AccountPathDisplay({
         <span
           className={cn(
             "shrink-0 self-center rounded-xs border border-hairline-strong bg-elevated font-medium leading-none text-ink-secondary",
-            compact ? "mr-1 px-1 py-0.5 text-[9px]" : "mr-1.5 px-1.5 py-0.5 text-[10px]",
+            compact ? "mr-1 px-1 py-0.5 text-micro" : "mr-1.5 px-1.5 py-0.5 text-caption",
           )}
         >
           {root}

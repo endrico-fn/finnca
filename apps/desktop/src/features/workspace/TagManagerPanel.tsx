@@ -289,7 +289,7 @@ export function TagManagerPanel() {
 
                   {isMergingThis && (
                     <div className="flex flex-wrap items-center gap-2 rounded-xs border border-hairline bg-canvas p-2.5">
-                      <span className="text-[11px] text-ink-muted">Merge into:</span>
+                      <span className="text-label text-ink-muted">Merge into:</span>
                       <Select value={mergeTargetId} onValueChange={setMergeTargetId}>
                         <SelectTrigger aria-label="Merge target tag" className="h-7 w-48 text-xs">
                           <SelectValue />

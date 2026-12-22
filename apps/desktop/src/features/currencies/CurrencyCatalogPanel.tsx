@@ -145,7 +145,7 @@ export function CurrencyCatalogPanel({
           <div className="max-h-[480px] overflow-y-auto">
             <table className="w-full border-collapse text-left text-xs">
               <thead>
-                <tr className="border-b border-hairline font-mono text-[10px] uppercase tracking-wider text-ink-muted">
+                <tr className="border-b border-hairline font-mono text-caption uppercase tracking-wider text-ink-muted">
                   <th className="px-3 py-2 font-medium">Code</th>
                   <th className="px-[var(--space-cell-x)] py-[var(--space-cell-y)] font-medium">
                     Name

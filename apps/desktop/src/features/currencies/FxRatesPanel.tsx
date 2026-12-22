@@ -46,7 +46,7 @@ export function FxRatesPanel({
           <div className="max-h-[340px] overflow-y-auto">
             <table className="w-full border-collapse text-left text-xs">
               <thead>
-                <tr className="border-b border-hairline font-mono text-[10px] uppercase tracking-wider text-ink-muted">
+                <tr className="border-b border-hairline font-mono text-caption uppercase tracking-wider text-ink-muted">
                   <th className="px-[var(--space-cell-x)] py-[var(--space-cell-y)] font-medium">
                     Observed Date
                   </th>
@@ -84,7 +84,7 @@ export function FxRatesPanel({
                         {rate.rateType}
                       </Badge>
                     </td>
-                    <td className="px-[var(--space-cell-x)] py-[var(--space-cell-y)] font-mono text-[11px] text-ink-muted">
+                    <td className="px-[var(--space-cell-x)] py-[var(--space-cell-y)] font-mono text-label text-ink-muted">
                       {rate.source}
                     </td>
                     <td className="px-[var(--space-cell-x)] py-[var(--space-cell-y)] text-right">
@@ -103,7 +103,7 @@ export function FxRatesPanel({
                       ) : (
                         <span
                           title="Transaction-linked rates cannot be deleted"
-                          className="font-mono text-[10px] text-ink-subtle"
+                          className="font-mono text-caption text-ink-subtle"
                         >
                           Locked
                         </span>

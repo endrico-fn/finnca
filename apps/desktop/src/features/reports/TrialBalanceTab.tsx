@@ -11,6 +11,7 @@ import {
 import { getAccountTypeMeta } from "@/features/accounts/accountMeta";
 import type { AccountType, TrialBalanceReport } from "@/lib/bindings";
 import { cn } from "@/lib/cn";
+import { activateOnEnterOrSpace } from "@/lib/dom";
 import { formatMinorMoney } from "@/lib/format";
 import { ReportErrorAlert, ReportLoadingState } from "./ReportPrimitives";
 
@@ -67,7 +68,7 @@ export function TrialBalanceTab({
   }, [report?.rows, search, typeFilter]);
 
   return (
-    <div className="flex min-h-0 flex-1 flex-col gap-3">
+    <div className="flex min-h-0 flex-1 flex-col gap-[var(--space-section-gap)]">
       {isError && (
         <ReportErrorAlert
           message={errorMessage ?? "Failed to compute Trial Balance."}
@@ -76,7 +77,7 @@ export function TrialBalanceTab({
       )}
 
       {report && report.totals.length > 0 && (
-        <div className="grid shrink-0 grid-cols-1 gap-2.5 sm:grid-cols-2 lg:grid-cols-3">
+        <div className="grid shrink-0 grid-cols-1 gap-[var(--space-section-gap)] sm:grid-cols-2 lg:grid-cols-3">
           {report.totals.map((total) => {
             const deltaMinor = total.totalDebitMinor - total.totalCreditMinor;
             return (
@@ -89,9 +90,9 @@ export function TrialBalanceTab({
                     {total.balanced ? "Balanced ✓" : "Drift"}
                   </Badge>
                 </div>
-                <div className="mt-2 grid grid-cols-3 gap-2 font-mono text-[11px] tabular-nums">
+                <div className="mt-2 grid grid-cols-3 gap-2 font-mono text-label tabular-nums">
                   <div>
-                    <span className="block text-[9px] uppercase tracking-wider text-ink-muted">
+                    <span className="block text-micro uppercase tracking-wider text-ink-muted">
                       Debits
                     </span>
                     <span className="text-ink-secondary">
@@ -101,7 +102,7 @@ export function TrialBalanceTab({
                     </span>
                   </div>
                   <div className="text-right">
-                    <span className="block text-[9px] uppercase tracking-wider text-ink-muted">
+                    <span className="block text-micro uppercase tracking-wider text-ink-muted">
                       Credits
                     </span>
                     <span className="text-ink-secondary">
@@ -111,7 +112,7 @@ export function TrialBalanceTab({
                     </span>
                   </div>
                   <div className="text-right">
-                    <span className="block text-[9px] uppercase tracking-wider text-ink-muted">
+                    <span className="block text-micro uppercase tracking-wider text-ink-muted">
                       Delta
                     </span>
                     <span
@@ -191,7 +192,7 @@ export function TrialBalanceTab({
           <div className="min-h-0 flex-1 overflow-auto">
             <table className="w-full border-collapse text-left text-xs">
               <thead className="sticky top-0 z-10 bg-elevated">
-                <tr className="border-b border-hairline font-mono text-[10px] uppercase tracking-wider text-ink-muted">
+                <tr className="border-b border-hairline font-mono text-caption uppercase tracking-wider text-ink-muted">
                   <th className="px-[var(--space-cell-x)] py-[var(--space-cell-y)] font-medium">
                     Account Path
                   </th>
@@ -218,6 +219,8 @@ export function TrialBalanceTab({
                   return (
                     <tr
                       key={`${row.accountId}-${row.currencyCode}`}
+                      tabIndex={0}
+                      onKeyDown={activateOnEnterOrSpace(() => onDrilldownPath(row.path))}
                       onClick={() => onDrilldownPath(row.path)}
                       className="cursor-pointer transition-colors hover:bg-hover/60"
                     >

@@ -187,6 +187,8 @@ export function SplitJournalComposer({
             description: posting.isSystemAccount ? "System FX clearing account" : "",
             isSystem: posting.isSystemAccount,
             isPlaceholder: false,
+            cashFlowActivity: "Operating",
+            isCashEquivalent: false,
             isArchived: false,
             childCount: 0,
             createdAt: editingEntry.createdAt,

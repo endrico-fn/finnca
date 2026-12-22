@@ -392,7 +392,7 @@ pub fn list_fx_rates(
         "(fx.source != 'transaction' OR EXISTS (
             SELECT 1 FROM postings p
             JOIN journal_entries je ON je.id = p.entry_id
-            WHERE p.fx_rate_id = fx.id AND je.status = 'Posted'
+            WHERE p.fx_rate_id = fx.id AND je.status != 'Draft'
         ))"
         .to_string(),
     ];

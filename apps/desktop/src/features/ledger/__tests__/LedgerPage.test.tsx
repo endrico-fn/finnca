@@ -52,6 +52,8 @@ const TEST_ACCOUNTS: AccountListItem_Serialize[] = [
     description: "Main Rupiah checking",
     isSystem: false,
     isPlaceholder: false,
+    cashFlowActivity: "Operating",
+    isCashEquivalent: true,
     isArchived: false,
     childCount: 0,
     createdAt: "2026-01-01T00:00:00Z",
@@ -77,6 +79,8 @@ const TEST_ACCOUNTS: AccountListItem_Serialize[] = [
     description: "Dollar treasury",
     isSystem: false,
     isPlaceholder: false,
+    cashFlowActivity: "Operating",
+    isCashEquivalent: true,
     isArchived: false,
     childCount: 0,
     createdAt: "2026-01-01T00:00:00Z",
@@ -102,6 +106,8 @@ const TEST_ACCOUNTS: AccountListItem_Serialize[] = [
     description: "Server hosting & compute",
     isSystem: false,
     isPlaceholder: false,
+    cashFlowActivity: "Operating",
+    isCashEquivalent: false,
     isArchived: false,
     childCount: 0,
     createdAt: "2026-01-02T00:00:00Z",
@@ -119,6 +125,8 @@ const TEST_ACCOUNTS: AccountListItem_Serialize[] = [
     description: "Client retainer income",
     isSystem: false,
     isPlaceholder: false,
+    cashFlowActivity: "Operating",
+    isCashEquivalent: false,
     isArchived: false,
     childCount: 0,
     createdAt: "2026-01-02T00:00:00Z",
@@ -409,13 +417,13 @@ describe("LedgerPage Virtualized Workbench", () => {
 
     const dialog = await screen.findByRole("dialog");
     await waitFor(() => {
-      expect(within(dialog).getByRole("combobox", { name: "From account" })).toBeInTheDocument();
+      expect(within(dialog).getByRole("button", { name: "From account" })).toBeInTheDocument();
     });
 
-    await user.click(within(dialog).getByRole("combobox", { name: "From account" }));
+    await user.click(within(dialog).getByRole("button", { name: "From account" }));
     await user.click(screen.getByRole("option", { name: /Assets.*Bank.*BCA/i }));
 
-    await user.click(within(dialog).getByRole("combobox", { name: "To account" }));
+    await user.click(within(dialog).getByRole("button", { name: "To account" }));
     await user.click(screen.getByRole("option", { name: /Expenses.*Business.*Cloud/i }));
 
     const dateInput = within(dialog).getByLabelText(/^Date/i) as HTMLInputElement;
@@ -460,10 +468,10 @@ describe("LedgerPage Virtualized Workbench", () => {
 
     await user.click(within(dialog).getByRole("tab", { name: "Transfer" }));
 
-    await user.click(within(dialog).getByRole("combobox", { name: "From account" }));
+    await user.click(within(dialog).getByRole("button", { name: "From account" }));
     await user.click(screen.getByRole("option", { name: /Assets.*Bank.*Wise.*USD/i }));
 
-    await user.click(within(dialog).getByRole("combobox", { name: "To account" }));
+    await user.click(within(dialog).getByRole("button", { name: "To account" }));
     await user.click(screen.getByRole("option", { name: /Assets.*Bank.*BCA/i }));
 
     expect(await within(dialog).findByText("FX Clearing: USD → IDR")).toBeInTheDocument();
@@ -507,15 +515,15 @@ describe("LedgerPage Virtualized Workbench", () => {
     await user.type(within(dialog).getByLabelText(/^Payee/i), "Cloud Provider");
     await user.type(within(dialog).getByLabelText(/^Description/i), "Multi-line cloud split");
 
-    await user.click(within(dialog).getByRole("combobox", { name: "Line 1 account" }));
+    await user.click(within(dialog).getByRole("button", { name: "Line 1 account" }));
     await user.click(screen.getByRole("option", { name: /Expenses.*Business.*Cloud/i }));
 
-    await user.click(within(dialog).getByRole("combobox", { name: "Line 1 currency" }));
+    await user.click(within(dialog).getByRole("button", { name: "Line 1 currency" }));
     await user.click(screen.getByRole("option", { name: /USD.*US Dollar/i }));
 
     await user.type(within(dialog).getByLabelText("Line 1 debit"), "100.00");
 
-    await user.click(within(dialog).getByRole("combobox", { name: "Line 2 account" }));
+    await user.click(within(dialog).getByRole("button", { name: "Line 2 account" }));
     await user.click(screen.getByRole("option", { name: /Assets.*Bank.*Wise.*USD/i }));
 
     const line2Credit = within(dialog).getByLabelText("Line 2 credit");
@@ -596,7 +604,7 @@ describe("LedgerPage Virtualized Workbench", () => {
       expect(getEntrySpy).toHaveBeenCalledWith("entry-fx-1");
     });
 
-    const drawer = await screen.findByRole("complementary");
+    const drawer = await screen.findByRole("dialog");
     expect(within(drawer).getAllByText("FX CLEARING")).toHaveLength(2);
     expect(within(drawer).getByText("1 USD = 16000 IDR (Executed)")).toBeInTheDocument();
 
@@ -649,7 +657,7 @@ describe("LedgerPage Virtualized Workbench", () => {
 
     await user.click(screen.getByText("USD Treasury Funding"));
 
-    const drawer = await screen.findByRole("complementary");
+    const drawer = await screen.findByRole("dialog");
 
     expect(within(drawer).getByText("Strict Audit: use Storno Reversal")).toBeInTheDocument();
     expect(within(drawer).getByRole("button", { name: "Edit" })).toBeDisabled();
@@ -857,7 +865,7 @@ describe("LedgerPage Virtualized Workbench", () => {
 
     await user.click(screen.getByText("Pending Cloud Invoice"));
 
-    const drawer = await screen.findByRole("complementary");
+    const drawer = await screen.findByRole("dialog");
     await user.click(within(drawer).getByRole("button", { name: "Post Draft" }));
     await waitFor(() => {
       expect(postDraftSpy).toHaveBeenCalledWith("entry-draft-1");
@@ -887,7 +895,7 @@ describe("LedgerPage Virtualized Workbench", () => {
 
     const table = screen.getByRole("table");
     await user.click(within(table).getByText("Pending Cloud Invoice"));
-    const reopenedDrawer = await screen.findByRole("complementary");
+    const reopenedDrawer = await screen.findByRole("dialog");
     await user.click(within(reopenedDrawer).getByRole("button", { name: "Duplicate" }));
     const duplicateDialog = await screen.findByRole("dialog");
     await waitFor(() => {
@@ -904,7 +912,7 @@ describe("LedgerPage Virtualized Workbench", () => {
     });
 
     await user.click(within(table).getByText("Pending Cloud Invoice"));
-    const drawerForDelete = await screen.findByRole("complementary");
+    const drawerForDelete = await screen.findByRole("dialog");
     await user.click(within(drawerForDelete).getByRole("button", { name: "Delete" }));
     await user.click(within(drawerForDelete).getByRole("button", { name: "Confirm Delete" }));
 
@@ -933,13 +941,13 @@ describe("LedgerPage Virtualized Workbench", () => {
 
     await user.click(within(dialog).getByRole("tab", { name: "Income" }));
 
-    await user.click(within(dialog).getByRole("combobox", { name: "From account" }));
+    await user.click(within(dialog).getByRole("button", { name: "From account" }));
     await user.click(screen.getByRole("option", { name: /Income.*Consulting/i }));
 
-    await user.click(within(dialog).getByRole("combobox", { name: "To account" }));
+    await user.click(within(dialog).getByRole("button", { name: "To account" }));
     await user.click(screen.getByRole("option", { name: /Assets.*Bank.*BCA/i }));
 
-    const currencyCombo = within(dialog).getByRole("combobox", { name: "Source currency" });
+    const currencyCombo = within(dialog).getByRole("button", { name: "Source currency" });
     expect(currencyCombo).toBeEnabled();
     await user.click(currencyCombo);
     await user.click(screen.getByRole("option", { name: /EUR.*Euro/i }));
@@ -988,7 +996,7 @@ describe("LedgerPage Virtualized Workbench", () => {
     });
 
     await user.click(screen.getByText("USD Treasury Funding"));
-    const drawer = await screen.findByRole("complementary");
+    const drawer = await screen.findByRole("dialog");
     await user.click(within(drawer).getByRole("button", { name: "Edit" }));
 
     const editDialog = await screen.findByRole("dialog");
@@ -1022,7 +1030,7 @@ describe("LedgerPage Virtualized Workbench", () => {
     );
     expect(within(freshDialog).queryByLabelText("Line 3 account")).not.toBeInTheDocument();
     expect(within(freshDialog).queryByLabelText("Line 4 account")).not.toBeInTheDocument();
-    expect(within(freshDialog).getByRole("combobox", { name: "Line 1 account" })).toHaveTextContent(
+    expect(within(freshDialog).getByRole("button", { name: "Line 1 account" })).toHaveTextContent(
       "Select account...",
     );
 
@@ -1032,7 +1040,7 @@ describe("LedgerPage Virtualized Workbench", () => {
     });
 
     await user.click(screen.getByText("USD Treasury Funding"));
-    const reopenedDrawer = await screen.findByRole("complementary");
+    const reopenedDrawer = await screen.findByRole("dialog");
     await user.click(within(reopenedDrawer).getByRole("button", { name: "Edit" }));
 
     const secondEditDialog = await screen.findByRole("dialog");
@@ -1067,7 +1075,7 @@ describe("LedgerPage Virtualized Workbench", () => {
       expect(getEntrySpy).toHaveBeenCalledWith("entry-fx-1");
     });
 
-    const drawer = await screen.findByRole("complementary");
+    const drawer = await screen.findByRole("dialog");
     expect(within(drawer).getByText("FX-2026-009")).toBeInTheDocument();
 
     unmount();
@@ -1216,11 +1224,11 @@ describe("LedgerPage Virtualized Workbench", () => {
     expect(within(modal).getByRole("button", { name: "Post Entry" })).toBeInTheDocument();
 
     await user.click(within(modal).getByRole("tab", { name: "Quick Entry" }));
-    expect(within(modal).getByRole("combobox", { name: "From account" })).toBeInTheDocument();
+    expect(within(modal).getByRole("button", { name: "From account" })).toBeInTheDocument();
 
-    await user.click(within(modal).getByRole("combobox", { name: "From account" }));
+    await user.click(within(modal).getByRole("button", { name: "From account" }));
     await user.click(screen.getByRole("option", { name: /Assets.*Bank.*BCA/i }));
-    await user.click(within(modal).getByRole("combobox", { name: "To account" }));
+    await user.click(within(modal).getByRole("button", { name: "To account" }));
     await user.click(screen.getByRole("option", { name: /Expenses.*Business.*Cloud/i }));
     await user.type(within(modal).getByLabelText(/^Amount/i), "15000");
 

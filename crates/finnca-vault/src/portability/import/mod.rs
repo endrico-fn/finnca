@@ -446,22 +446,25 @@ fn persist_cash_flow_entry(
             })
     });
 
+    let kind_for = |target_type: AccountType| match target_type {
+        AccountType::Expense => QuickEntryKind::Expense,
+        AccountType::Income => QuickEntryKind::Income,
+        _ => QuickEntryKind::Transfer,
+    };
     let (kind, from_account_id, to_account_id) = if candidate.amount_minor < 0 {
         let target = rule_target_usable.unwrap_or_else(|| fallback_exp.clone());
-        let kind = if target.account_type == AccountType::Expense {
-            QuickEntryKind::Expense
-        } else {
-            QuickEntryKind::Transfer
-        };
-        (kind, source_acct.id.clone(), target.id)
+        (
+            kind_for(target.account_type),
+            source_acct.id.clone(),
+            target.id,
+        )
     } else {
         let target = rule_target_usable.unwrap_or_else(|| fallback_inc.clone());
-        let kind = if target.account_type == AccountType::Income {
-            QuickEntryKind::Income
-        } else {
-            QuickEntryKind::Transfer
-        };
-        (kind, target.id, source_acct.id.clone())
+        (
+            kind_for(target.account_type),
+            target.id,
+            source_acct.id.clone(),
+        )
     };
 
     let tags = resolve_suggested_tags(candidate, matched_rule);
@@ -661,6 +664,7 @@ fn persist_beancount_cross_currency_pair(
             save_as_draft: input.save_as_draft,
             reference_no: None,
             idempotency_key: None,
+            request_fingerprint: None,
         },
     )?;
     Ok(())
@@ -709,10 +713,11 @@ fn ensure_beancount_account(
 
     let new_id = Uuid::now_v7().to_string();
     let now_iso = Utc::now().to_rfc3339();
+    let classification = parsed.account_type().infer_classification(parsed.as_str());
     tx.execute(
         "INSERT INTO accounts
-            (id, path, canonical_path, account_type, currency_code, description, is_system, is_archived, created_at)
-         VALUES (?1, ?2, ?3, ?4, ?5, 'Imported from Beancount', 0, 0, ?6)",
+            (id, path, canonical_path, account_type, currency_code, description, is_system, is_archived, created_at, cash_flow_activity, is_cash_equivalent)
+         VALUES (?1, ?2, ?3, ?4, ?5, 'Imported from Beancount', 0, 0, ?6, ?7, ?8)",
         params![
             new_id,
             parsed.as_str(),
@@ -720,6 +725,8 @@ fn ensure_beancount_account(
             account_type_to_str(parsed.account_type()),
             pinned_ccy.as_deref(),
             now_iso,
+            classification.cash_flow_activity.as_str(),
+            i64::from(classification.is_cash_equivalent),
         ],
     )
     .map_err(|err| map_sqlite_error("failed to create account during Beancount import", &err))?;

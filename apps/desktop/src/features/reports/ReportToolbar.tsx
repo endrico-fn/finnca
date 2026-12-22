@@ -122,7 +122,7 @@ export function ReportToolbar({
               <div className="flex items-center gap-1.5">
                 <span
                   aria-hidden="true"
-                  className="font-mono text-[10px] uppercase tracking-wider text-ink-muted"
+                  className="font-mono text-caption uppercase tracking-wider text-ink-muted"
                 >
                   From
                 </span>
@@ -138,7 +138,7 @@ export function ReportToolbar({
               <div className="flex items-center gap-1.5">
                 <span
                   aria-hidden="true"
-                  className="font-mono text-[10px] uppercase tracking-wider text-ink-muted"
+                  className="font-mono text-caption uppercase tracking-wider text-ink-muted"
                 >
                   To
                 </span>
@@ -157,7 +157,7 @@ export function ReportToolbar({
                     key={preset}
                     type="button"
                     onClick={() => actions.applyPreset(preset)}
-                    className="h-6 rounded-xs px-2 font-mono text-[10px] font-medium text-ink-secondary transition-colors hover:bg-hover hover:text-ink cursor-pointer"
+                    className="h-6 rounded-xs px-2 font-mono text-caption font-medium text-ink-secondary transition-colors hover:bg-hover hover:text-ink cursor-pointer"
                   >
                     {preset}
                   </button>
@@ -185,7 +185,7 @@ export function ReportToolbar({
               <Select value={filters.selectedTag} onValueChange={actions.setSelectedTag}>
                 <SelectTrigger
                   aria-label="Filter report by tag"
-                  className="h-7 w-[108px] text-[11px]"
+                  className="h-7 w-[108px] text-label"
                 >
                   <SelectValue />
                 </SelectTrigger>
@@ -202,7 +202,7 @@ export function ReportToolbar({
               <Select value={filters.selectedCurrency} onValueChange={actions.setSelectedCurrency}>
                 <SelectTrigger
                   aria-label="Filter report by currency"
-                  className="h-7 w-[94px] font-mono text-[11px]"
+                  className="h-7 w-[94px] font-mono text-label"
                 >
                   <SelectValue />
                 </SelectTrigger>
@@ -220,7 +220,7 @@ export function ReportToolbar({
             <div className="flex items-center gap-1.5">
               <span
                 aria-hidden="true"
-                className="font-mono text-[10px] uppercase tracking-wider text-ink-muted"
+                className="font-mono text-caption uppercase tracking-wider text-ink-muted"
               >
                 As of
               </span>
@@ -250,19 +250,19 @@ function TabsListSlot({ activeTab, incomeViewMode, onIncomeViewModeChange }: Tab
   return (
     <>
       <TabsList variant="segmented" aria-label="Financial statement views" className="h-7 p-0.5">
-        <TabsTrigger value="income" className="h-6 px-2.5 text-[11px]">
+        <TabsTrigger value="income" className="h-6 px-2.5 text-label">
           Income Statement
         </TabsTrigger>
-        <TabsTrigger value="balance" className="h-6 px-2.5 text-[11px]">
+        <TabsTrigger value="balance" className="h-6 px-2.5 text-label">
           Balance Sheet
         </TabsTrigger>
-        <TabsTrigger value="cashflow" className="h-6 px-2.5 text-[11px]">
+        <TabsTrigger value="cashflow" className="h-6 px-2.5 text-label">
           Cash Flow
         </TabsTrigger>
-        <TabsTrigger value="trial" className="h-6 px-2.5 text-[11px]">
+        <TabsTrigger value="trial" className="h-6 px-2.5 text-label">
           Trial Balance
         </TabsTrigger>
-        <TabsTrigger value="analytics" className="h-6 px-2.5 text-[11px]">
+        <TabsTrigger value="analytics" className="h-6 px-2.5 text-label">
           Visual Analytics
         </TabsTrigger>
       </TabsList>

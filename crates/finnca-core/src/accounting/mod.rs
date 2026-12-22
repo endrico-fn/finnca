@@ -56,6 +56,35 @@ pub enum QuickEntryKind {
     Transfer,
 }
 
+impl QuickEntryKind {
+    /// Returns whether this semantic kind permits postings between the two account types.
+    ///
+    /// `Expense` and `Income` require the matching P&L account on either posting side,
+    /// while `Transfer` accepts only balance-sheet accounts.
+    #[must_use]
+    pub const fn allows(self, from: AccountType, to: AccountType) -> bool {
+        let from_balance_sheet = matches!(
+            from,
+            AccountType::Asset | AccountType::Liability | AccountType::Equity
+        );
+        let to_balance_sheet = matches!(
+            to,
+            AccountType::Asset | AccountType::Liability | AccountType::Equity
+        );
+        match self {
+            Self::Expense => {
+                (from_balance_sheet && matches!(to, AccountType::Expense))
+                    || (matches!(from, AccountType::Expense) && to_balance_sheet)
+            }
+            Self::Income => {
+                (matches!(from, AccountType::Income) && to_balance_sheet)
+                    || (from_balance_sheet && matches!(to, AccountType::Income))
+            }
+            Self::Transfer => from_balance_sheet && to_balance_sheet,
+        }
+    }
+}
+
 /// Provenance classification for a foreign-exchange conversion rate.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, specta::Type)]
 pub enum FxRateType {
@@ -194,6 +223,8 @@ pub struct StoredPostingRef {
     pub memo: String,
     /// Original line ordering index.
     pub sort_order: i32,
+    /// Executed FX rate snapshot linked to this posting, if any.
+    pub fx_rate_id: Option<String>,
 }
 
 /// Reversed posting produced by [`build_storno_reversal`] with negated `amount_minor`.
@@ -210,6 +241,8 @@ pub struct ReversedPosting {
     pub memo: String,
     /// Line ordering preserved from the original posting.
     pub sort_order: i32,
+    /// FX rate snapshot preserved from the original posting.
+    pub fx_rate_id: Option<String>,
 }
 
 /// Validates that `date` uses strict `YYYY-MM-DD` formatting and represents a real calendar date.
@@ -415,6 +448,7 @@ pub fn build_storno_reversal(
             amount_minor: negated,
             memo: posting.memo.clone(),
             sort_order: posting.sort_order,
+            fx_rate_id: posting.fx_rate_id.clone(),
         });
     }
 
@@ -427,7 +461,11 @@ pub fn build_storno_reversal(
     Ok(reversed)
 }
 
-/// Enforces entry mutability rules based on lifecycle status, reconciliation state, and audit mode.
+/// Enforces posted-entry immutability: only `Draft` entries may be edited or deleted.
+///
+/// `Posted` and `Reversed` entries are immutable; corrections must use a storno reversal.
+/// The reconciliation and audit-policy parameters remain part of the API for callers, but
+/// neither can waive posted-entry immutability.
 ///
 /// # Errors
 ///
@@ -435,7 +473,7 @@ pub fn build_storno_reversal(
 pub fn ensure_entry_mutable(
     status: JournalStatus,
     has_reconciled_posting: bool,
-    strict_audit: bool,
+    _strict_audit: bool,
     entry_id: &str,
 ) -> Result<(), FinncaError> {
     if has_reconciled_posting {
@@ -446,27 +484,30 @@ pub fn ensure_entry_mutable(
 
     match status {
         JournalStatus::Draft => Ok(()),
-        JournalStatus::Posted if !strict_audit => Ok(()),
         JournalStatus::Posted | JournalStatus::Reversed => Err(FinncaError::ImmutableEntry {
             entry_id: entry_id.to_string(),
         }),
     }
 }
 
-/// Validates `entry_date` and enforces `lock_before_date` cutoff when `strict_audit` is enabled.
+/// Validates `entry_date` and enforces the configured closed-period cutoff.
+///
+/// The cutoff applies to every accounting policy so a configured lock date is a real
+/// bookkeeping boundary, not a UI preference. The third parameter is retained for compatibility
+/// with existing callers and does not weaken enforcement.
 ///
 /// # Errors
 ///
 /// Returns [`FinncaError::StorageError`] if a date string is invalid, or
-/// [`FinncaError::LockedPeriod`] if `strict_audit` is enabled and `entry_date < lock_before_date`.
+/// [`FinncaError::LockedPeriod`] if `entry_date < lock_before_date`.
 pub fn ensure_date_unlocked(
     entry_date: &str,
     lock_before_date: Option<&str>,
-    strict_audit: bool,
+    _strict_audit: bool,
 ) -> Result<(), FinncaError> {
     validate_iso_date(entry_date)?;
 
-    if strict_audit && let Some(lock_date) = lock_before_date {
+    if let Some(lock_date) = lock_before_date {
         validate_iso_date(lock_date)?;
         if entry_date < lock_date {
             return Err(FinncaError::LockedPeriod {
@@ -876,6 +917,7 @@ mod tests {
             amount_minor,
             memo: memo.to_string(),
             sort_order,
+            fx_rate_id: None,
         }
     }
 
@@ -1108,6 +1150,27 @@ mod tests {
                 delta_minor: i64::MAX,
             })
         );
+    }
+
+    #[test]
+    fn quick_entry_kind_allows_only_matching_account_roles() {
+        assert!(QuickEntryKind::Expense.allows(AccountType::Asset, AccountType::Expense));
+        assert!(QuickEntryKind::Expense.allows(AccountType::Liability, AccountType::Expense));
+        assert!(QuickEntryKind::Expense.allows(AccountType::Expense, AccountType::Asset));
+        assert!(!QuickEntryKind::Expense.allows(AccountType::Asset, AccountType::Asset));
+        assert!(!QuickEntryKind::Expense.allows(AccountType::Income, AccountType::Expense));
+        assert!(!QuickEntryKind::Expense.allows(AccountType::Expense, AccountType::Income));
+
+        assert!(QuickEntryKind::Income.allows(AccountType::Income, AccountType::Asset));
+        assert!(QuickEntryKind::Income.allows(AccountType::Asset, AccountType::Income));
+        assert!(!QuickEntryKind::Income.allows(AccountType::Expense, AccountType::Asset));
+        assert!(!QuickEntryKind::Income.allows(AccountType::Income, AccountType::Expense));
+
+        assert!(QuickEntryKind::Transfer.allows(AccountType::Asset, AccountType::Equity));
+        assert!(QuickEntryKind::Transfer.allows(AccountType::Liability, AccountType::Asset));
+        assert!(!QuickEntryKind::Transfer.allows(AccountType::Asset, AccountType::Expense));
+        assert!(!QuickEntryKind::Transfer.allows(AccountType::Income, AccountType::Asset));
+        assert!(!QuickEntryKind::Transfer.allows(AccountType::Asset, AccountType::Trading));
     }
 
     #[test]
@@ -1365,6 +1428,7 @@ mod tests {
                     amount_minor: 2_500,
                     memo: "Coffee".to_string(),
                     sort_order: 0,
+                    fx_rate_id: None,
                 },
                 ReversedPosting {
                     account_id: "acc-2".to_string(),
@@ -1372,6 +1436,7 @@ mod tests {
                     amount_minor: -2_500,
                     memo: "Coffee".to_string(),
                     sort_order: 1,
+                    fx_rate_id: None,
                 },
             ]
         );
@@ -1400,30 +1465,33 @@ mod tests {
             Ok(())
         );
         assert_eq!(
-            ensure_entry_mutable(JournalStatus::Posted, false, false, "e2"),
+            ensure_entry_mutable(JournalStatus::Draft, false, false, "e1b"),
             Ok(())
         );
-        assert_eq!(
-            ensure_entry_mutable(JournalStatus::Posted, false, true, "e3"),
-            Err(FinncaError::ImmutableEntry {
-                entry_id: "e3".to_string(),
-            })
-        );
-        assert_eq!(
-            ensure_entry_mutable(JournalStatus::Posted, true, false, "e4"),
-            Err(FinncaError::ImmutableEntry {
-                entry_id: "e4".to_string(),
-            })
-        );
-        assert_eq!(
-            ensure_entry_mutable(JournalStatus::Reversed, false, false, "e5"),
-            Err(FinncaError::ImmutableEntry {
-                entry_id: "e5".to_string(),
-            })
-        );
+        for (status, reconciled, strict, id) in [
+            (JournalStatus::Posted, false, false, "e2"),
+            (JournalStatus::Posted, false, true, "e3"),
+            (JournalStatus::Posted, true, false, "e4"),
+            (JournalStatus::Draft, true, false, "e4b"),
+            (JournalStatus::Reversed, false, false, "e5"),
+        ] {
+            assert_eq!(
+                ensure_entry_mutable(status, reconciled, strict, id),
+                Err(FinncaError::ImmutableEntry {
+                    entry_id: id.to_string(),
+                })
+            );
+        }
 
         assert_eq!(
             ensure_date_unlocked("2026-01-31", Some("2026-02-01"), true),
+            Err(FinncaError::LockedPeriod {
+                entry_date: "2026-01-31".to_string(),
+                lock_before_date: "2026-02-01".to_string(),
+            })
+        );
+        assert_eq!(
+            ensure_date_unlocked("2026-01-31", Some("2026-02-01"), false),
             Err(FinncaError::LockedPeriod {
                 entry_date: "2026-01-31".to_string(),
                 lock_before_date: "2026-02-01".to_string(),
@@ -1434,7 +1502,7 @@ mod tests {
             Ok(())
         );
         assert_eq!(
-            ensure_date_unlocked("2026-01-31", Some("2026-02-01"), false),
+            ensure_date_unlocked("2026-02-01", Some("2026-02-01"), false),
             Ok(())
         );
         assert!(matches!(

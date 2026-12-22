@@ -33,7 +33,7 @@ export function PortabilityPreviewTable({
       </div>
 
       {previewResult.warnings.length > 0 && (
-        <AlertBanner tone="warning" className="px-3 py-2 text-[11px]">
+        <AlertBanner tone="warning" className="px-3 py-2 text-label">
           {previewResult.warnings.join(" · ")}
         </AlertBanner>
       )}
@@ -41,7 +41,7 @@ export function PortabilityPreviewTable({
       <div className="max-h-72 overflow-auto rounded-xs border border-hairline bg-canvas">
         <table className="w-full min-w-[760px] border-collapse text-left text-xs">
           <thead className="sticky top-0 bg-elevated">
-            <tr className="border-b border-hairline font-mono text-[10px] uppercase tracking-wider text-ink-muted">
+            <tr className="border-b border-hairline font-mono text-caption uppercase tracking-wider text-ink-muted">
               <th className="px-[var(--space-cell-x)] py-[var(--space-cell-y)] font-medium">
                 Date
               </th>
@@ -75,7 +75,7 @@ export function PortabilityPreviewTable({
                       {row.payee.trim() || row.description.trim() || "—"}
                     </div>
                     {row.payee.trim() && row.description.trim() && (
-                      <div className="truncate text-[11px] text-ink-muted">{row.description}</div>
+                      <div className="truncate text-label text-ink-muted">{row.description}</div>
                     )}
                   </td>
                   <td
@@ -99,7 +99,7 @@ export function PortabilityPreviewTable({
                     {row.suggestedAccountPath ? (
                       <AccountPathDisplay path={row.suggestedAccountPath} compact />
                     ) : (
-                      <span className="font-mono text-[11px] text-ink-muted">Fallback</span>
+                      <span className="font-mono text-label text-ink-muted">Fallback</span>
                     )}
                   </td>
                   <td className="px-[var(--space-cell-x)] py-[var(--space-cell-y)]">
@@ -109,7 +109,7 @@ export function PortabilityPreviewTable({
                           {row.matchedRuleName}
                         </Badge>
                       ) : (
-                        <span className="text-[11px] text-ink-subtle">—</span>
+                        <span className="text-label text-ink-subtle">—</span>
                       )}
                       {row.suggestedTags.map((tag) => (
                         <Badge key={tag} tone="info" mono size="xs">

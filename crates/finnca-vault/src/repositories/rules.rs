@@ -208,7 +208,8 @@ pub fn delete_rule(conn: &mut Connection, rule_id: &str) -> Result<(), FinncaErr
 
 enum CompiledPattern {
     Regex(Regex),
-    LowerSubstring(String),
+    /// Stored pattern is not a valid regex (corrupted outside the validated write path).
+    Invalid,
 }
 
 struct CompiledRule<'a> {
@@ -232,7 +233,7 @@ impl<'a> CompiledRuleMatcher<'a> {
             .map(|rule| {
                 let pattern = match compile_rule_regex(&rule.match_pattern) {
                     Ok(regex) => CompiledPattern::Regex(regex),
-                    Err(_) => CompiledPattern::LowerSubstring(rule.match_pattern.to_lowercase()),
+                    Err(_) => CompiledPattern::Invalid,
                 };
                 CompiledRule { rule, pattern }
             })
@@ -244,9 +245,6 @@ impl<'a> CompiledRuleMatcher<'a> {
     /// Returns the highest-priority active rule matching `payee` and `description`.
     #[must_use]
     pub fn match_text(&self, payee: &str, description: &str) -> Option<&'a AutomationRuleItem> {
-        let mut payee_lower: Option<String> = None;
-        let mut desc_lower: Option<String> = None;
-
         for entry in &self.rules {
             let matched = match &entry.pattern {
                 CompiledPattern::Regex(regex) => match entry.rule.match_field {
@@ -254,22 +252,7 @@ impl<'a> CompiledRuleMatcher<'a> {
                     RuleMatchField::Description => regex.is_match(description),
                     RuleMatchField::Any => regex.is_match(payee) || regex.is_match(description),
                 },
-                CompiledPattern::LowerSubstring(needle) => match entry.rule.match_field {
-                    RuleMatchField::Payee => payee_lower
-                        .get_or_insert_with(|| payee.to_lowercase())
-                        .contains(needle.as_str()),
-                    RuleMatchField::Description => desc_lower
-                        .get_or_insert_with(|| description.to_lowercase())
-                        .contains(needle.as_str()),
-                    RuleMatchField::Any => {
-                        payee_lower
-                            .get_or_insert_with(|| payee.to_lowercase())
-                            .contains(needle.as_str())
-                            || desc_lower
-                                .get_or_insert_with(|| description.to_lowercase())
-                                .contains(needle.as_str())
-                    }
-                },
+                CompiledPattern::Invalid => false,
             };
             if matched {
                 return Some(entry.rule);

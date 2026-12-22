@@ -199,7 +199,7 @@ export function TagInput({
                 setDraft("");
                 inputRef.current?.focus();
               }}
-              className="inline-flex items-center gap-1 rounded-xs border border-hairline bg-surface px-1.5 py-0.5 font-mono text-[10px] text-ink-muted transition-colors duration-75 hover:border-hairline-strong hover:bg-hover hover:text-ink cursor-pointer"
+              className="inline-flex items-center gap-1 rounded-xs border border-hairline bg-surface px-1.5 py-0.5 font-mono text-caption text-ink-muted transition-colors duration-75 hover:border-hairline-strong hover:bg-hover hover:text-ink cursor-pointer"
             >
               <Plus aria-hidden="true" className="h-2.5 w-2.5 text-accent" />
               <span>{suggestion.name}</span>

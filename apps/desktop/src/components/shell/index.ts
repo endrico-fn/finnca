@@ -1,6 +1,7 @@
 export { AppShell, type AppShellProps } from "./AppShell";
 export { BrandMark, type BrandMarkProps } from "./BrandMark";
 export { CommandPalette, type CommandPaletteProps } from "./CommandPalette";
+export { ErrorBoundary, type ErrorBoundaryProps } from "./ErrorBoundary";
 export { LockCurtain, type LockCurtainProps } from "./LockCurtain";
 export { formatLockReason, SHELL_NAV_ITEMS, type ShellNavItem } from "./navigation";
 export {

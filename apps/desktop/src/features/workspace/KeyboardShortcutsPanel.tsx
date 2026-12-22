@@ -62,10 +62,10 @@ export function KeyboardShortcutsPanel() {
         }
         description="Keyboard-first workspace navigation and rapid ledger entry bindings (use Cmd instead of Ctrl on macOS)."
       />
-      <PanelBody className="space-y-4">
+      <PanelBody className="space-y-[var(--space-section-gap)]">
         {SHORTCUT_GROUPS.map((section) => (
           <div key={section.group} className="space-y-1.5">
-            <h3 className="font-mono text-[10px] font-medium uppercase tracking-[0.08em] text-ink-muted">
+            <h3 className="font-mono text-caption font-medium uppercase tracking-[0.08em] text-ink-muted">
               {section.group}
             </h3>
             <div className="divide-y divide-hairline rounded-xs border border-hairline bg-canvas">
@@ -76,7 +76,7 @@ export function KeyboardShortcutsPanel() {
                 >
                   <div className="min-w-0 flex-1">
                     <span className="font-medium text-ink">{item.action}</span>
-                    <span className="ml-2 font-mono text-[10px] text-ink-muted">
+                    <span className="ml-2 font-mono text-caption text-ink-muted">
                       ({item.context})
                     </span>
                   </div>
@@ -87,9 +87,9 @@ export function KeyboardShortcutsPanel() {
                         className="inline-flex items-center gap-1"
                       >
                         {idx > 0 && (
-                          <span className="font-mono text-[10px] text-ink-subtle">+</span>
+                          <span className="font-mono text-caption text-ink-subtle">+</span>
                         )}
-                        <kbd className="inline-flex h-5 min-w-5 items-center justify-center rounded-xs border border-hairline-strong bg-surface px-1.5 font-mono text-[10px] leading-none text-ink">
+                        <kbd className="inline-flex h-5 min-w-5 items-center justify-center rounded-xs border border-hairline-strong bg-surface px-1.5 font-mono text-caption leading-none text-ink">
                           {keyLabel}
                         </kbd>
                       </span>

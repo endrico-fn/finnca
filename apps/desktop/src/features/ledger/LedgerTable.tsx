@@ -173,7 +173,7 @@ export function LedgerTable({
                   )}
                 </div>
                 {showPayeeSubline && (
-                  <p className="mt-0.5 truncate text-[11px] text-ink-muted">{row.payee}</p>
+                  <p className="mt-0.5 truncate text-label text-ink-muted">{row.payee}</p>
                 )}
               </div>
             );
@@ -217,7 +217,7 @@ export function LedgerTable({
           cell: (info) => {
             const tags = info.row.original.tags;
             if (tags.length === 0) {
-              return <span className="font-mono text-[11px] text-ink-subtle">—</span>;
+              return <span className="font-mono text-label text-ink-subtle">—</span>;
             }
             return (
               <div className="flex flex-wrap items-center gap-1">
@@ -440,7 +440,7 @@ export function LedgerTable({
                       <th
                         key={header.id}
                         className={cn(
-                          "px-2.5 py-2 font-mono text-[10px] font-medium uppercase tracking-wider text-ink-muted select-none",
+                          "px-2.5 py-2 font-mono text-caption font-medium uppercase tracking-wider text-ink-muted select-none",
                           align === "right" && "text-right",
                           align === "center" && "text-center",
                         )}
@@ -523,7 +523,7 @@ export function LedgerTable({
               <Badge tone="accent" mono size="xs">
                 {selectedEntryIds.length} selected
               </Badge>
-              <span className="text-[11px] text-ink-muted">
+              <span className="text-label text-ink-muted">
                 Bulk-post drafts, apply tags, or update statement clearing state
               </span>
             </div>
@@ -599,7 +599,7 @@ export function LedgerTable({
                   disabled={isBulkMutating}
                 />
               </div>
-              <label className="inline-flex cursor-pointer items-center gap-1.5 text-[11px] text-ink-secondary">
+              <label className="inline-flex cursor-pointer items-center gap-1.5 text-label text-ink-secondary">
                 <input
                   type="checkbox"
                   checked={replaceBulkTags}

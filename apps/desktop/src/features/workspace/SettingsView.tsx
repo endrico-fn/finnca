@@ -168,10 +168,10 @@ export function SettingsView() {
     <PageFrame>
       <PageHeader>
         <div>
-          <h1 className="text-[15px] font-semibold leading-tight tracking-tight text-ink">
+          <h1 className="text-title font-semibold leading-tight tracking-tight text-ink">
             Settings
           </h1>
-          <p className="mt-0.5 text-[11px] text-ink-muted">
+          <p className="mt-0.5 text-label text-ink-muted">
             Accounting policy, encrypted vault security, automation rules, data portability, and
             keyboard shortcuts.
           </p>
@@ -209,28 +209,32 @@ export function SettingsView() {
       >
         <PageToolbar innerClassName="overflow-x-auto">
           <TabsList variant="segmented" aria-label="Settings categories" className="h-7 p-0.5">
-            <TabsTrigger value="general" className="h-6 px-2.5 text-[11px]">
+            <TabsTrigger value="general" className="h-6 px-2.5 text-label">
               General & Accounting
             </TabsTrigger>
-            <TabsTrigger value="security" className="h-6 px-2.5 text-[11px]">
+            <TabsTrigger value="security" className="h-6 px-2.5 text-label">
               Security & Vault
             </TabsTrigger>
-            <TabsTrigger value="rules" className="h-6 px-2.5 text-[11px]">
+            <TabsTrigger value="rules" className="h-6 px-2.5 text-label">
               Automation Rules
             </TabsTrigger>
-            <TabsTrigger value="tags" className="h-6 px-2.5 text-[11px]">
+            <TabsTrigger value="tags" className="h-6 px-2.5 text-label">
               Tags & Audit
             </TabsTrigger>
-            <TabsTrigger value="portability" className="h-6 px-2.5 text-[11px]">
+            <TabsTrigger value="portability" className="h-6 px-2.5 text-label">
               Data & Portability
             </TabsTrigger>
-            <TabsTrigger value="interface" className="h-6 px-2.5 text-[11px]">
+            <TabsTrigger value="interface" className="h-6 px-2.5 text-label">
               Interface & Shortcuts
             </TabsTrigger>
           </TabsList>
         </PageToolbar>
 
-        <PageBody scroll="panel" maxWidthClassName="max-w-5xl" innerClassName="space-y-4">
+        <PageBody
+          scroll="panel"
+          maxWidthClassName="max-w-5xl"
+          innerClassName="space-y-[var(--space-section-gap)]"
+        >
           {settingsQuery.isError && (
             <AlertBanner
               tone="negative"
@@ -279,7 +283,7 @@ export function SettingsView() {
             <AutomationRulesPanel />
           </TabsContent>
 
-          <TabsContent value="tags" className="mt-0 space-y-4">
+          <TabsContent value="tags" className="mt-0 space-y-[var(--space-section-gap)]">
             <TagManagerPanel />
             <AuditLogPanel />
           </TabsContent>

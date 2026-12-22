@@ -14,6 +14,8 @@ use uuid::Uuid;
 
 use crate::settings::{VaultSettings, load_settings};
 
+use super::super::audit::record_audit_event;
+
 use super::super::{
     CurrencyMeta, account_type_from_str, checked_add_i64, checked_sub_i64, escape_like_pattern,
     last_day_of_month, load_active_fx_graph, lookup_currency, map_sqlite_error, normalize_optional,
@@ -143,6 +145,7 @@ struct StoredBudgetRow {
     rollover: bool,
     is_active: bool,
     start_date: Option<String>,
+    created_at: String,
 }
 
 /// Lists all budgets with utilization, rollover carry, and threshold status computed as of `as_of_date`.
@@ -213,66 +216,14 @@ pub fn upsert_budget(
         None => None,
     };
 
-    let budget_id = {
-        let tx = conn
-            .transaction_with_behavior(TransactionBehavior::Immediate)
-            .map_err(|err| map_sqlite_error("failed to start upsert_budget transaction", &err))?;
-
-        let id = if let Some(existing_id) = normalize_optional(input.id.as_deref()) {
-            let affected = tx
-                .execute(
-                    "UPDATE budgets
-                     SET account_path_prefix = ?1,
-                         currency_code = ?2,
-                         limit_minor = ?3,
-                         period_type = ?4,
-                         rollover = ?5,
-                         is_active = ?6,
-                         start_date = ?7
-                     WHERE id = ?8",
-                    params![
-                        prefix,
-                        currency.code,
-                        limit_minor,
-                        input.period_type.as_str(),
-                        i64::from(input.rollover),
-                        i64::from(input.is_active),
-                        start_date,
-                        existing_id,
-                    ],
-                )
-                .map_err(|err| map_sqlite_error("failed to update budget", &err))?;
-            if affected == 0 {
-                return Err(FinncaError::StorageError {
-                    message: format!("Budget not found: {existing_id}"),
-                });
-            }
-            existing_id.to_string()
-        } else {
-            let new_id = Uuid::now_v7().to_string();
-            tx.execute(
-                "INSERT INTO budgets
-                    (id, account_path_prefix, currency_code, limit_minor, period_type, rollover, is_active, start_date)
-                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)",
-                params![
-                    new_id,
-                    prefix,
-                    currency.code,
-                    limit_minor,
-                    input.period_type.as_str(),
-                    i64::from(input.rollover),
-                    i64::from(input.is_active),
-                    start_date,
-                ],
-            )
-            .map_err(|err| map_sqlite_error("failed to insert budget", &err))?;
-            new_id
-        };
-
-        tx.commit()
-            .map_err(|err| map_sqlite_error("failed to commit upsert_budget transaction", &err))?;
-        id
-    };
+    let budget_id = persist_budget(
+        conn,
+        &input,
+        &prefix,
+        &currency.code,
+        limit_minor,
+        start_date.as_deref(),
+    )?;
 
     let all = list_budgets(conn, None)?;
     all.into_iter()
@@ -288,7 +239,11 @@ pub fn upsert_budget(
 ///
 /// Returns [`FinncaError::StorageError`] if `budget_id` does not exist or deletion fails.
 pub fn delete_budget(conn: &mut Connection, budget_id: &str) -> Result<(), FinncaError> {
-    let affected = conn
+    let tx = conn
+        .transaction_with_behavior(TransactionBehavior::Immediate)
+        .map_err(|err| map_sqlite_error("failed to start delete_budget transaction", &err))?;
+    let before = load_budget_audit_snapshot(&tx, budget_id)?;
+    let affected = tx
         .execute("DELETE FROM budgets WHERE id = ?1", params![budget_id])
         .map_err(|err| map_sqlite_error("failed to delete budget", &err))?;
     if affected == 0 {
@@ -296,7 +251,194 @@ pub fn delete_budget(conn: &mut Connection, budget_id: &str) -> Result<(), Finnc
             message: format!("Budget not found: {budget_id}"),
         });
     }
+    record_audit_event(
+        &tx,
+        "budget.delete",
+        "budget",
+        budget_id,
+        &format!("Deleted budget '{budget_id}'"),
+        Some(&before),
+        None,
+        None,
+    )?;
+    tx.commit()
+        .map_err(|err| map_sqlite_error("failed to commit delete_budget transaction", &err))?;
     Ok(())
+}
+
+fn persist_budget(
+    conn: &mut Connection,
+    input: &UpsertBudgetInput,
+    prefix: &str,
+    currency_code: &str,
+    limit_minor: i64,
+    start_date: Option<&str>,
+) -> Result<String, FinncaError> {
+    let budget_id = {
+        let tx = conn
+            .transaction_with_behavior(TransactionBehavior::Immediate)
+            .map_err(|err| map_sqlite_error("failed to start upsert_budget transaction", &err))?;
+
+        let id = if let Some(existing_id) = normalize_optional(input.id.as_deref()) {
+            let before = load_budget_audit_snapshot(&tx, existing_id)?;
+            let affected = tx
+                .execute(
+                    "UPDATE budgets
+                     SET account_path_prefix = ?1,
+                         currency_code = ?2,
+                         limit_minor = ?3,
+                         period_type = ?4,
+                         rollover = ?5,
+                         is_active = ?6,
+                         start_date = ?7
+                     WHERE id = ?8",
+                    params![
+                        prefix,
+                        currency_code,
+                        limit_minor,
+                        input.period_type.as_str(),
+                        i64::from(input.rollover),
+                        i64::from(input.is_active),
+                        start_date,
+                        existing_id,
+                    ],
+                )
+                .map_err(|err| map_sqlite_error("failed to update budget", &err))?;
+            if affected == 0 {
+                return Err(FinncaError::StorageError {
+                    message: format!("Budget not found: {existing_id}"),
+                });
+            }
+            record_audit_event(
+                &tx,
+                "budget.update",
+                "budget",
+                existing_id,
+                &format!("Updated budget '{existing_id}' for '{prefix}'"),
+                Some(&before),
+                Some(&budget_audit_snapshot(&BudgetAuditFields {
+                    id: existing_id,
+                    prefix,
+                    currency_code,
+                    limit_minor,
+                    period_type: input.period_type,
+                    rollover: input.rollover,
+                    is_active: input.is_active,
+                    start_date,
+                })),
+                None,
+            )?;
+            existing_id.to_string()
+        } else {
+            let new_id = Uuid::now_v7().to_string();
+            tx.execute(
+                "INSERT INTO budgets
+                    (id, account_path_prefix, currency_code, limit_minor, period_type, rollover, is_active, start_date)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)",
+                params![
+                    new_id,
+                    prefix,
+                    currency_code,
+                    limit_minor,
+                    input.period_type.as_str(),
+                    i64::from(input.rollover),
+                    i64::from(input.is_active),
+                    start_date,
+                ],
+            )
+            .map_err(|err| map_sqlite_error("failed to insert budget", &err))?;
+            record_audit_event(
+                &tx,
+                "budget.create",
+                "budget",
+                &new_id,
+                &format!("Created budget '{new_id}' for '{prefix}'"),
+                None,
+                Some(&budget_audit_snapshot(&BudgetAuditFields {
+                    id: &new_id,
+                    prefix,
+                    currency_code,
+                    limit_minor,
+                    period_type: input.period_type,
+                    rollover: input.rollover,
+                    is_active: input.is_active,
+                    start_date,
+                })),
+                None,
+            )?;
+            new_id
+        };
+
+        tx.commit()
+            .map_err(|err| map_sqlite_error("failed to commit upsert_budget transaction", &err))?;
+        id
+    };
+    Ok(budget_id)
+}
+
+struct BudgetAuditFields<'a> {
+    id: &'a str,
+    prefix: &'a str,
+    currency_code: &'a str,
+    limit_minor: i64,
+    period_type: BudgetPeriod,
+    rollover: bool,
+    is_active: bool,
+    start_date: Option<&'a str>,
+}
+
+fn budget_audit_snapshot(fields: &BudgetAuditFields<'_>) -> serde_json::Value {
+    serde_json::json!({
+        "id": fields.id,
+        "accountPathPrefix": fields.prefix,
+        "currencyCode": fields.currency_code,
+        "limitMinor": fields.limit_minor,
+        "periodType": fields.period_type.as_str(),
+        "rollover": fields.rollover,
+        "isActive": fields.is_active,
+        "startDate": fields.start_date,
+    })
+}
+
+type BudgetAuditRow = (String, String, i64, String, i64, i64, Option<String>);
+
+fn load_budget_audit_snapshot(
+    conn: &Connection,
+    budget_id: &str,
+) -> Result<serde_json::Value, FinncaError> {
+    let row: Option<BudgetAuditRow> = conn
+        .query_row(
+            "SELECT account_path_prefix, currency_code, limit_minor, period_type,
+                    rollover, is_active, start_date
+             FROM budgets WHERE id = ?1",
+            params![budget_id],
+            |row| {
+                Ok((
+                    row.get(0)?,
+                    row.get(1)?,
+                    row.get(2)?,
+                    row.get(3)?,
+                    row.get(4)?,
+                    row.get(5)?,
+                    row.get(6)?,
+                ))
+            },
+        )
+        .optional()
+        .map_err(|err| map_sqlite_error("failed to load budget audit snapshot", &err))?;
+    let Some((prefix, ccy, limit, period_raw, rollover, active, start_date)) = row else {
+        return Ok(serde_json::json!({ "id": budget_id, "missing": true }));
+    };
+    Ok(serde_json::json!({
+        "id": budget_id,
+        "accountPathPrefix": prefix,
+        "currencyCode": ccy,
+        "limitMinor": limit,
+        "periodType": period_raw,
+        "rollover": rollover != 0,
+        "isActive": active != 0,
+        "startDate": start_date,
+    }))
 }
 
 fn validate_budget_prefix(raw: &str) -> Result<String, FinncaError> {
@@ -332,7 +474,8 @@ fn load_stored_budgets(conn: &Connection) -> Result<Vec<StoredBudgetRow>, Finnca
     let mut stmt = conn
         .prepare(
             "SELECT b.id, b.account_path_prefix, b.currency_code, c.symbol, c.exponent,
-                    b.limit_minor, b.period_type, b.rollover, b.is_active, b.start_date
+                    b.limit_minor, b.period_type, b.rollover, b.is_active, b.start_date,
+                    COALESCE(b.created_at, '')
              FROM budgets b
              JOIN currencies c ON c.code = b.currency_code
              ORDER BY b.is_active DESC, b.account_path_prefix ASC, b.currency_code ASC, b.id ASC",
@@ -352,6 +495,7 @@ fn load_stored_budgets(conn: &Connection) -> Result<Vec<StoredBudgetRow>, Finnca
                 row.get::<_, i64>(7)?,
                 row.get::<_, i64>(8)?,
                 row.get::<_, Option<String>>(9)?,
+                row.get::<_, String>(10)?,
             ))
         })
         .map_err(|err| map_sqlite_error("failed to execute budgets query", &err))?;
@@ -369,6 +513,7 @@ fn load_stored_budgets(conn: &Connection) -> Result<Vec<StoredBudgetRow>, Finnca
             rollover_i64,
             is_active_i64,
             start_date,
+            created_at,
         ) = row_res.map_err(|err| map_sqlite_error("failed to read budget row", &err))?;
         let exponent = parse_exponent_i64(&currency_code, exp_i64)?;
         let period_type = BudgetPeriod::from_str_db(&period_raw)?;
@@ -383,6 +528,7 @@ fn load_stored_budgets(conn: &Connection) -> Result<Vec<StoredBudgetRow>, Finnca
             rollover: rollover_i64 != 0,
             is_active: is_active_i64 != 0,
             start_date,
+            created_at,
         });
     }
     Ok(out)
@@ -443,13 +589,26 @@ fn evaluate_budget_row(
         )?
     };
 
+    // Rollover never reaches back before the budget existed when evaluating a
+    // period at or after its creation; retrospective evaluation keeps history.
+    let as_of_str = as_of.format("%Y-%m-%d").to_string();
+    let created_floor = row
+        .created_at
+        .get(0..10)
+        .filter(|created| *created <= as_of_str.as_str());
+    let rollover_start = match (row.start_date.as_deref(), created_floor) {
+        (Some(start), Some(created)) => Some(if start >= created { start } else { created }),
+        (Some(start), None) => Some(start),
+        (None, Some(created)) => Some(created),
+        (None, None) => None,
+    };
     let rollover_carry_minor = compute_cumulative_rollover_carry(
         conn,
         row,
         &budget_meta,
         &settings.base_currency,
         graph,
-        effective_start_str,
+        rollover_start.or(effective_start_str),
         win_start,
         win_end,
         months_step,

@@ -114,10 +114,10 @@ export function BudgetsTabPanel({
   const navigationPeriod = budgets[0]?.periodType ?? "Monthly";
 
   return (
-    <div className="space-y-4">
+    <div className="space-y-[var(--space-section-gap)]">
       <div className="flex flex-wrap items-center justify-between gap-2 rounded-xs border border-hairline bg-surface px-3 py-2">
         <div className="flex items-center gap-2 text-xs">
-          <span className="font-mono text-[10px] uppercase tracking-wider text-ink-muted">
+          <span className="font-mono text-caption uppercase tracking-wider text-ink-muted">
             Evaluation Date
           </span>
           <span className="font-mono font-medium text-ink tabular-nums">
@@ -164,7 +164,7 @@ export function BudgetsTabPanel({
         </div>
       </div>
 
-      <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
+      <div className="grid grid-cols-2 gap-[var(--space-section-gap)] sm:grid-cols-4">
         <KpiCard label="Active Budgets" value={budgetCounts.active} />
         <KpiCard label="On Track" value={budgetCounts.onTrack} valueClassName="text-accent" />
         <KpiCard label="Near Limit" value={budgetCounts.nearLimit} valueClassName="text-warning" />
@@ -184,7 +184,7 @@ export function BudgetsTabPanel({
           <PanelBody className="flex flex-col items-center justify-center py-12 text-center">
             <Target aria-hidden="true" className="mb-2.5 h-5 w-5 text-accent" strokeWidth={1.5} />
             <p className="text-xs font-medium text-ink">No path budgets configured</p>
-            <p className="mt-1 max-w-md text-[11px] leading-relaxed text-ink-muted">
+            <p className="mt-1 max-w-md text-label leading-relaxed text-ink-muted">
               Attach spending targets to any colon-delimited expense prefix such as{" "}
               <span className="font-mono text-ink-secondary">Expenses:Living</span> or{" "}
               <span className="font-mono text-ink-secondary">Expenses:Operations:Cloud</span>.
@@ -202,7 +202,7 @@ export function BudgetsTabPanel({
           </PanelBody>
         </Panel>
       ) : (
-        <div className="grid grid-cols-1 gap-3 lg:grid-cols-2">
+        <div className="grid grid-cols-1 gap-[var(--space-section-gap)] lg:grid-cols-2">
           {budgets.map((budget) => {
             const statusMeta = BUDGET_STATUS_META[budget.status];
             const rawPct = Number(budget.usedPct);
@@ -311,7 +311,7 @@ export function BudgetsTabPanel({
 
                   <div className="grid grid-cols-3 gap-2 border-t border-hairline pt-2.5">
                     <div>
-                      <div className="font-mono text-[10px] uppercase tracking-wider text-ink-muted">
+                      <div className="font-mono text-caption uppercase tracking-wider text-ink-muted">
                         {isTargetSurplusType ? "Target Gap" : "Remaining"}
                       </div>
                       <div
@@ -331,7 +331,7 @@ export function BudgetsTabPanel({
                     </div>
 
                     <div>
-                      <div className="font-mono text-[10px] uppercase tracking-wider text-ink-muted">
+                      <div className="font-mono text-caption uppercase tracking-wider text-ink-muted">
                         {isTargetSurplusType ? "Daily Target Pace" : "Daily Safe Spend"}
                       </div>
                       <div className="mt-0.5 font-mono text-xs font-medium text-ink tabular-nums">
@@ -345,10 +345,10 @@ export function BudgetsTabPanel({
                     </div>
 
                     <div className="text-right">
-                      <div className="font-mono text-[10px] uppercase tracking-wider text-ink-muted">
+                      <div className="font-mono text-caption uppercase tracking-wider text-ink-muted">
                         Window
                       </div>
-                      <div className="mt-0.5 font-mono text-[11px] text-ink-secondary tabular-nums">
+                      <div className="mt-0.5 font-mono text-label text-ink-secondary tabular-nums">
                         {formatDisplayDate(budget.periodStart, dateFormat)} →{" "}
                         {formatDisplayDate(budget.periodEnd, dateFormat)}
                       </div>

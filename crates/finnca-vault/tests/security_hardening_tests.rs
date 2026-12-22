@@ -147,6 +147,106 @@ fn failed_unlock_enforces_progressive_cooldown() -> Result<(), Box<dyn std::erro
 }
 
 #[test]
+fn export_destination_cannot_overwrite_the_active_vault_file()
+-> Result<(), Box<dyn std::error::Error>> {
+    let dir = tempdir()?;
+    let mut manager =
+        VaultManager::with_kdf_params(dir.path().to_path_buf(), common::fast_test_kdf())?;
+    let session = manager.create_vault(CreateVaultInput {
+        name: "Export Guard Vault".to_string(),
+        password: "ExportGuard!2026".to_string(),
+        confirm_password: "ExportGuard!2026".to_string(),
+        base_currency: "USD".to_string(),
+        template: StarterTemplate::StandardUniversal,
+        custom_dir: None,
+    })?;
+
+    let vault_path = std::path::PathBuf::from(&session.file_path);
+
+    for err in [
+        manager
+            .export_ledger(ExportFormat::Csv, &vault_path, |_| {})
+            .unwrap_err(),
+        manager
+            .export_ledger_range(ExportFormat::Json, &vault_path, None, None, |_| {})
+            .unwrap_err(),
+    ] {
+        assert!(matches!(
+            err,
+            FinncaError::StorageError { ref message }
+                if message.contains("cannot overwrite the active vault")
+        ));
+    }
+
+    // The encrypted vault must remain intact and unlockable.
+    let original_len = std::fs::metadata(&vault_path)?.len();
+    assert!(original_len > 64);
+    manager.lock_vault();
+    manager.unlock_vault(&session.vault_id, "ExportGuard!2026")?;
+    Ok(())
+}
+
+#[test]
+fn idempotency_key_replay_returns_original_entry_and_rejects_a_different_request()
+-> Result<(), Box<dyn std::error::Error>> {
+    let dir = tempdir()?;
+    let mut manager =
+        VaultManager::with_kdf_params(dir.path().to_path_buf(), common::fast_test_kdf())?;
+    manager.create_vault(CreateVaultInput {
+        name: "Idempotency Vault".to_string(),
+        password: "Idempotency!2026".to_string(),
+        confirm_password: "Idempotency!2026".to_string(),
+        base_currency: "USD".to_string(),
+        template: StarterTemplate::StandardUniversal,
+        custom_dir: None,
+    })?;
+
+    let accounts = manager.list_accounts(&AccountFilter::default())?;
+    let cash = accounts
+        .iter()
+        .find(|a| a.path == "Assets:Cash")
+        .unwrap()
+        .id
+        .clone();
+    let dining = accounts
+        .iter()
+        .find(|a| a.path == "Expenses:Food")
+        .unwrap()
+        .id
+        .clone();
+
+    let mut input = CreateQuickEntryInput {
+        kind: QuickEntryKind::Expense,
+        entry_date: "2026-05-01".to_string(),
+        description: "Idempotent lunch".to_string(),
+        payee: "Cafe".to_string(),
+        from_account_id: cash,
+        to_account_id: dining,
+        amount_expression: "10.00".to_string(),
+        currency_code: None,
+        target_amount_expression: None,
+        fx_rate_decimal: None,
+        tags: Vec::new(),
+        save_as_draft: false,
+        reference_no: None,
+        idempotency_key: Some("lunch-2026-05-01".to_string()),
+    };
+
+    let first = manager.create_quick_entry(input.clone())?;
+    let replay = manager.create_quick_entry(input.clone())?;
+    assert_eq!(first.id, replay.id);
+
+    input.amount_expression = "20.00".to_string();
+    let conflict = manager.create_quick_entry(input);
+    assert!(matches!(
+        conflict,
+        Err(FinncaError::StorageError { ref message })
+            if message.contains("already used for a different request")
+    ));
+    Ok(())
+}
+
+#[test]
 fn export_handles_more_than_five_hundred_tagged_entries() -> Result<(), Box<dyn std::error::Error>>
 {
     let dir = tempdir()?;

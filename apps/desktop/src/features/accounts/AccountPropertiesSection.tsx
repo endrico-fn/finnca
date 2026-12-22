@@ -8,12 +8,18 @@ import {
   FieldError,
   FieldLabel,
   Input,
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
   Tooltip,
   TooltipContent,
   TooltipProvider,
   TooltipTrigger,
 } from "@/components/ui";
-import { type AccountListItem, commands } from "@/lib/bindings";
+import type { AccountListItem, CashFlowActivity } from "@/lib/bindings";
+import { commands } from "@/lib/bindings";
 import {
   currenciesCatalogQueryKey,
   fetchCurrenciesFromIpc,
@@ -23,7 +29,12 @@ import { formatFinncaError } from "@/lib/format";
 import { queryClient } from "@/lib/queryClient";
 import { useSessionStore } from "@/stores/sessionStore";
 import { useUiStore } from "@/stores/uiStore";
-import { getAccountTypeMeta, validateAccountPathInput } from "./accountMeta";
+import {
+  CASH_FLOW_ACTIVITIES,
+  formatCashEquivalentChoice,
+  getAccountTypeMeta,
+  validateAccountPathInput,
+} from "./accountMeta";
 import { ACCOUNTS_QUERY_KEY } from "./queryKeys";
 
 export interface AccountPropertiesSectionProps {
@@ -46,6 +57,10 @@ export function AccountPropertiesSection({
   const [editDescription, setEditDescription] = useState(account.description);
   const [editPlaceholder, setEditPlaceholder] = useState(account.isPlaceholder);
   const [editCurrency, setEditCurrency] = useState(account.currencyCode ?? "");
+  const [editCashFlowActivity, setEditCashFlowActivity] = useState<CashFlowActivity>(
+    account.cashFlowActivity,
+  );
+  const [editCashEquivalent, setEditCashEquivalent] = useState(account.isCashEquivalent);
   const [cascadeArchiveChildren, setCascadeArchiveChildren] = useState(true);
   const [editError, setEditError] = useState<string | null>(null);
   const [isSaving, setIsSaving] = useState(false);
@@ -78,6 +93,8 @@ export function AccountPropertiesSection({
     description: string;
     isPlaceholder: boolean;
     currencyCode: string;
+    cashFlowActivity: CashFlowActivity;
+    isCashEquivalent: boolean;
   } | null>(null);
   const hasLocalDraftRef = useRef(false);
 
@@ -91,12 +108,16 @@ export function AccountPropertiesSection({
         description: account.description,
         isPlaceholder: account.isPlaceholder,
         currencyCode: currentCcy,
+        cashFlowActivity: account.cashFlowActivity,
+        isCashEquivalent: account.isCashEquivalent,
       };
       hasLocalDraftRef.current = false;
       setEditPath(account.path);
       setEditDescription(account.description);
       setEditPlaceholder(account.isPlaceholder);
       setEditCurrency(currentCcy);
+      setEditCashFlowActivity(account.cashFlowActivity);
+      setEditCashEquivalent(account.isCashEquivalent);
       setCascadeArchiveChildren(true);
       setEditError(null);
       return;
@@ -107,7 +128,9 @@ export function AccountPropertiesSection({
       (prev.path !== account.path ||
         prev.description !== account.description ||
         prev.isPlaceholder !== account.isPlaceholder ||
-        prev.currencyCode !== currentCcy)
+        prev.currencyCode !== currentCcy ||
+        prev.cashFlowActivity !== account.cashFlowActivity ||
+        prev.isCashEquivalent !== account.isCashEquivalent)
     ) {
       lastSyncedRef.current = {
         id: account.id,
@@ -115,14 +138,26 @@ export function AccountPropertiesSection({
         description: account.description,
         isPlaceholder: account.isPlaceholder,
         currencyCode: currentCcy,
+        cashFlowActivity: account.cashFlowActivity,
+        isCashEquivalent: account.isCashEquivalent,
       };
       setEditPath(account.path);
       setEditDescription(account.description);
       setEditPlaceholder(account.isPlaceholder);
       setEditCurrency(currentCcy);
+      setEditCashFlowActivity(account.cashFlowActivity);
+      setEditCashEquivalent(account.isCashEquivalent);
       setEditError(null);
     }
-  }, [account.currencyCode, account.description, account.id, account.isPlaceholder, account.path]);
+  }, [
+    account.cashFlowActivity,
+    account.currencyCode,
+    account.description,
+    account.id,
+    account.isCashEquivalent,
+    account.isPlaceholder,
+    account.path,
+  ]);
 
   const typeMeta = getAccountTypeMeta(account.accountType);
   const isDirty = useMemo(
@@ -130,12 +165,18 @@ export function AccountPropertiesSection({
       editPath.trim() !== account.path ||
       editDescription.trim() !== account.description ||
       editPlaceholder !== account.isPlaceholder ||
-      editCurrency !== (account.currencyCode ?? ""),
+      editCurrency !== (account.currencyCode ?? "") ||
+      editCashFlowActivity !== account.cashFlowActivity ||
+      editCashEquivalent !== account.isCashEquivalent,
     [
+      account.cashFlowActivity,
       account.currencyCode,
       account.description,
+      account.isCashEquivalent,
       account.isPlaceholder,
       account.path,
+      editCashEquivalent,
+      editCashFlowActivity,
       editCurrency,
       editDescription,
       editPath,
@@ -181,6 +222,12 @@ export function AccountPropertiesSection({
         description: editDescription.trim(),
         isPlaceholder: editPlaceholder,
         currencyCode: currencyChanged ? editCurrency.trim() : null,
+        cashFlowActivity:
+          editCashFlowActivity === account.cashFlowActivity ? null : editCashFlowActivity,
+        isCashEquivalent:
+          account.accountType === "Asset" && editCashEquivalent !== account.isCashEquivalent
+            ? editCashEquivalent
+            : null,
         cascadeChildren: true,
       });
 
@@ -195,12 +242,16 @@ export function AccountPropertiesSection({
         description: result.data.description,
         isPlaceholder: result.data.isPlaceholder,
         currencyCode: result.data.currencyCode ?? "",
+        cashFlowActivity: result.data.cashFlowActivity,
+        isCashEquivalent: result.data.isCashEquivalent,
       };
       hasLocalDraftRef.current = false;
       setEditPath(result.data.path);
       setEditDescription(result.data.description);
       setEditPlaceholder(result.data.isPlaceholder);
       setEditCurrency(result.data.currencyCode ?? "");
+      setEditCashFlowActivity(result.data.cashFlowActivity);
+      setEditCashEquivalent(result.data.isCashEquivalent);
 
       await queryClient.invalidateQueries({ queryKey: ACCOUNTS_QUERY_KEY });
       pushToast({
@@ -240,12 +291,16 @@ export function AccountPropertiesSection({
         description: result.data.description,
         isPlaceholder: result.data.isPlaceholder,
         currencyCode: result.data.currencyCode ?? "",
+        cashFlowActivity: result.data.cashFlowActivity,
+        isCashEquivalent: result.data.isCashEquivalent,
       };
       hasLocalDraftRef.current = false;
       setEditPath(result.data.path);
       setEditDescription(result.data.description);
       setEditPlaceholder(result.data.isPlaceholder);
       setEditCurrency(result.data.currencyCode ?? "");
+      setEditCashFlowActivity(result.data.cashFlowActivity);
+      setEditCashEquivalent(result.data.isCashEquivalent);
 
       await queryClient.invalidateQueries({ queryKey: ACCOUNTS_QUERY_KEY });
       pushToast({
@@ -297,7 +352,7 @@ export function AccountPropertiesSection({
   return (
     <section className="space-y-3">
       <div className="flex items-center justify-between gap-2">
-        <h3 className="font-mono text-[10px] font-medium uppercase tracking-wider text-ink-muted">
+        <h3 className="font-mono text-caption font-medium uppercase tracking-wider text-ink-muted">
           Account Properties
         </h3>
         {account.isSystem && (
@@ -309,7 +364,7 @@ export function AccountPropertiesSection({
       </div>
 
       {account.isSystem && (
-        <p className="rounded-xs border border-hairline bg-canvas px-2.5 py-2 text-[11px] text-ink-muted">
+        <p className="rounded-xs border border-hairline bg-canvas px-2.5 py-2 text-label text-ink-muted">
           System-managed FX clearing accounts cannot be renamed or archived.
         </p>
       )}
@@ -336,7 +391,7 @@ export function AccountPropertiesSection({
             disabled={account.isSystem || isSaving}
           />
           {account.childCount > 0 && editPath.trim() !== account.path && (
-            <p className="text-[11px] text-accent">
+            <p className="text-label text-accent">
               Renaming cascades to {account.childCount} descendant subaccount(s) and matching
               budgets.
             </p>
@@ -366,7 +421,7 @@ export function AccountPropertiesSection({
             />
             <span className="min-w-0 flex-1">
               <span className="block font-medium text-ink">Group / Placeholder account</span>
-              <span className="block text-[11px] text-ink-muted">
+              <span className="block text-label text-ink-muted">
                 {canTogglePlaceholder
                   ? "Aggregates child subaccount balances without accepting direct postings."
                   : "Locked because direct postings already exist on this account."}
@@ -402,7 +457,7 @@ export function AccountPropertiesSection({
               <span className="font-mono text-ink-secondary">
                 {account.currencyCode ?? (account.isPlaceholder ? "GROUP" : "MULTI")}
               </span>
-              <span className="inline-flex items-center gap-1 text-[11px]">
+              <span className="inline-flex items-center gap-1 text-label">
                 <Lock aria-hidden="true" className="h-3 w-3" />
                 <span>
                   {account.isSystem ? "System fixed" : `${account.postingCount} posting(s)`}
@@ -428,8 +483,65 @@ export function AccountPropertiesSection({
           />
         </div>
 
+        <div className="space-y-3 rounded-xs border border-hairline bg-canvas/60 px-2.5 py-2.5">
+          <span className="block font-mono text-caption font-medium uppercase tracking-wider text-ink-muted">
+            Classification
+          </span>
+          <div className="space-y-1.5">
+            <FieldLabel htmlFor="inspector-cash-flow-activity" hint="Cash flow statement bucket">
+              Cash Flow Activity
+            </FieldLabel>
+            <Select
+              value={editCashFlowActivity}
+              onValueChange={(value) => {
+                hasLocalDraftRef.current = true;
+                setEditCashFlowActivity(value as CashFlowActivity);
+                setEditError(null);
+              }}
+              disabled={account.isSystem || isSaving}
+            >
+              <SelectTrigger id="inspector-cash-flow-activity" aria-label="Cash flow activity">
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                {CASH_FLOW_ACTIVITIES.map((item) => (
+                  <SelectItem key={item.value} value={item.value}>
+                    <span>{item.label}</span>
+                    <span className="ml-2 text-label text-ink-muted">· {item.hint}</span>
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+          </div>
+
+          {account.accountType === "Asset" && (
+            <div className="space-y-1.5">
+              <FieldLabel htmlFor="inspector-cash-equivalent" hint="Liquidity and runway">
+                Cash Equivalent
+              </FieldLabel>
+              <Select
+                value={formatCashEquivalentChoice(editCashEquivalent)}
+                onValueChange={(value) => {
+                  hasLocalDraftRef.current = true;
+                  setEditCashEquivalent(value === "cash");
+                  setEditError(null);
+                }}
+                disabled={account.isSystem || isSaving}
+              >
+                <SelectTrigger id="inspector-cash-equivalent" aria-label="Cash equivalent">
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value={formatCashEquivalentChoice(true)}>Cash equivalent</SelectItem>
+                  <SelectItem value={formatCashEquivalentChoice(false)}>Non-cash asset</SelectItem>
+                </SelectContent>
+              </Select>
+            </div>
+          )}
+        </div>
+
         {account.childCount > 0 && !account.isSystem && (
-          <label className="flex cursor-pointer items-center gap-2 text-[11px] text-ink-secondary">
+          <label className="flex cursor-pointer items-center gap-2 text-label text-ink-secondary">
             <input
               type="checkbox"
               checked={cascadeArchiveChildren}

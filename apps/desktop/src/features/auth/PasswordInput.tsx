@@ -76,7 +76,7 @@ export function PasswordStrengthMeter({ password, className }: PasswordStrengthM
         })}
       </div>
 
-      <div className="flex items-center justify-between gap-2 text-[11px]">
+      <div className="flex items-center justify-between gap-2 text-label">
         <span className={cn("font-mono font-medium", STRENGTH_TEXT_TONES[strength.score])}>
           {strength.label}
         </span>

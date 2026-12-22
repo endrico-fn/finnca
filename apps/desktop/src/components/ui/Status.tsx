@@ -3,7 +3,7 @@ import type { HTMLAttributes, Ref } from "react";
 import { cn } from "@/lib/cn";
 
 const statusLabelVariants = cva(
-  "inline-flex items-center gap-1.5 whitespace-nowrap select-none font-mono text-[10px] font-medium uppercase tracking-[0.06em] tabular-nums",
+  "inline-flex items-center gap-1.5 whitespace-nowrap select-none font-mono text-caption font-medium uppercase tracking-[0.06em] tabular-nums",
   {
     variants: {
       tone: {

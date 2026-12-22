@@ -25,7 +25,7 @@ export function ReconcileCandidatesList({
   return (
     <div className="overflow-hidden rounded-xs border border-hairline bg-canvas">
       <div className="flex items-center justify-between gap-2 border-b border-hairline bg-elevated px-3 py-2">
-        <span className="font-mono text-[10px] font-medium uppercase tracking-wider text-ink-muted">
+        <span className="font-mono text-caption font-medium uppercase tracking-wider text-ink-muted">
           Candidate Postings ({candidatePostings.length})
         </span>
         {candidatePostings.length > 0 && (
@@ -67,12 +67,12 @@ export function ReconcileCandidatesList({
                     aria-label={`Select posting ${posting.entryDate} ${title}`}
                     className="h-3.5 w-3.5 rounded-xs border-hairline-strong bg-surface accent-accent"
                   />
-                  <span className="shrink-0 font-mono text-[11px] text-ink-muted tabular-nums">
+                  <span className="shrink-0 font-mono text-label text-ink-muted tabular-nums">
                     {posting.entryDate}
                   </span>
                   <span className="min-w-0 flex-1 truncate font-medium text-ink">{title}</span>
                   {posting.payee.trim() && posting.payee.trim() !== title && (
-                    <span className="hidden truncate text-[11px] text-ink-muted sm:inline">
+                    <span className="hidden truncate text-label text-ink-muted sm:inline">
                       {posting.payee}
                     </span>
                   )}

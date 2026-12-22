@@ -39,7 +39,7 @@ export function VaultDeleteForm({
       noValidate
       className="mt-3 space-y-3 border-t border-hairline pt-3"
     >
-      <div className="flex items-start gap-2 rounded-xs border border-negative-border bg-negative-subtle px-2.5 py-2 text-[11px] text-negative">
+      <div className="flex items-start gap-2 rounded-xs border border-negative-border bg-negative-subtle px-2.5 py-2 text-label text-negative">
         <AlertTriangle aria-hidden="true" className="mt-0.5 h-3.5 w-3.5 shrink-0" />
         <span>
           Permanent deletion removes the encrypted `.finnca` file from disk. Enter the master

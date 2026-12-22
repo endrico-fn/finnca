@@ -4,6 +4,7 @@ use chrono::Utc;
 use finnca_core::FinncaError;
 use rusqlite::{Connection, params};
 use serde::{Deserialize, Serialize};
+use serde_json::Value;
 use uuid::Uuid;
 
 use super::{map_sqlite_error, parse_count_u32};
@@ -25,6 +26,14 @@ pub struct AuditLogEntry {
     pub entity_id: String,
     /// Human-readable audit description.
     pub summary: String,
+    /// JSON snapshot of the entity before the mutation, when applicable.
+    pub before_json: Option<String>,
+    /// JSON snapshot of the entity after the mutation, when applicable.
+    pub after_json: Option<String>,
+    /// Optional operator-supplied reason for the mutation.
+    pub reason: Option<String>,
+    /// Optional correlation identifier grouping related audit events.
+    pub correlation_id: Option<String>,
     /// RFC-3339 UTC timestamp.
     pub created_at: String,
 }
@@ -51,12 +60,64 @@ pub fn record_audit_log(
     entity_id: &str,
     summary: &str,
 ) -> Result<(), FinncaError> {
+    record_audit_event(
+        conn,
+        action,
+        entity_type,
+        entity_id,
+        summary,
+        None,
+        None,
+        None,
+    )
+}
+
+/// Appends one structured audit entry including optional before/after snapshots and reason.
+///
+/// # Errors
+///
+/// Returns [`FinncaError::StorageError`] if serialization or inserting into `audit_log` fails.
+#[allow(clippy::too_many_arguments)]
+pub fn record_audit_event(
+    conn: &Connection,
+    action: &str,
+    entity_type: &str,
+    entity_id: &str,
+    summary: &str,
+    before: Option<&Value>,
+    after: Option<&Value>,
+    reason: Option<&str>,
+) -> Result<(), FinncaError> {
+    let before_json = before
+        .map(serde_json::to_string)
+        .transpose()
+        .map_err(|err| FinncaError::StorageError {
+            message: format!("failed to serialize audit before snapshot: {err}"),
+        })?;
+    let after_json = after
+        .map(serde_json::to_string)
+        .transpose()
+        .map_err(|err| FinncaError::StorageError {
+            message: format!("failed to serialize audit after snapshot: {err}"),
+        })?;
     let id = Uuid::now_v7().to_string();
     let now_iso = Utc::now().to_rfc3339();
     conn.execute(
-        "INSERT INTO audit_log (id, action, entity_type, entity_id, summary, created_at)
-         VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
-        params![id, action, entity_type, entity_id, summary, now_iso],
+        "INSERT INTO audit_log
+            (id, action, entity_type, entity_id, summary, before_json, after_json, reason, correlation_id, created_at)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10)",
+        params![
+            id,
+            action,
+            entity_type,
+            entity_id,
+            summary,
+            before_json,
+            after_json,
+            reason,
+            Option::<String>::None,
+            now_iso
+        ],
     )
     .map_err(|err| map_sqlite_error("failed to record audit_log entry", &err))?;
     Ok(())
@@ -84,7 +145,8 @@ pub fn list_audit_logs(
 
     let mut stmt = conn
         .prepare(
-            "SELECT id, action, entity_type, entity_id, summary, created_at
+            "SELECT id, action, entity_type, entity_id, summary,
+                    before_json, after_json, reason, correlation_id, created_at
              FROM audit_log
              ORDER BY created_at DESC, id DESC
              LIMIT ?1 OFFSET ?2",
@@ -99,7 +161,11 @@ pub fn list_audit_logs(
                 entity_type: row.get(2)?,
                 entity_id: row.get(3)?,
                 summary: row.get(4)?,
-                created_at: row.get(5)?,
+                before_json: row.get(5)?,
+                after_json: row.get(6)?,
+                reason: row.get(7)?,
+                correlation_id: row.get(8)?,
+                created_at: row.get(9)?,
             })
         })
         .map_err(|err| map_sqlite_error("failed to execute audit_log query", &err))?;

@@ -146,9 +146,12 @@ export function SecuritySettingsTab({
   };
 
   return (
-    <div className="space-y-5">
+    <div className="space-y-[var(--space-section-gap)]">
       {draft && (
-        <form onSubmit={(event) => void onSubmitSettings(event)} className="space-y-5">
+        <form
+          onSubmit={(event) => void onSubmitSettings(event)}
+          className="space-y-[var(--space-section-gap)]"
+        >
           <Panel>
             <PanelHeader
               title="Session Lock & Idle Watchdog"
@@ -212,7 +215,7 @@ export function SecuritySettingsTab({
         </form>
       )}
 
-      <div className="grid grid-cols-1 gap-5 lg:grid-cols-2">
+      <div className="grid grid-cols-1 gap-[var(--space-section-gap)] lg:grid-cols-2">
         <Panel>
           <PanelHeader
             title="Rotate Master Passphrase"
@@ -229,7 +232,7 @@ export function SecuritySettingsTab({
             <form
               onSubmit={(event) => void handleRekeySubmit(event)}
               noValidate
-              className="space-y-3"
+              className="space-y-[var(--space-field-gap)]"
             >
               <div className="space-y-1">
                 <FieldLabel htmlFor="rekey-current-password" required>
@@ -282,7 +285,7 @@ export function SecuritySettingsTab({
               <FieldError>{rekeyError}</FieldError>
 
               {rekeySuccess && (
-                <div className="flex items-center gap-2 rounded-xs border border-positive-border bg-positive-subtle px-2.5 py-2 text-[11px] text-positive">
+                <div className="flex items-center gap-2 rounded-xs border border-positive-border bg-positive-subtle px-2.5 py-2 text-label text-positive">
                   <CheckCircle2 aria-hidden="true" className="h-3.5 w-3.5 shrink-0" />
                   <span>{rekeySuccess}</span>
                 </div>
@@ -313,11 +316,11 @@ export function SecuritySettingsTab({
               />
             }
           />
-          <PanelBody className="flex flex-col justify-between gap-4">
+          <PanelBody className="flex flex-col justify-between gap-[var(--space-section-gap)]">
             <div className="space-y-3">
               <div className="rounded-xs border border-hairline bg-canvas p-3">
                 <div className="flex items-center justify-between gap-2">
-                  <span className="inline-flex items-center gap-1.5 text-xs font-medium text-ink">
+                  <span className="inline-flex items-center gap-1.5 text-label font-medium text-ink">
                     <Database aria-hidden="true" className="h-3.5 w-3.5 text-ink-muted" />
                     <span>{session?.vaultName ?? "Active Vault"}</span>
                   </span>
@@ -327,14 +330,14 @@ export function SecuritySettingsTab({
                 </div>
                 <p
                   title={session?.filePath}
-                  className="mt-1.5 truncate font-mono text-[11px] text-ink-muted"
+                  className="mt-1.5 truncate font-mono text-label text-ink-muted"
                 >
                   {session?.filePath ?? "—"}
                 </p>
               </div>
 
               {auditReport ? (
-                <div className="space-y-2 rounded-xs border border-hairline-strong bg-canvas p-3">
+                <div className="space-y-[var(--space-field-gap)] rounded-xs border border-hairline-strong bg-canvas p-3">
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <Status
                       tone={auditReport.cipherOk ? "positive" : "negative"}
@@ -350,23 +353,23 @@ export function SecuritySettingsTab({
                         auditReport.trialBalanceOk ? "TRIAL BALANCE OK" : "TRIAL BALANCE DRIFT"
                       }
                     />
-                    <span className="font-mono text-[10px] text-ink-muted">
+                    <span className="font-mono text-caption text-ink-muted">
                       SQLCipher {auditReport.cipherVersion}
                     </span>
                   </div>
                   {auditReport.driftCurrencies.length > 0 && (
-                    <p className="font-mono text-[11px] text-negative">
+                    <p className="font-mono text-label text-negative">
                       Drift currencies: {auditReport.driftCurrencies.join(", ")}
                     </p>
                   )}
-                  <p className="font-mono text-[11px] text-ink-secondary">
+                  <p className="font-mono text-label text-ink-secondary">
                     {auditReport.details.length > 0
                       ? auditReport.details.join(" · ")
                       : "Zero HMAC, B-tree, or trial-balance anomalies detected."}
                   </p>
                 </div>
               ) : (
-                <p className="text-xs leading-relaxed text-ink-muted">
+                <p className="text-label leading-relaxed text-ink-muted">
                   Verify encrypted page HMAC tags, SQLite structural B-tree consistency, and
                   double-entry trial balance invariants for the currently unlocked vault.
                 </p>

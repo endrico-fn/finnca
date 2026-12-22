@@ -35,8 +35,18 @@ export function formatMinorPlainDecimal(minor: number, exponent: number): string
   return negative ? `-${body}` : body;
 }
 
+const CSV_FORMULA_PREFIX = /^[=+\-@\t\r]/;
+
 function escapeCsvCell(value: string | number | boolean | null | undefined): string {
-  const text = value === null || value === undefined ? "" : String(value);
+  if (value === null || value === undefined) {
+    return "";
+  }
+  let text = String(value);
+  // Spreadsheet formula injection guard: only strings can carry a formula prefix;
+  // numeric cells (e.g. negative amounts) stay numeric.
+  if (typeof value === "string" && CSV_FORMULA_PREFIX.test(text)) {
+    text = `'${text}`;
+  }
   if (/[",\r\n]/.test(text)) {
     return `"${text.replaceAll('"', '""')}"`;
   }

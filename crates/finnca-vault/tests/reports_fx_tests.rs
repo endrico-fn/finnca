@@ -1,16 +1,17 @@
 mod common;
 use common::fast_test_kdf;
 use finnca_core::{
-    FinncaError, FxRatePoint, FxRateType, QuickEntryKind, StarterTemplate, resolve_fx_conversion,
+    CashFlowActivity, FinncaError, FxRatePoint, FxRateType, QuickEntryKind, StarterTemplate,
+    resolve_fx_conversion,
 };
 use finnca_vault::{
     AccountLiquidityItem, AddCustomCurrencyInput, BalanceSheetReport, CashFlowStatementReport,
     CashflowPoint, CashflowSeries, CreateAccountInput, CreateQuickEntryInput,
     CreateSplitEntryInput, CreateVaultInput, CurrencyExposureItem, DailySpendPoint,
     FxExposureReport, FxRateFilter, FxRateRecord, IncomeStatementReport, NetWorthPoint,
-    NetWorthSeries, OverviewMetrics, PathBreakdownItem, RecordFxRateInput, SplitLineInput,
-    StatementLine, TimeRange, TrialBalanceCurrencyTotal, TrialBalanceReport, TrialBalanceRow,
-    VaultCurrencyItem, VaultManager, VisualAnalyticsReport,
+    NetWorthSeries, OverviewMetrics, PathBreakdownItem, RecordFxRateInput, ReverseEntryInput,
+    SplitLineInput, StatementLine, TimeRange, TrialBalanceCurrencyTotal, TrialBalanceReport,
+    TrialBalanceRow, UpdateAccountInput, VaultCurrencyItem, VaultManager, VisualAnalyticsReport,
 };
 use tempfile::tempdir;
 
@@ -72,6 +73,8 @@ fn create_acct(
         opening_balance_date: None,
         opening_balance_currency: None,
         is_placeholder: false,
+        cash_flow_activity: None,
+        is_cash_equivalent: None,
     })?;
     Ok(item.id)
 }
@@ -91,6 +94,8 @@ fn create_acct_with_ob(
         opening_balance_date: Some(ob_date.to_string()),
         opening_balance_currency: None,
         is_placeholder: false,
+        cash_flow_activity: None,
+        is_cash_equivalent: None,
     })?;
     Ok(item.id)
 }
@@ -454,6 +459,50 @@ fn seed_income_and_trial_balance_entries(
         "0.88",
         true,
     )?;
+    Ok(())
+}
+
+#[test]
+fn posting_time_base_snapshots_keep_historical_reports_reproducible()
+-> Result<(), Box<dyn std::error::Error>> {
+    let dir = tempdir()?;
+    let mut manager = setup_empty_vault(dir.path(), "IDR")?;
+    let rate = manager.record_fx_rate(&RecordFxRateInput {
+        from_currency: "USD".to_string(),
+        to_currency: "IDR".to_string(),
+        rate_decimal: "15000".to_string(),
+        rate_type: FxRateType::Spot,
+        observed_at: "2026-01-01".to_string(),
+    })?;
+    let bank_usd = create_acct(&mut manager, "Assets:Bank:USD", Some("USD"))?;
+    let income = create_acct(&mut manager, "Income:Consulting", None)?;
+    book_quick(
+        &mut manager,
+        QuickEntryKind::Income,
+        "2026-02-01",
+        &income,
+        &bank_usd,
+        "100.00",
+    )?;
+
+    let before = manager.get_income_statement("2026-02-01", "2026-02-28", false)?;
+    assert_eq!(before.total_income_minor, 1_500_000);
+    assert_eq!(before.missing_fx_currencies, Vec::<String>::new());
+
+    let conn = manager.active_connection_mut()?.conn_mut();
+    let (base_amount, base_ccy): (Option<i64>, Option<String>) = conn.query_row(
+        "SELECT base_amount_minor, base_currency_code FROM postings
+         WHERE currency_code = 'USD' AND amount_minor > 0 LIMIT 1",
+        [],
+        |row| Ok((row.get(0)?, row.get(1)?)),
+    )?;
+    assert_eq!(base_amount, Some(1_500_000));
+    assert_eq!(base_ccy.as_deref(), Some("IDR"));
+
+    manager.delete_fx_rate(&rate.id)?;
+    let after = manager.get_income_statement("2026-02-01", "2026-02-28", false)?;
+    assert_eq!(after.total_income_minor, 1_500_000);
+    assert_eq!(after.missing_fx_currencies, Vec::<String>::new());
     Ok(())
 }
 
@@ -907,6 +956,197 @@ fn income_statement_and_overview_surface_prior_period_missing_fx()
 
     let overview = manager.get_overview_metrics(Some("2026-03-31"))?;
     assert_eq!(overview.missing_fx_currencies, vec!["JPY".to_string()]);
+
+    Ok(())
+}
+
+#[test]
+fn reversal_preserves_transaction_fx_snapshot_for_reports_and_rate_listing()
+-> Result<(), Box<dyn std::error::Error>> {
+    let dir = tempdir()?;
+    let mut manager = setup_empty_vault(dir.path(), "USD")?;
+
+    let bank_usd = create_acct_with_ob(
+        &mut manager,
+        "Assets:Bank:USD",
+        Some("USD"),
+        "5000.00",
+        "2026-02-01",
+    )?;
+    let bank_eur = create_acct(&mut manager, "Assets:Bank:EUR", Some("EUR"))?;
+    let salary = create_acct(&mut manager, "Income:Salary", None)?;
+
+    let original = manager.create_quick_entry(CreateQuickEntryInput {
+        kind: QuickEntryKind::Transfer,
+        entry_date: "2026-02-20".to_string(),
+        description: "FX transfer to reverse".to_string(),
+        payee: String::new(),
+        from_account_id: bank_usd,
+        to_account_id: bank_eur.clone(),
+        amount_expression: "100.00".to_string(),
+        currency_code: None,
+        target_amount_expression: None,
+        fx_rate_decimal: Some("0.90".to_string()),
+        tags: Vec::new(),
+        save_as_draft: false,
+        reference_no: None,
+        idempotency_key: None,
+    })?;
+
+    let tx_rate = manager
+        .list_fx_rates(&FxRateFilter::default())?
+        .into_iter()
+        .find(|rate| rate.source == "transaction")
+        .ok_or("missing transaction FX rate")?;
+    assert_eq!(original.postings.len(), 4);
+    assert!(original.postings.iter().all(|posting| {
+        posting.fx_rate.as_ref().map(|rate| rate.id.as_str()) == Some(tx_rate.id.as_str())
+    }));
+
+    let reversal = manager.reverse_entry(ReverseEntryInput {
+        entry_id: original.id.clone(),
+        reversal_date: "2026-02-21".to_string(),
+        description: Some("Storno FX transfer".to_string()),
+    })?;
+    assert_eq!(reversal.postings.len(), original.postings.len());
+    for (orig_posting, rev_posting) in original.postings.iter().zip(reversal.postings.iter()) {
+        assert_eq!(
+            orig_posting.fx_rate.as_ref().map(|rate| rate.id.as_str()),
+            rev_posting.fx_rate.as_ref().map(|rate| rate.id.as_str())
+        );
+        assert_eq!(
+            rev_posting.fx_rate.as_ref().map(|rate| rate.id.as_str()),
+            Some(tx_rate.id.as_str())
+        );
+    }
+
+    let rates_after_reversal = manager.list_fx_rates(&FxRateFilter::default())?;
+    assert!(
+        rates_after_reversal
+            .iter()
+            .any(|rate| rate.id == tx_rate.id)
+    );
+
+    book_quick(
+        &mut manager,
+        QuickEntryKind::Income,
+        "2026-02-25",
+        &salary,
+        &bank_eur,
+        "50.00",
+    )?;
+
+    let exposure = manager.get_fx_exposure()?;
+    assert_eq!(exposure.missing_fx_currencies, Vec::<String>::new());
+    let eur_exposure = exposure
+        .items
+        .iter()
+        .find(|item| item.currency_code == "EUR")
+        .ok_or("missing EUR exposure")?;
+    assert_eq!(eur_exposure.assets_minor, 5_000);
+    assert_eq!(eur_exposure.base_equivalent_minor, Some(5_556));
+
+    let balance_sheet = manager.get_balance_sheet("2026-02-28")?;
+    assert_eq!(balance_sheet.missing_fx_currencies, Vec::<String>::new());
+    assert_eq!(balance_sheet.total_assets_minor, 505_556);
+
+    Ok(())
+}
+
+#[test]
+fn stored_account_classification_drives_cash_flow_and_liquidity()
+-> Result<(), Box<dyn std::error::Error>> {
+    let dir = tempdir()?;
+    let mut manager = setup_empty_vault(dir.path(), "USD")?;
+
+    let checking = create_acct_with_ob(
+        &mut manager,
+        "Assets:Bank:Checking",
+        Some("USD"),
+        "10000.00",
+        "2026-01-01",
+    )?;
+    let investments = create_acct_with_ob(
+        &mut manager,
+        "Assets:Investments",
+        Some("USD"),
+        "5000.00",
+        "2026-01-01",
+    )?;
+    let brokerage_fees = manager
+        .create_account(CreateAccountInput {
+            path: "Expenses:Brokerage".to_string(),
+            currency_code: None,
+            description: "Brokerage fees".to_string(),
+            opening_balance_expression: None,
+            opening_balance_date: None,
+            opening_balance_currency: None,
+            is_placeholder: false,
+            cash_flow_activity: Some(CashFlowActivity::Investing),
+            is_cash_equivalent: None,
+        })?
+        .id;
+
+    book_quick(
+        &mut manager,
+        QuickEntryKind::Expense,
+        "2026-02-10",
+        &checking,
+        &brokerage_fees,
+        "100.00",
+    )?;
+    book_quick(
+        &mut manager,
+        QuickEntryKind::Transfer,
+        "2026-02-11",
+        &checking,
+        &investments,
+        "200.00",
+    )?;
+
+    let cfs = manager.get_cash_flow_statement("2026-02-01", "2026-02-28")?;
+    assert_eq!(cfs.beginning_cash_minor, 1_000_000);
+    assert_eq!(cfs.ending_cash_minor, 970_000);
+    assert_eq!(cfs.operating_net_minor, 0);
+    assert_eq!(cfs.investing_net_minor, -30_000);
+    assert_eq!(cfs.financing_net_minor, 0);
+    assert_eq!(cfs.total_outflow_minor, 30_000);
+    assert_eq!(cfs.fx_effect_minor, 0);
+
+    let analytics = manager.get_visual_analytics("2026-02-01", "2026-02-28")?;
+    assert_eq!(analytics.liquid_assets_minor, 970_000);
+
+    let overview = manager.get_overview_metrics(Some("2026-02-28"))?;
+    let liquidity_paths: Vec<&str> = overview
+        .liquidity_accounts
+        .iter()
+        .map(|item| item.path.as_str())
+        .collect();
+    assert_eq!(
+        liquidity_paths,
+        vec!["Assets:Bank:Checking", "Assets:Investments"]
+    );
+
+    manager.update_account(UpdateAccountInput {
+        id: investments,
+        path: "Assets:Investments".to_string(),
+        description: "Brokerage".to_string(),
+        is_placeholder: None,
+        currency_code: None,
+        cash_flow_activity: None,
+        is_cash_equivalent: Some(true),
+        cascade_children: true,
+    })?;
+
+    let cfs_cash = manager.get_cash_flow_statement("2026-02-01", "2026-02-28")?;
+    assert_eq!(cfs_cash.beginning_cash_minor, 1_500_000);
+    assert_eq!(cfs_cash.ending_cash_minor, 1_490_000);
+    assert_eq!(cfs_cash.operating_net_minor, 0);
+    assert_eq!(cfs_cash.investing_net_minor, -10_000);
+    assert_eq!(cfs_cash.total_outflow_minor, 10_000);
+
+    let analytics_cash = manager.get_visual_analytics("2026-02-01", "2026-02-28")?;
+    assert_eq!(analytics_cash.liquid_assets_minor, 1_490_000);
 
     Ok(())
 }

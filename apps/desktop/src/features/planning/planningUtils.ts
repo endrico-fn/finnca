@@ -1,6 +1,10 @@
 import type { BadgeTone } from "@/components/ui";
 import type { CurrencyDef, ScheduledEntryItem } from "@/lib/bindings";
-import { formatMinorBigIntMoney, parsePositiveDecimalToMinorBigInt } from "@/lib/money";
+import {
+  formatMinorBigIntMoney,
+  PRIVACY_MASK,
+  parsePositiveDecimalToMinorBigInt,
+} from "@/lib/money";
 
 export function formatScheduledDisplayAmount(
   item: ScheduledEntryItem,
@@ -9,7 +13,7 @@ export function formatScheduledDisplayAmount(
   privacyMode: boolean,
 ): string {
   if (privacyMode) {
-    return "••••••";
+    return PRIVACY_MASK;
   }
   const currencyCode = item.template.currencyCode ?? baseCurrency;
   const currency = currencyByCode.get(currencyCode);

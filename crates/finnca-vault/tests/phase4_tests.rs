@@ -2,14 +2,14 @@ use std::fs;
 
 mod common;
 use common::fast_test_kdf;
-use finnca_core::{FinncaError, QuickEntryKind, ReconcileState, StarterTemplate};
+use finnca_core::{CashFlowActivity, FinncaError, QuickEntryKind, ReconcileState, StarterTemplate};
 use finnca_vault::db::VaultConnection;
 use finnca_vault::portability::{
     BackupSummary, CsvColumnMapping, ExecuteImportInput, ExportFormat, ExportProgress,
     ExportSummary, ImportFormat, ImportPreviewResult, ImportPreviewRow, ImportProgress,
     ImportSummary, PreviewImportInput,
 };
-use finnca_vault::repositories::accounts::CreateAccountInput;
+use finnca_vault::repositories::accounts::{AccountFilter, CreateAccountInput};
 use finnca_vault::repositories::ledger::{
     CreateQuickEntryInput, LedgerQueryFilter, SplitLineInput, UpdateEntryInput,
 };
@@ -89,6 +89,8 @@ fn create_acct(
         opening_balance_date: ob_date.map(str::to_string),
         opening_balance_currency: None,
         is_placeholder: false,
+        cash_flow_activity: None,
+        is_cash_equivalent: None,
     })?;
     Ok(item.id)
 }
@@ -305,6 +307,30 @@ fn scheduled_entry_posts_and_advances_due_date_and_skips() -> Result<(), Box<dyn
         anchor_day: None,
         end_date: None,
     })?;
+
+    assert!(matches!(
+        manager.upsert_scheduled(UpsertScheduledInput {
+            id: None,
+            title: "Mismatched transfer".to_string(),
+            frequency: RecurrenceFrequency::Monthly,
+            next_due_date: "2026-02-01".to_string(),
+            template: ScheduledEntryTemplate {
+                kind: QuickEntryKind::Transfer,
+                description: "Invalid kind pairing".to_string(),
+                payee: String::new(),
+                from_account_id: checking.clone(),
+                to_account_id: rent.clone(),
+                amount_expression: "10.00".to_string(),
+                currency_code: Some("USD".to_string()),
+                tags: Vec::new(),
+            },
+            auto_post: false,
+            is_active: true,
+            anchor_day: None,
+            end_date: None,
+        }),
+        Err(FinncaError::QuickEntryKindMismatch { .. })
+    ));
 
     assert_eq!(manager.count_due_scheduled(Some("2026-01-30"))?, 0);
     assert_eq!(manager.count_due_scheduled(Some("2026-01-31"))?, 1);
@@ -784,7 +810,9 @@ fn verify_exports(
 
     let json_exp = manager.export_ledger(ExportFormat::Json, &json_out, |_| {})?;
     assert_eq!(json_exp.entry_count, 2);
-    assert!(fs::read_to_string(&json_out)?.contains("Acme Payroll"));
+    let json_text = fs::read_to_string(&json_out)?;
+    assert!(json_text.contains("Acme Payroll"));
+    assert!(json_text.contains("\"isSystem\": false"));
 
     let bc_exp = manager.export_ledger(ExportFormat::Beancount, &bc_out, |_| {})?;
     assert_eq!(bc_exp.entry_count, 2);
@@ -1344,5 +1372,97 @@ fn verify_encrypted_backup_roundtrip(
         VaultConnection::open_existing(&backup_path, "wrong-password"),
         Err(FinncaError::InvalidPassphrase)
     ));
+    Ok(())
+}
+
+#[test]
+fn account_classification_roundtrips_through_json_export_and_beancount_import()
+-> Result<(), Box<dyn std::error::Error>> {
+    let dir = tempdir()?;
+    let mut manager = setup_empty_vault(dir.path(), "Export Metadata Vault", "USD")?;
+    manager.create_account(CreateAccountInput {
+        path: "Assets:Investments:Brokerage".to_string(),
+        currency_code: Some("USD".to_string()),
+        description: "Brokerage".to_string(),
+        opening_balance_expression: None,
+        opening_balance_date: None,
+        opening_balance_currency: None,
+        is_placeholder: false,
+        cash_flow_activity: Some(CashFlowActivity::Financing),
+        is_cash_equivalent: Some(true),
+    })?;
+
+    let json_out = dir.path().join("metadata.json");
+    manager.export_ledger(ExportFormat::Json, &json_out, |_| {})?;
+    let json_text = fs::read_to_string(&json_out)?;
+    assert!(json_text.contains("\"cashFlowActivity\": \"Financing\""));
+    assert!(json_text.contains("\"isCashEquivalent\": true"));
+
+    let import_dir = tempdir()?;
+    let mut import_manager =
+        setup_empty_vault(import_dir.path(), "Beancount Metadata Vault", "USD")?;
+    let checking = create_acct(
+        &mut import_manager,
+        "Assets:Bank:Checking",
+        Some("USD"),
+        None,
+        None,
+    )?;
+    let fallback_exp = create_acct(
+        &mut import_manager,
+        "Expenses:Uncategorized",
+        None,
+        None,
+        None,
+    )?;
+    let fallback_inc = create_acct(
+        &mut import_manager,
+        "Income:Uncategorized",
+        None,
+        None,
+        None,
+    )?;
+
+    let bc_path = import_dir.path().join("metadata.beancount");
+    fs::write(
+        &bc_path,
+        concat!(
+            "2026-01-01 open Assets:Bank:Checking USD\n",
+            "2026-01-01 open Assets:Investments:Brokerage USD\n",
+            "2026-01-01 open Expenses:Brokerage\n\n",
+            "2026-02-01 * \"Broker\" \"Buy and fee\"\n",
+            "  Assets:Investments:Brokerage  100.00 USD\n",
+            "  Expenses:Brokerage             10.00 USD\n",
+            "  Assets:Bank:Checking        -110.00 USD\n",
+        ),
+    )?;
+    import_manager.execute_import(
+        &ExecuteImportInput {
+            format: ImportFormat::Beancount,
+            file_path: bc_path.to_string_lossy().into_owned(),
+            source_account_id: checking,
+            fallback_expense_account_id: fallback_exp,
+            fallback_income_account_id: fallback_inc,
+            csv_mapping: None,
+            skip_duplicates: false,
+            apply_rules: false,
+        },
+        |_| {},
+    )?;
+
+    let accounts = import_manager.list_accounts(&AccountFilter::default())?;
+    let brokerage = accounts
+        .iter()
+        .find(|account| account.path == "Assets:Investments:Brokerage")
+        .ok_or("missing imported brokerage account")?;
+    assert_eq!(brokerage.cash_flow_activity, CashFlowActivity::Investing);
+    assert!(!brokerage.is_cash_equivalent);
+    let fees = accounts
+        .iter()
+        .find(|account| account.path == "Expenses:Brokerage")
+        .ok_or("missing imported brokerage expense")?;
+    assert_eq!(fees.cash_flow_activity, CashFlowActivity::Operating);
+    assert!(!fees.is_cash_equivalent);
+
     Ok(())
 }

@@ -39,7 +39,7 @@ export function ToggleSwitch({
         className,
       )}
     >
-      <span className="font-mono text-[11px] font-medium uppercase">
+      <span className="font-mono text-label font-medium uppercase">
         {checked ? onLabel : offLabel}
       </span>
       <span

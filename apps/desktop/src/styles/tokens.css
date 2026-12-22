@@ -46,6 +46,12 @@
     "JetBrains Mono Variable", "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, Monaco,
     Consolas, monospace;
 
+  --text-micro: 9px;
+  --text-caption: 10px;
+  --text-label: 11px;
+  --text-body: 13px;
+  --text-title: 15px;
+
   --radius-none: 0px;
   --radius-xs: 2px;
   --radius-sm: 2px;
@@ -69,6 +75,7 @@
   --space-page-x: 16px;
   --space-page-y: 12px;
   --space-section-gap: 12px;
+  --space-field-gap: 8px;
   --space-header-top: 14px;
   --space-header-bottom: 10px;
   --space-toolbar-bottom: 12px;
@@ -80,6 +87,7 @@ html:root[data-density="comfortable"] {
   --space-page-x: 20px;
   --space-page-y: 16px;
   --space-section-gap: 16px;
+  --space-field-gap: 10px;
   --space-header-top: 16px;
   --space-header-bottom: 12px;
   --space-toolbar-bottom: 14px;

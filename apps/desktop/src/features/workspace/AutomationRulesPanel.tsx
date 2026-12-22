@@ -227,7 +227,7 @@ export function AutomationRulesPanel() {
   const tags = tagsQuery.data ?? [];
 
   return (
-    <div className="space-y-4">
+    <div className="space-y-[var(--space-section-gap)]">
       <Panel>
         <PanelHeader
           title="Payee & Description Automation Rules"
@@ -274,7 +274,7 @@ export function AutomationRulesPanel() {
                 strokeWidth={1.5}
               />
               <p className="text-xs font-medium text-ink">No automation rules configured</p>
-              <p className="mt-1 max-w-md text-[11px] text-ink-muted">
+              <p className="mt-1 max-w-md text-label text-ink-muted">
                 Match merchant patterns like <span className="font-mono">aws|cloudflare</span> or{" "}
                 <span className="font-mono">starbucks</span> to categorize imported entries
                 automatically.
@@ -297,7 +297,7 @@ export function AutomationRulesPanel() {
             <div className="overflow-x-auto">
               <table className="w-full min-w-[740px] border-collapse text-left text-xs">
                 <thead>
-                  <tr className="border-b border-hairline font-mono text-[10px] uppercase tracking-wider text-ink-muted">
+                  <tr className="border-b border-hairline font-mono text-caption uppercase tracking-wider text-ink-muted">
                     <th className="px-[var(--space-cell-x)] py-[var(--space-cell-y)] font-medium">
                       Priority
                     </th>
@@ -340,7 +340,7 @@ export function AutomationRulesPanel() {
                           <Badge tone="neutral" size="xs">
                             {rule.matchField}
                           </Badge>
-                          <code className="rounded-xs border border-hairline bg-canvas px-1.5 py-0.5 font-mono text-[11px] text-ink-secondary">
+                          <code className="rounded-xs border border-hairline bg-canvas px-1.5 py-0.5 font-mono text-label text-ink-secondary">
                             {rule.matchPattern}
                           </code>
                         </div>
@@ -404,7 +404,7 @@ export function AutomationRulesPanel() {
           }
         }}
       >
-        <DialogContent size="md">
+        <DialogContent size="lg">
           <DialogHeader>
             <DialogTitle>
               {editingRule ? "Edit Automation Rule" : "New Automation Rule"}
@@ -415,8 +415,8 @@ export function AutomationRulesPanel() {
           </DialogHeader>
 
           <form onSubmit={(event) => void handleSaveRule(event)} noValidate>
-            <DialogBody className="space-y-4">
-              <div className="grid grid-cols-1 gap-3 sm:grid-cols-12">
+            <DialogBody className="space-y-[var(--space-section-gap)]">
+              <div className="grid grid-cols-1 gap-[var(--space-section-gap)] sm:grid-cols-12">
                 <div className="space-y-1.5 sm:col-span-8">
                   <FieldLabel htmlFor="rule-name" required>
                     Rule Name
@@ -434,15 +434,13 @@ export function AutomationRulesPanel() {
                 </div>
 
                 <div className="space-y-1.5 sm:col-span-4">
-                  <FieldLabel htmlFor="rule-priority" required hint="Higher runs first">
+                  <FieldLabel htmlFor="rule-priority" required>
                     Priority
                   </FieldLabel>
                   <Input
                     id="rule-priority"
-                    type="number"
-                    min={I32_MIN}
-                    max={I32_MAX}
-                    step={1}
+                    type="text"
+                    inputMode="numeric"
                     mono
                     value={priorityText}
                     onChange={(event) => {
@@ -451,6 +449,7 @@ export function AutomationRulesPanel() {
                     }}
                     disabled={isSubmitting}
                   />
+                  <p className="text-caption text-ink-muted">Higher priority runs first.</p>
                 </div>
               </div>
 
@@ -483,8 +482,8 @@ export function AutomationRulesPanel() {
                           onChange={() => setMatchField(option.value)}
                           className="sr-only"
                         />
-                        <span className="text-xs font-medium">{option.label}</span>
-                        <span className="mt-0.5 text-[10px] text-ink-muted">{option.hint}</span>
+                        <span className="text-label font-medium">{option.label}</span>
+                        <span className="mt-0.5 text-caption text-ink-muted">{option.hint}</span>
                       </label>
                     );
                   })}

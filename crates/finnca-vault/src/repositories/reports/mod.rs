@@ -12,8 +12,8 @@ use std::collections::{BTreeMap, BTreeSet, HashMap};
 
 use chrono::{Datelike, Months, NaiveDate, TimeDelta};
 use finnca_core::{
-    AccountType, FinncaError, FxGraph, FxRatePreference, compute_delta_pct, path_group_prefix,
-    validate_iso_date,
+    AccountType, CashFlowActivity, FinncaError, FxGraph, FxRatePreference, compute_delta_pct,
+    path_group_prefix, validate_iso_date,
 };
 use rusqlite::{Connection, params};
 use rust_decimal::{Decimal, RoundingStrategy};
@@ -472,10 +472,14 @@ pub(super) struct ReportPostingRow {
     pub(super) account_id: String,
     pub(super) path: String,
     pub(super) account_type: AccountType,
+    pub(super) cash_flow_activity: CashFlowActivity,
+    pub(super) is_cash_equivalent: bool,
     pub(super) currency_code: String,
     pub(super) symbol: String,
     pub(super) exponent: u8,
     pub(super) amount_minor: i64,
+    pub(super) base_amount_minor: Option<i64>,
+    pub(super) base_currency_code: Option<String>,
 }
 
 #[derive(Default)]
@@ -484,35 +488,6 @@ pub(super) struct AssetLiabilitySnapshot {
     pub(super) liability_lines: Vec<StatementLine>,
     pub(super) total_assets_minor: i64,
     pub(super) total_liabilities_minor: i64,
-}
-
-pub(super) fn is_non_cash_asset(path: &str) -> bool {
-    let mut segments = path.split(':');
-    let Some(root) = segments.next() else {
-        return false;
-    };
-    if !root.eq_ignore_ascii_case("Assets") {
-        return false;
-    }
-    segments.any(|seg| {
-        matches!(
-            seg.to_ascii_lowercase().as_str(),
-            "receivable"
-                | "accountsreceivable"
-                | "ar"
-                | "investments"
-                | "investment"
-                | "fixed"
-                | "fixedassets"
-                | "property"
-                | "equipment"
-                | "realestate"
-                | "inventory"
-                | "prepaid"
-                | "loan"
-                | "loans"
-        )
-    })
 }
 
 pub(super) struct AccountAggregation {
@@ -681,22 +656,7 @@ pub(super) fn load_postings_in_range(
     load_postings_filtered(conn, date_from, date_to, None, None, false)
 }
 
-pub(super) fn load_postings_filtered(
-    conn: &Connection,
-    date_from: Option<&str>,
-    date_to: &str,
-    tag_name: Option<&str>,
-    currency_code: Option<&str>,
-    filter_currency_by_entry: bool,
-) -> Result<Vec<ReportPostingRow>, FinncaError> {
-    let norm_tag = tag_name
-        .map(str::trim)
-        .filter(|s| !s.is_empty())
-        .map(str::to_lowercase);
-    let norm_ccy = currency_code
-        .map(str::trim)
-        .filter(|s| !s.is_empty())
-        .map(str::to_ascii_uppercase);
+fn report_postings_sql(filter_currency_by_entry: bool) -> String {
     let ccy_clause = if filter_currency_by_entry {
         "AND (?4 IS NULL OR EXISTS (SELECT 1 FROM postings fp WHERE fp.entry_id = je.id AND fp.currency_code = ?4))"
     } else {
@@ -712,7 +672,11 @@ pub(super) fn load_postings_filtered(
              p.currency_code,
              c.symbol,
              c.exponent,
-             p.amount_minor
+             p.amount_minor,
+             p.base_amount_minor,
+             p.base_currency_code,
+             a.cash_flow_activity,
+             a.is_cash_equivalent
          FROM postings p
          JOIN journal_entries je ON je.id = p.entry_id
          JOIN accounts a ON a.id = p.account_id
@@ -729,6 +693,26 @@ pub(super) fn load_postings_filtered(
            {ccy_clause}
          ORDER BY je.entry_date ASC, p.entry_id ASC, p.sort_order ASC"
     );
+    sql
+}
+
+pub(super) fn load_postings_filtered(
+    conn: &Connection,
+    date_from: Option<&str>,
+    date_to: &str,
+    tag_name: Option<&str>,
+    currency_code: Option<&str>,
+    filter_currency_by_entry: bool,
+) -> Result<Vec<ReportPostingRow>, FinncaError> {
+    let norm_tag = tag_name
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(str::to_lowercase);
+    let norm_ccy = currency_code
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(str::to_ascii_uppercase);
+    let sql = report_postings_sql(filter_currency_by_entry);
     let mut stmt = conn
         .prepare(&sql)
         .map_err(|err| map_sqlite_error("failed to prepare report postings query", &err))?;
@@ -745,6 +729,10 @@ pub(super) fn load_postings_filtered(
                 row.get::<_, String>(6)?,
                 row.get::<_, i64>(7)?,
                 row.get::<_, i64>(8)?,
+                row.get::<_, Option<i64>>(9)?,
+                row.get::<_, Option<String>>(10)?,
+                row.get::<_, String>(11)?,
+                row.get::<_, i64>(12)?,
             ))
         })
         .map_err(|err| map_sqlite_error("failed to execute report postings query", &err))?;
@@ -761,19 +749,28 @@ pub(super) fn load_postings_filtered(
             symbol,
             exponent_i64,
             amount_minor,
+            base_amount_minor,
+            base_currency_code,
+            activity_raw,
+            is_cash_equivalent_i64,
         ) = row_res.map_err(|err| map_sqlite_error("failed to read report posting row", &err))?;
         let exponent = parse_exponent_i64(&currency_code, exponent_i64)?;
         let account_type = account_type_from_str(&type_raw)?;
+        let cash_flow_activity = CashFlowActivity::from_str_db(&activity_raw)?;
         out.push(ReportPostingRow {
             entry_id,
             entry_date,
             account_id,
             path,
             account_type,
+            cash_flow_activity,
+            is_cash_equivalent: is_cash_equivalent_i64 != 0,
             currency_code,
             symbol,
             exponent,
             amount_minor,
+            base_amount_minor,
+            base_currency_code,
         });
     }
     Ok(out)
@@ -796,6 +793,27 @@ pub(super) fn convert_posting_to_base(
         pref,
         missing_fx,
     )
+}
+
+/// Converts using the immutable posting-time snapshot, falling back to live
+/// historical resolution for legacy postings that predate valuation snapshots.
+pub(super) fn convert_posting_historical(
+    row: &ReportPostingRow,
+    base_meta: &CurrencyMeta,
+    graph: &FxGraph,
+    missing_fx: &mut BTreeSet<String>,
+) -> Result<Option<i64>, FinncaError> {
+    // Base-currency postings convert by identity; a stale snapshot must never
+    // mask a corrupted native amount from the balance-sheet equation check.
+    if row.currency_code == base_meta.code {
+        return Ok(Some(row.amount_minor));
+    }
+    if row.base_currency_code.as_deref() == Some(base_meta.code.as_str())
+        && let Some(base_amount) = row.base_amount_minor
+    {
+        return Ok(Some(base_amount));
+    }
+    convert_posting_to_base(row, base_meta, graph, FxRatePreference::Spot, missing_fx)
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -1052,36 +1070,24 @@ pub(super) fn aggregate_pnl_accounts<'a, I>(
     base_meta: &CurrencyMeta,
     graph: &FxGraph,
     missing_fx: &mut BTreeSet<String>,
-) -> Result<(BTreeMap<String, AccountAggregation>, i64), FinncaError>
+) -> Result<BTreeMap<String, AccountAggregation>, FinncaError>
 where
     I: IntoIterator<Item = &'a ReportPostingRow>,
 {
     let mut by_account: BTreeMap<String, AccountAggregation> = BTreeMap::new();
-    let mut realized_fx_pnl = 0i64;
     for row in postings {
-        if row.account_type == AccountType::Trading {
-            if let Some(converted) =
-                convert_posting_to_base(row, base_meta, graph, FxRatePreference::Spot, missing_fx)?
-            {
-                let net_fx = checked_neg_i64(converted, "realized FX P&L")?;
-                realized_fx_pnl = checked_add_i64(realized_fx_pnl, net_fx, "realized FX sum")?;
-            }
-            continue;
-        }
-        let is_income = match row.account_type {
-            AccountType::Income => true,
+        let is_credit_normal = match row.account_type {
+            AccountType::Income | AccountType::Trading => true,
             AccountType::Expense => false,
             _ => continue,
         };
-        let Some(converted) =
-            convert_posting_to_base(row, base_meta, graph, FxRatePreference::Average, missing_fx)?
-        else {
+        let Some(converted) = convert_posting_historical(row, base_meta, graph, missing_fx)? else {
             continue;
         };
-        let (norm_native, norm_base) = if is_income {
+        let (norm_native, norm_base) = if is_credit_normal {
             (
-                checked_neg_i64(row.amount_minor, "income native amount")?,
-                checked_neg_i64(converted, "income base amount")?,
+                checked_neg_i64(row.amount_minor, "credit-normal native amount")?,
+                checked_neg_i64(converted, "credit-normal base amount")?,
             )
         } else {
             (row.amount_minor, converted)
@@ -1091,68 +1097,7 @@ where
             .or_insert_with(|| AccountAggregation::new(row));
         entry.record(row, norm_native, norm_base)?;
     }
-    Ok((by_account, realized_fx_pnl))
-}
-
-#[allow(clippy::too_many_arguments)]
-pub(super) fn append_realized_fx_pnl_lines(
-    current_fx_pnl: i64,
-    prior_fx_pnl: Option<i64>,
-    income_lines: &mut Vec<StatementLine>,
-    expense_lines: &mut Vec<StatementLine>,
-    total_income_minor: &mut i64,
-    total_expense_minor: &mut i64,
-    prior_income_total: &mut i64,
-    prior_expense_total: &mut i64,
-) -> Result<(), FinncaError> {
-    let prior_gain = prior_fx_pnl.map(|v| v.max(0));
-    let prior_loss = prior_fx_pnl.map(|v| (-v).max(0));
-    let curr_gain = current_fx_pnl.max(0);
-    let curr_loss = (-current_fx_pnl).max(0);
-
-    if curr_gain > 0 || prior_gain.is_some_and(|p| p > 0) {
-        *total_income_minor =
-            checked_add_i64(*total_income_minor, curr_gain, "realized FX gain income")?;
-        if let Some(pg) = prior_gain {
-            *prior_income_total =
-                checked_add_i64(*prior_income_total, pg, "prior realized FX gain")?;
-        }
-        income_lines.push(StatementLine {
-            account_id: None,
-            group_prefix: "Trading:FX".to_string(),
-            path: "Trading:FX:Realized-Gain".to_string(),
-            native_currency: None,
-            native_symbol: None,
-            native_exponent: None,
-            native_minor: None,
-            base_minor: curr_gain,
-            prior_base_minor: prior_gain,
-            delta_pct: prior_gain.and_then(|p| compute_delta_pct(curr_gain, p)),
-        });
-    }
-
-    if curr_loss > 0 || prior_loss.is_some_and(|p| p > 0) {
-        *total_expense_minor =
-            checked_add_i64(*total_expense_minor, curr_loss, "realized FX loss expense")?;
-        if let Some(pl) = prior_loss {
-            *prior_expense_total =
-                checked_add_i64(*prior_expense_total, pl, "prior realized FX loss")?;
-        }
-        expense_lines.push(StatementLine {
-            account_id: None,
-            group_prefix: "Trading:FX".to_string(),
-            path: "Trading:FX:Realized-Loss".to_string(),
-            native_currency: None,
-            native_symbol: None,
-            native_exponent: None,
-            native_minor: None,
-            base_minor: curr_loss,
-            prior_base_minor: prior_loss,
-            delta_pct: prior_loss.and_then(|p| compute_delta_pct(curr_loss, p)),
-        });
-    }
-
-    Ok(())
+    Ok(by_account)
 }
 
 pub(super) fn build_pnl_statement_lines(

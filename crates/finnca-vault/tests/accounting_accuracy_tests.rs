@@ -72,8 +72,9 @@ fn balance_sheet_detects_corrupted_unbalanced_books_instead_of_hiding_in_cta()
     assert!(valid_bs.equation_balanced);
     assert_eq!(valid_bs.translation_adjustment_minor, 0);
 
-    // Corrupt a posting bypassing app-level validation while keeping journal header valid.
+    // Simulate legacy/corrupted data by removing the guard trigger on this test connection only.
     let conn = manager.active_connection_mut()?.conn_mut();
+    conn.execute_batch("DROP TRIGGER trg_postings_financial_immutable;")?;
     conn.execute(
         "UPDATE postings SET amount_minor = 150000 WHERE account_id = ?1",
         [&cash_id],
@@ -103,6 +104,8 @@ fn non_cash_assets_route_to_investing_cash_flow_and_stay_out_of_liquid_cash()
         opening_balance_date: None,
         opening_balance_currency: None,
         is_placeholder: false,
+        cash_flow_activity: None,
+        is_cash_equivalent: None,
     })?;
 
     manager.create_quick_entry(CreateQuickEntryInput {
@@ -153,7 +156,7 @@ fn non_cash_assets_route_to_investing_cash_flow_and_stay_out_of_liquid_cash()
 }
 
 #[test]
-fn update_entry_preserves_cleared_and_fx_only_while_cross_currency()
+fn posted_entries_are_immutable_while_drafts_remain_editable()
 -> Result<(), Box<dyn std::error::Error>> {
     let (_dir, mut manager, _vid) = setup_standard_vault("USD")?;
     manager.set_currency_active("EUR", true)?;
@@ -167,10 +170,12 @@ fn update_entry_preserves_cleared_and_fx_only_while_cross_currency()
         opening_balance_date: None,
         opening_balance_currency: None,
         is_placeholder: false,
+        cash_flow_activity: None,
+        is_cash_equivalent: None,
     })?;
     let exp_food = find_account_id(&manager, "Expenses:Food")?;
 
-    let created = manager.create_quick_entry(CreateQuickEntryInput {
+    let posted = manager.create_quick_entry(CreateQuickEntryInput {
         kind: QuickEntryKind::Transfer,
         entry_date: "2026-03-05".to_string(),
         description: "USD -> EUR".to_string(),
@@ -186,13 +191,7 @@ fn update_entry_preserves_cleared_and_fx_only_while_cross_currency()
         reference_no: None,
         idempotency_key: None,
     })?;
-    let fx_id_before = created
-        .postings
-        .iter()
-        .find_map(|p| p.fx_rate.as_ref().map(|r| r.id.clone()));
-    assert!(fx_id_before.is_some());
-
-    let cash_posting_id = created
+    let cash_posting_id = posted
         .postings
         .iter()
         .find(|p| p.account_id == usd_cash)
@@ -201,57 +200,91 @@ fn update_entry_preserves_cleared_and_fx_only_while_cross_currency()
         .clone();
     manager.update_posting_reconcile_state(&[cash_posting_id], ReconcileState::Cleared)?;
 
-    // Edit description/date keeping identical multi-currency postings: preserve Cleared & fx_rate_id.
-    let updated_multi = manager.update_entry(UpdateEntryInput {
-        id: created.id.clone(),
-        entry_date: "2026-03-06".to_string(),
-        description: "USD -> EUR revised".to_string(),
-        payee: "Wise".to_string(),
-        reference_no: String::new(),
-        lines: created
-            .postings
-            .iter()
-            .map(|p| SplitLineInput {
-                account_id: p.account_id.clone(),
-                currency_code: p.currency_code.clone(),
-                debit_expression: if p.amount_minor > 0 {
-                    Some(finnca_core::format_minor_to_decimal(
-                        p.amount_minor,
-                        p.exponent,
-                    ))
-                } else {
-                    None
-                },
-                credit_expression: if p.amount_minor < 0 {
-                    Some(finnca_core::format_minor_to_decimal(
-                        -p.amount_minor,
-                        p.exponent,
-                    ))
-                } else {
-                    None
-                },
-                memo: p.memo.clone(),
-            })
-            .collect(),
-        tags: Vec::new(),
-    })?;
-    let updated_cash = updated_multi
+    let posted_lines: Vec<SplitLineInput> = posted
         .postings
         .iter()
-        .find(|p| p.account_id == usd_cash)
-        .ok_or("missing cash posting after update")?;
-    assert_eq!(updated_cash.reconcile_state, ReconcileState::Cleared);
+        .map(|p| SplitLineInput {
+            account_id: p.account_id.clone(),
+            currency_code: p.currency_code.clone(),
+            debit_expression: if p.amount_minor > 0 {
+                Some(finnca_core::format_minor_to_decimal(
+                    p.amount_minor,
+                    p.exponent,
+                ))
+            } else {
+                None
+            },
+            credit_expression: if p.amount_minor < 0 {
+                Some(finnca_core::format_minor_to_decimal(
+                    -p.amount_minor,
+                    p.exponent,
+                ))
+            } else {
+                None
+            },
+            memo: p.memo.clone(),
+        })
+        .collect();
+
+    assert!(matches!(
+        manager.update_entry(UpdateEntryInput {
+            id: posted.id.clone(),
+            entry_date: "2026-03-06".to_string(),
+            description: "Tampered posted entry".to_string(),
+            payee: "Wise".to_string(),
+            reference_no: String::new(),
+            lines: posted_lines.clone(),
+            tags: Vec::new(),
+        }),
+        Err(FinncaError::ImmutableEntry { .. })
+    ));
+    assert!(matches!(
+        manager.delete_entry(&posted.id),
+        Err(FinncaError::ImmutableEntry { .. })
+    ));
+
+    // Draft entries remain editable with their FX snapshots preserved only while cross-currency.
+    let draft = manager.create_quick_entry(CreateQuickEntryInput {
+        kind: QuickEntryKind::Transfer,
+        entry_date: "2026-03-05".to_string(),
+        description: "Draft USD -> EUR".to_string(),
+        payee: "Wise".to_string(),
+        from_account_id: usd_cash.clone(),
+        to_account_id: eur_bank.id.clone(),
+        amount_expression: "100.00".to_string(),
+        currency_code: None,
+        target_amount_expression: Some("90.00".to_string()),
+        fx_rate_decimal: None,
+        tags: Vec::new(),
+        save_as_draft: true,
+        reference_no: None,
+        idempotency_key: None,
+    })?;
+    let fx_id_before = draft
+        .postings
+        .iter()
+        .find_map(|p| p.fx_rate.as_ref().map(|r| r.id.clone()));
+    assert!(fx_id_before.is_some());
+
+    let updated_multi = manager.update_entry(UpdateEntryInput {
+        id: draft.id.clone(),
+        entry_date: "2026-03-06".to_string(),
+        description: "Draft USD -> EUR revised".to_string(),
+        payee: "Wise".to_string(),
+        reference_no: String::new(),
+        lines: posted_lines,
+        tags: Vec::new(),
+    })?;
     let fx_after_multi = updated_multi
         .postings
         .iter()
         .find_map(|p| p.fx_rate.as_ref().map(|r| r.id.clone()));
     assert_eq!(fx_after_multi, fx_id_before);
 
-    // Edit into single-currency USD lines: drops obsolete transaction FX rate.
     let updated_single = manager.update_entry(UpdateEntryInput {
-        id: created.id,
+        id: draft.id,
         entry_date: "2026-03-06".to_string(),
-        description: "Converted single USD".to_string(),
+        description: "Draft converted single USD".to_string(),
         payee: "Wise".to_string(),
         reference_no: String::new(),
         lines: vec![
@@ -484,6 +517,8 @@ fn budget_cumulative_rollover_income_sign_and_account_rename_cascade()
         path: "Expenses:Dining".to_string(),
         description: "Dining & food".to_string(),
         is_placeholder: None,
+        cash_flow_activity: None,
+        is_cash_equivalent: None,
         currency_code: None,
         cascade_children: true,
     })?;
@@ -497,7 +532,7 @@ fn budget_cumulative_rollover_income_sign_and_account_rename_cascade()
 }
 
 #[test]
-fn reconciliation_undo_respects_policy_and_rejects_future_postings()
+fn reconciliation_undo_restores_prior_states_and_dates_must_increase()
 -> Result<(), Box<dyn std::error::Error>> {
     let (_dir, mut manager, _vid) = setup_standard_vault("USD")?;
     let cash_id = find_account_id(&manager, "Assets:Cash")?;
@@ -511,6 +546,22 @@ fn reconciliation_undo_respects_policy_and_rejects_future_postings()
         from_account_id: salary_id.clone(),
         to_account_id: cash_id.clone(),
         amount_expression: "250.00".to_string(),
+        currency_code: None,
+        target_amount_expression: None,
+        fx_rate_decimal: None,
+        tags: Vec::new(),
+        save_as_draft: false,
+        reference_no: None,
+        idempotency_key: None,
+    })?;
+    let jan_cleared = manager.create_quick_entry(CreateQuickEntryInput {
+        kind: QuickEntryKind::Income,
+        entry_date: "2026-01-20".to_string(),
+        description: "Jan Cleared Deposit".to_string(),
+        payee: "Client".to_string(),
+        from_account_id: salary_id.clone(),
+        to_account_id: cash_id.clone(),
+        amount_expression: "50.00".to_string(),
         currency_code: None,
         target_amount_expression: None,
         fx_rate_decimal: None,
@@ -536,37 +587,83 @@ fn reconciliation_undo_respects_policy_and_rejects_future_postings()
         idempotency_key: None,
     })?;
 
-    let jan_pid = jan
-        .postings
-        .iter()
-        .find(|p| p.account_id == cash_id)
-        .ok_or("missing jan posting")?
-        .id
-        .clone();
-    let feb_pid = future
-        .postings
-        .iter()
-        .find(|p| p.account_id == cash_id)
-        .ok_or("missing feb posting")?
-        .id
-        .clone();
+    let cash_posting_id =
+        |entry: &finnca_vault::LedgerEntryDetail| -> Result<String, Box<dyn std::error::Error>> {
+            Ok(entry
+                .postings
+                .iter()
+                .find(|p| p.account_id == cash_id)
+                .ok_or("missing cash posting")?
+                .id
+                .clone())
+        };
+    let jan_pid = cash_posting_id(&jan)?;
+    let jan_cleared_pid = cash_posting_id(&jan_cleared)?;
+    let feb_pid = cash_posting_id(&future)?;
+    manager.update_posting_reconcile_state(
+        std::slice::from_ref(&jan_cleared_pid),
+        ReconcileState::Cleared,
+    )?;
 
     let err_future = manager.complete_reconciliation(CompleteReconciliationInput {
         account_id: cash_id.clone(),
         statement_date: "2026-01-31".to_string(),
-        statement_balance_expression: "350.00".to_string(),
-        posting_ids: vec![jan_pid.clone(), feb_pid],
+        statement_balance_expression: "400.00".to_string(),
+        posting_ids: vec![jan_pid.clone(), jan_cleared_pid.clone(), feb_pid.clone()],
     });
-    assert!(err_future.is_err());
+    assert!(matches!(err_future, Err(FinncaError::StorageError { .. })));
 
     let rec = manager.complete_reconciliation(CompleteReconciliationInput {
         account_id: cash_id.clone(),
         statement_date: "2026-01-31".to_string(),
-        statement_balance_expression: "250.00".to_string(),
-        posting_ids: vec![jan_pid],
+        statement_balance_expression: "300.00".to_string(),
+        posting_ids: vec![jan_pid.clone(), jan_cleared_pid.clone()],
     })?;
+    assert_eq!(rec.posting_count, 2);
 
-    // StrictAudit blocks undo_reconciliation
+    for (attempted_date, expected_last) in
+        [("2026-01-31", "2026-01-31"), ("2026-01-15", "2026-01-31")]
+    {
+        let err = manager.complete_reconciliation(CompleteReconciliationInput {
+            account_id: cash_id.clone(),
+            statement_date: attempted_date.to_string(),
+            statement_balance_expression: "300.00".to_string(),
+            posting_ids: Vec::new(),
+        });
+        assert!(matches!(
+            err,
+            Err(FinncaError::ReconciliationDateNotIncreasing {
+                ref account_path,
+                ref last_statement_date,
+                ref statement_date,
+            }) if account_path == "Assets:Cash"
+                && last_statement_date == expected_last
+                && statement_date == attempted_date
+        ));
+    }
+
+    let feb_rec = manager.complete_reconciliation(CompleteReconciliationInput {
+        account_id: cash_id.clone(),
+        statement_date: "2026-02-28".to_string(),
+        statement_balance_expression: "400.00".to_string(),
+        posting_ids: vec![feb_pid.clone()],
+    })?;
+    assert_eq!(feb_rec.posting_count, 1);
+
+    let err_regression = manager.complete_reconciliation(CompleteReconciliationInput {
+        account_id: cash_id.clone(),
+        statement_date: "2026-02-27".to_string(),
+        statement_balance_expression: "400.00".to_string(),
+        posting_ids: Vec::new(),
+    });
+    assert!(matches!(
+        err_regression,
+        Err(FinncaError::ReconciliationDateNotIncreasing {
+            ref last_statement_date,
+            ..
+        }) if last_statement_date == "2026-02-28"
+    ));
+
     let mut settings = manager.get_settings()?;
     settings.accounting_policy = AccountingPolicy::StrictAudit;
     manager.update_settings(settings.clone())?;
@@ -575,15 +672,77 @@ fn reconciliation_undo_respects_policy_and_rejects_future_postings()
         Err(FinncaError::ImmutableEntry { .. })
     ));
 
-    // FlexiblePersonal allows undo_reconciliation and resets postings to Cleared
     settings.accounting_policy = AccountingPolicy::FlexiblePersonal;
     manager.update_settings(settings)?;
-    let restored_count = manager.undo_reconciliation(&rec.id)?;
-    assert_eq!(restored_count, 1);
+
+    // Only the latest reconciliation for an account may be undone.
+    assert!(matches!(
+        manager.undo_reconciliation(&rec.id),
+        Err(FinncaError::StorageError { .. })
+    ));
+
+    assert_eq!(manager.undo_reconciliation(&feb_rec.id)?, 1);
+    assert_eq!(manager.undo_reconciliation(&rec.id)?, 2);
 
     let session_after = manager.get_reconciliation_session(&cash_id)?;
     assert_eq!(session_after.last_reconciled_balance_minor, 0);
-    assert_eq!(session_after.cleared_balance_minor, 25_000);
+    assert_eq!(session_after.cleared_balance_minor, 5_000);
+    assert!(
+        session_after
+            .candidate_postings
+            .iter()
+            .all(|p| p.reconcile_state != ReconcileState::Reconciled)
+    );
+    let restored_jan = session_after
+        .candidate_postings
+        .iter()
+        .find(|p| p.posting_id == jan_pid)
+        .ok_or("missing jan posting after undo")?;
+    let restored_jan_cleared = session_after
+        .candidate_postings
+        .iter()
+        .find(|p| p.posting_id == jan_cleared_pid)
+        .ok_or("missing jan cleared posting after undo")?;
+    let restored_feb = session_after
+        .candidate_postings
+        .iter()
+        .find(|p| p.posting_id == feb_pid)
+        .ok_or("missing feb posting after undo")?;
+    assert_eq!(restored_jan.reconcile_state, ReconcileState::Uncleared);
+    assert_eq!(
+        restored_jan_cleared.reconcile_state,
+        ReconcileState::Cleared
+    );
+    assert_eq!(restored_feb.reconcile_state, ReconcileState::Uncleared);
+
+    {
+        let conn = manager.active_connection_mut()?.conn_mut();
+        let voided: i64 = conn.query_row(
+            "SELECT COUNT(*) FROM reconciliations WHERE voided_at IS NOT NULL",
+            [],
+            |row| row.get(0),
+        )?;
+        assert_eq!(voided, 2, "undo must void records instead of deleting them");
+        let undo_audits: i64 = conn.query_row(
+            "SELECT COUNT(*) FROM audit_log WHERE action = 'reconciliation.undo'",
+            [],
+            |row| row.get(0),
+        )?;
+        assert_eq!(undo_audits, 2);
+    }
+
+    let mut locked = manager.get_settings()?;
+    locked.lock_before_date = Some("2026-03-01".to_string());
+    manager.update_settings(locked)?;
+    assert!(matches!(
+        manager.complete_reconciliation(CompleteReconciliationInput {
+            account_id: cash_id.clone(),
+            statement_date: "2026-02-28".to_string(),
+            statement_balance_expression: "100.00".to_string(),
+            posting_ids: vec![feb_pid],
+        }),
+        Err(FinncaError::LockedPeriod { .. })
+    ));
     Ok(())
 }
 
@@ -670,6 +829,97 @@ fn scheduled_biweekly_anchor_day_end_date_and_auto_post_on_unlock()
         .find(|s| s.id == biweekly.id)
         .ok_or("missing biweekly item")?;
     assert!(!item.is_active);
+
+    let posted_occurrences: i64 = reopened.active_connection_mut()?.conn_mut().query_row(
+        "SELECT COUNT(*) FROM scheduled_occurrences WHERE scheduled_entry_id = ?1 AND status = 'Posted'",
+        [&biweekly.id],
+        |row| row.get(0),
+    )?;
+    assert_eq!(posted_occurrences, 2);
+
+    // Replaying a due date that was already posted returns the original entry
+    // instead of double-booking it.
+    reopened.active_connection_mut()?.conn_mut().execute(
+        "UPDATE scheduled_entries SET next_due_date = '2020-01-01', is_active = 1 WHERE id = ?1",
+        [&biweekly.id],
+    )?;
+    let replayed = reopened.post_scheduled_now(&biweekly.id, None)?;
+    assert_eq!(replayed.entry_date, "2020-01-01");
+    let occurrence_rows: i64 = reopened.active_connection_mut()?.conn_mut().query_row(
+        "SELECT COUNT(*) FROM scheduled_occurrences WHERE scheduled_entry_id = ?1 AND due_date = '2020-01-01'",
+        [&biweekly.id],
+        |row| row.get(0),
+    )?;
+    assert_eq!(occurrence_rows, 1);
+    Ok(())
+}
+
+#[test]
+fn scheduled_auto_post_isolates_failures_and_records_them() -> Result<(), Box<dyn std::error::Error>>
+{
+    let (_dir, mut manager, _vault_id) = setup_standard_vault("USD")?;
+    let cash_id = find_account_id(&manager, "Assets:Cash")?;
+    let food_id = find_account_id(&manager, "Expenses:Food")?;
+    let doomed = manager.create_account(CreateAccountInput {
+        path: "Assets:Bank:Doomed".to_string(),
+        currency_code: Some("USD".to_string()),
+        description: "Soon archived".to_string(),
+        opening_balance_expression: None,
+        opening_balance_date: None,
+        opening_balance_currency: None,
+        is_placeholder: false,
+        cash_flow_activity: None,
+        is_cash_equivalent: None,
+    })?;
+
+    let make_schedule = |title: &str, from: &str| UpsertScheduledInput {
+        id: None,
+        title: title.to_string(),
+        frequency: RecurrenceFrequency::Monthly,
+        next_due_date: "2026-01-05".to_string(),
+        template: ScheduledEntryTemplate {
+            kind: QuickEntryKind::Expense,
+            description: title.to_string(),
+            payee: String::new(),
+            from_account_id: from.to_string(),
+            to_account_id: food_id.clone(),
+            amount_expression: "10.00".to_string(),
+            currency_code: None,
+            tags: Vec::new(),
+        },
+        auto_post: true,
+        is_active: true,
+        anchor_day: None,
+        end_date: Some("2026-01-05".to_string()),
+    };
+    let failing = manager.upsert_scheduled(make_schedule("A failing", &doomed.id))?;
+    let healthy = manager.upsert_scheduled(make_schedule("B healthy", &cash_id))?;
+    manager.archive_account(&doomed.id, true)?;
+
+    let posted = manager.run_auto_post_due_scheduled(Some("2026-01-05"))?;
+    assert_eq!(posted.len(), 1);
+    assert_eq!(posted[0].description, "B healthy");
+
+    let conn = manager.active_connection_mut()?.conn_mut();
+    let (failed_status, failed_error): (String, Option<String>) = conn.query_row(
+        "SELECT status, error_message FROM scheduled_occurrences WHERE scheduled_entry_id = ?1",
+        [&failing.id],
+        |row| Ok((row.get(0)?, row.get(1)?)),
+    )?;
+    assert_eq!(failed_status, "Failed");
+    assert!(failed_error.is_some_and(|msg| msg.contains("archived")));
+    let still_due: String = conn.query_row(
+        "SELECT next_due_date FROM scheduled_entries WHERE id = ?1",
+        [&failing.id],
+        |row| row.get(0),
+    )?;
+    assert_eq!(still_due, "2026-01-05");
+    let healthy_occurrences: i64 = conn.query_row(
+        "SELECT COUNT(*) FROM scheduled_occurrences WHERE scheduled_entry_id = ?1 AND status = 'Posted'",
+        [&healthy.id],
+        |row| row.get(0),
+    )?;
+    assert_eq!(healthy_occurrences, 1);
     Ok(())
 }
 

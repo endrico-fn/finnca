@@ -178,16 +178,14 @@ export function AccountPathPicker({
         <button
           id={id}
           type="button"
-          role="combobox"
           aria-expanded={open}
           aria-haspopup="listbox"
           aria-controls={open ? listboxId : undefined}
-          aria-activedescendant={activeDescendantId}
           aria-label={ariaLabel}
           aria-invalid={invalid || undefined}
           disabled={disabled}
           className={cn(
-            "flex h-8 w-full items-center justify-between gap-2 rounded-xs border bg-canvas px-2.5 text-left text-[13px] transition-colors duration-100 cursor-pointer",
+            "flex h-8 w-full items-center justify-between gap-2 rounded-xs border bg-canvas px-2.5 text-left text-body transition-colors duration-100 cursor-pointer",
             invalid
               ? "border-negative focus-visible:border-negative"
               : "border-hairline-strong hover:border-ink-subtle focus-visible:border-accent",
@@ -294,7 +292,7 @@ export function AccountPathPicker({
                     <span className="min-w-0 flex-1">
                       <AccountPathDisplay path={account.path} className="block" />
                       {account.description.trim().length > 0 && (
-                        <span className="mt-0.5 block truncate text-[11px] text-ink-muted">
+                        <span className="mt-0.5 block truncate text-label text-ink-muted">
                           {account.description}
                         </span>
                       )}

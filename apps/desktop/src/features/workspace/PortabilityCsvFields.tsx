@@ -123,7 +123,7 @@ export function PortabilityCsvFields({ value, disabled, onChange }: PortabilityC
   return (
     <div className="space-y-3 rounded-xs border border-hairline bg-canvas/70 p-3">
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <span className="font-mono text-[10px] font-medium uppercase tracking-wider text-ink-muted">
+        <span className="font-mono text-caption font-medium uppercase tracking-wider text-ink-muted">
           CSV Column Mapping (0-indexed)
         </span>
         <label className="inline-flex cursor-pointer items-center gap-2 text-xs text-ink-secondary">

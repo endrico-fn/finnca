@@ -14,7 +14,7 @@ const inputContainerVariants = cva(
     variants: {
       inputSize: {
         sm: "h-7 px-2 text-xs",
-        md: "h-8 px-2.5 text-[13px]",
+        md: "h-8 px-2.5 text-body",
       },
       invalid: {
         true: "border-negative focus-within:border-negative",
@@ -115,13 +115,16 @@ export function FieldLabel({
       <span className="inline-flex items-center gap-1">
         {children}
         {required && (
-          <span aria-hidden="true" className="text-accent">
-            *
-          </span>
+          <>
+            <span aria-hidden="true" className="text-accent">
+              *
+            </span>
+            <span className="sr-only"> (required)</span>
+          </>
         )}
       </span>
       {hint !== undefined && (
-        <span className="font-mono text-[11px] font-normal text-ink-muted">{hint}</span>
+        <span className="font-mono text-label font-normal text-ink-muted">{hint}</span>
       )}
     </label>
   );
@@ -140,7 +143,7 @@ export function FieldError({ className, children, ref, ...props }: FieldErrorPro
     <p
       ref={ref}
       role="alert"
-      className={cn("text-[11px] font-medium leading-snug text-negative", className)}
+      className={cn("text-label font-medium leading-snug text-negative", className)}
       {...props}
     >
       {children}

@@ -65,6 +65,8 @@ const TEST_ACCOUNTS: AccountListItem_Serialize[] = [
     description: "Checking",
     isSystem: false,
     isPlaceholder: false,
+    cashFlowActivity: "Operating",
+    isCashEquivalent: true,
     isArchived: false,
     childCount: 0,
     createdAt: "2026-01-01T00:00:00Z",
@@ -82,6 +84,8 @@ const TEST_ACCOUNTS: AccountListItem_Serialize[] = [
     description: "Fallback expense",
     isSystem: false,
     isPlaceholder: false,
+    cashFlowActivity: "Operating",
+    isCashEquivalent: false,
     isArchived: false,
     childCount: 0,
     createdAt: "2026-01-01T00:00:00Z",
@@ -99,6 +103,8 @@ const TEST_ACCOUNTS: AccountListItem_Serialize[] = [
     description: "Cloud hosting",
     isSystem: false,
     isPlaceholder: false,
+    cashFlowActivity: "Operating",
+    isCashEquivalent: false,
     isArchived: false,
     childCount: 0,
     createdAt: "2026-01-01T00:00:00Z",
@@ -116,6 +122,8 @@ const TEST_ACCOUNTS: AccountListItem_Serialize[] = [
     description: "Fallback income",
     isSystem: false,
     isPlaceholder: false,
+    cashFlowActivity: "Operating",
+    isCashEquivalent: false,
     isArchived: false,
     childCount: 0,
     createdAt: "2026-01-01T00:00:00Z",
@@ -271,7 +279,7 @@ describe("AutomationRulesPanel, PortabilityPanel, SettingsView & ScheduledDueNot
     await user.clear(priorityInput);
     await user.type(priorityInput, "15");
     await user.type(within(dialog).getByLabelText(/Match Pattern/i), "wholefoods");
-    await user.click(within(dialog).getByRole("combobox", { name: /Target Account/i }));
+    await user.click(within(dialog).getByRole("button", { name: /Target Account/i }));
     await user.click(await screen.findByRole("option", { name: /Expenses.*Living.*Misc/i }));
     const tagsInput = within(dialog).getByLabelText(/Rule tags/i);
     await user.type(tagsInput, "groceries{enter}");
@@ -319,7 +327,7 @@ describe("AutomationRulesPanel, PortabilityPanel, SettingsView & ScheduledDueNot
     await user.clear(priorityInput);
     await user.type(priorityInput, "2147483648");
     await user.type(within(dialog).getByLabelText(/Match Pattern/i), "overflow");
-    await user.click(within(dialog).getByRole("combobox", { name: /Target Account/i }));
+    await user.click(within(dialog).getByRole("button", { name: /Target Account/i }));
     await user.click(await screen.findByRole("option", { name: /Expenses.*Living.*Misc/i }));
     await user.click(within(dialog).getByRole("button", { name: /Create Rule/i }));
 
@@ -443,7 +451,7 @@ describe("AutomationRulesPanel, PortabilityPanel, SettingsView & ScheduledDueNot
     });
     expect(screen.getByLabelText(/Source File Path/i)).toHaveValue("/tmp/bank-march.csv");
 
-    await user.click(screen.getByRole("combobox", { name: /^Source Account$/i }));
+    await user.click(screen.getByRole("button", { name: /^Source Account$/i }));
     await user.click(await screen.findByRole("option", { name: /Assets.*Bank.*Mercury/i }));
 
     await user.click(screen.getByRole("button", { name: /Preview Import/i }));
@@ -705,6 +713,10 @@ describe("AutomationRulesPanel, PortabilityPanel, SettingsView & ScheduledDueNot
             entityType: "journal_entry",
             entityId: "je-1",
             summary: "Posted Cloud Infrastructure invoice",
+            beforeJson: null,
+            afterJson: null,
+            reason: null,
+            correlationId: null,
             createdAt: "2026-03-10T12:00:00Z",
           },
         ],

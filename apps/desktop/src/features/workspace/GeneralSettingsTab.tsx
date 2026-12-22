@@ -71,7 +71,7 @@ export function GeneralSettingsTab({
   }, [draft.dateFormat]);
 
   return (
-    <form onSubmit={(event) => void onSubmit(event)} className="space-y-5">
+    <form onSubmit={(event) => void onSubmit(event)} className="space-y-[var(--space-section-gap)]">
       <Panel>
         <PanelHeader
           title="Accounting & Multi-Currency Reporting"

@@ -39,7 +39,7 @@ export function FxExposurePanel({
           <div className="overflow-x-auto">
             <table className="w-full border-collapse text-left text-xs">
               <thead>
-                <tr className="border-b border-hairline font-mono text-[10px] uppercase tracking-wider text-ink-muted">
+                <tr className="border-b border-hairline font-mono text-caption uppercase tracking-wider text-ink-muted">
                   <th className="px-[var(--space-cell-x)] py-[var(--space-cell-y)] font-medium">
                     Currency
                   </th>
@@ -124,7 +124,7 @@ export function FxExposurePanel({
                             onClick={() =>
                               onOpenRecordModalForPair(item.currencyCode, effectiveBaseCurrency)
                             }
-                            className="inline-flex cursor-pointer items-center gap-1 rounded-xs border border-warning-border bg-warning-subtle px-1.5 py-0.5 text-[10px] font-medium text-warning hover:bg-hover"
+                            className="inline-flex cursor-pointer items-center gap-1 rounded-xs border border-warning-border bg-warning-subtle px-1.5 py-0.5 text-caption font-medium text-warning hover:bg-hover"
                           >
                             Missing Rate · Set
                           </button>

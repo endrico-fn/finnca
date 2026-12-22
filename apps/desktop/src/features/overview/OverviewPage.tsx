@@ -85,7 +85,7 @@ export function OverviewPage() {
       <PageHeader>
         <div>
           <div className="flex items-center gap-2">
-            <h1 className="text-[15px] font-semibold leading-tight tracking-tight text-ink">
+            <h1 className="text-title font-semibold leading-tight tracking-tight text-ink">
               Overview
             </h1>
             {baseCurrency && (
@@ -94,12 +94,12 @@ export function OverviewPage() {
               </Badge>
             )}
             {metrics && (
-              <span className="hidden font-mono text-[10px] text-ink-muted tabular-nums sm:inline">
+              <span className="hidden font-mono text-caption text-ink-muted tabular-nums sm:inline">
                 As of {formatDisplayDate(metrics.asOfDate, dateFormat)}
               </span>
             )}
           </div>
-          <p className="mt-0.5 text-[11px] text-ink-muted">
+          <p className="mt-0.5 text-label text-ink-muted">
             Executive financial cockpit derived live from posted double-entry vault records.
           </p>
         </div>
@@ -107,13 +107,13 @@ export function OverviewPage() {
         <div className="flex flex-wrap items-center gap-2">
           <Tabs value={cockpitMode} onValueChange={(value) => setCockpitMode(value as CockpitMode)}>
             <TabsList className="h-7 p-0.5">
-              <TabsTrigger value="overview" className="h-6 px-2.5 text-[11px]">
+              <TabsTrigger value="overview" className="h-6 px-2.5 text-label">
                 Overview
               </TabsTrigger>
-              <TabsTrigger value="charts" className="h-6 px-2.5 text-[11px]">
+              <TabsTrigger value="charts" className="h-6 px-2.5 text-label">
                 Charts
               </TabsTrigger>
-              <TabsTrigger value="operations" className="h-6 px-2.5 text-[11px]">
+              <TabsTrigger value="operations" className="h-6 px-2.5 text-label">
                 Operations
               </TabsTrigger>
             </TabsList>
@@ -127,7 +127,7 @@ export function OverviewPage() {
                 <TabsTrigger
                   key={item.value}
                   value={item.value}
-                  className="h-6 px-2 font-mono text-[11px]"
+                  className="h-6 px-2 font-mono text-label"
                 >
                   {item.label}
                 </TabsTrigger>
@@ -145,7 +145,7 @@ export function OverviewPage() {
             onClick={requestQuickEntry}
           >
             <span>New Entry</span>
-            <kbd className="ml-1 inline-flex h-4 min-w-4 items-center justify-center rounded-xs border border-ink-inverse/25 bg-ink-inverse/15 px-1 font-mono text-[10px] leading-none text-ink-inverse">
+            <kbd className="ml-1 inline-flex h-4 min-w-4 items-center justify-center rounded-xs border border-ink-inverse/30 bg-ink-inverse/10 px-1 font-mono text-caption font-semibold leading-none text-ink-inverse">
               N
             </kbd>
           </Button>
@@ -182,7 +182,7 @@ export function OverviewPage() {
 
         {hasEmptyVault ? (
           <Panel className="flex min-h-0 flex-1 flex-col items-center justify-center p-6 text-center">
-            <p className="font-mono text-[10px] uppercase tracking-[0.08em] text-accent">
+            <p className="font-mono text-caption uppercase tracking-[0.08em] text-accent">
               DOUBLE-ENTRY LEDGER INITIALIZED
             </p>
             <h2 className="mt-1.5 text-sm font-semibold text-ink">
@@ -220,7 +220,7 @@ export function OverviewPage() {
                 title="Net Worth Trajectory"
                 actions={
                   metrics && (
-                    <span className="font-mono text-[10px] text-ink-muted tabular-nums">
+                    <span className="font-mono text-caption text-ink-muted tabular-nums">
                       As of {formatDisplayDate(metrics.asOfDate, dateFormat)}
                     </span>
                   )
@@ -243,7 +243,7 @@ export function OverviewPage() {
               <PanelHeader
                 title={`${cashflowGranularity} Cashflow`}
                 actions={
-                  <span className="font-mono text-[10px] text-ink-muted">
+                  <span className="font-mono text-caption text-ink-muted">
                     Inflow · Outflow · Net
                   </span>
                 }
@@ -309,19 +309,19 @@ export function OverviewPage() {
                     onValueChange={(value) => setChartTab(value as AnalyticsChartTab)}
                   >
                     <TabsList className="h-7 p-0.5">
-                      <TabsTrigger value="net-worth" className="h-6 px-2.5 text-[11px]">
+                      <TabsTrigger value="net-worth" className="h-6 px-2.5 text-label">
                         Net Worth
                       </TabsTrigger>
-                      <TabsTrigger value="cashflow" className="h-6 px-2.5 text-[11px]">
+                      <TabsTrigger value="cashflow" className="h-6 px-2.5 text-label">
                         Cashflow
                       </TabsTrigger>
-                      <TabsTrigger value="expense-mix" className="h-6 px-2.5 text-[11px]">
+                      <TabsTrigger value="expense-mix" className="h-6 px-2.5 text-label">
                         Expense Mix
                       </TabsTrigger>
                     </TabsList>
                   </Tabs>
 
-                  <span className="font-mono text-[10px] text-ink-muted tabular-nums">
+                  <span className="font-mono text-caption text-ink-muted tabular-nums">
                     {chartTab === "net-worth"
                       ? metrics
                         ? `As of ${formatDisplayDate(metrics.asOfDate, dateFormat)}`

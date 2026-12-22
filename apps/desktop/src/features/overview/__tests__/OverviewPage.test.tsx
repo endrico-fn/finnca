@@ -5,7 +5,6 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   cashflowSeriesQueryKey,
   netWorthSeriesQueryKey,
-  OVERVIEW_QUERY_ROOT,
   OverviewPage,
   overviewMetricsQueryKey,
 } from "@/features/overview";
@@ -305,7 +304,7 @@ describe("OverviewPage Executive Financial Cockpit", () => {
   });
 
   it("uses_vault_scoped_query_keys_under_reports_root", () => {
-    expect(OVERVIEW_QUERY_ROOT[0]).toBe("reports");
+    expect(overviewMetricsQueryKey("vault-1", "SixMonths", null)[0]).toBe("reports");
     expect(overviewMetricsQueryKey("vault-1", "SixMonths", null)).not.toEqual(
       overviewMetricsQueryKey("vault-2", "SixMonths", null),
     );

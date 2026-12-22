@@ -115,7 +115,7 @@ export function LedgerFilterBar({
     });
   };
 
-  const filterContent = (
+  return (
     <div className="flex flex-wrap items-center gap-2">
       <div className="min-w-[170px] flex-1">
         <Input
@@ -181,16 +181,16 @@ export function LedgerFilterBar({
         onValueChange={(nextStatus) => updateField("status", nextStatus as JournalStatus | "ALL")}
       >
         <TabsList variant="segmented" aria-label="Entry status filter" className="h-7 p-0.5">
-          <TabsTrigger value="ALL" className="h-6 px-2 text-[11px]">
+          <TabsTrigger value="ALL" className="h-6 px-2 text-label">
             All
           </TabsTrigger>
-          <TabsTrigger value="Draft" className="h-6 px-2 text-[11px]">
+          <TabsTrigger value="Draft" className="h-6 px-2 text-label">
             Draft
           </TabsTrigger>
-          <TabsTrigger value="Posted" className="h-6 px-2 text-[11px]">
+          <TabsTrigger value="Posted" className="h-6 px-2 text-label">
             Posted
           </TabsTrigger>
-          <TabsTrigger value="Reversed" className="h-6 px-2 text-[11px]">
+          <TabsTrigger value="Reversed" className="h-6 px-2 text-label">
             Reversed
           </TabsTrigger>
         </TabsList>
@@ -223,7 +223,7 @@ export function LedgerFilterBar({
             containerClassName="w-full"
           />
         </div>
-        <span className="font-mono text-[10px] text-ink-muted">–</span>
+        <span className="font-mono text-caption text-ink-muted">–</span>
         <div className="w-[124px]">
           <DateInput
             inputSize="sm"
@@ -255,6 +255,4 @@ export function LedgerFilterBar({
       )}
     </div>
   );
-
-  return filterContent;
 }

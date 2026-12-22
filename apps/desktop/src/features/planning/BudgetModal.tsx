@@ -275,7 +275,7 @@ export function BudgetModal({
 
               {prefixSuggestions.length > 0 && (
                 <div className="flex flex-wrap items-center gap-1 pt-1">
-                  <span className="mr-1 font-mono text-[10px] uppercase tracking-wider text-ink-muted">
+                  <span className="mr-1 font-mono text-caption uppercase tracking-wider text-ink-muted">
                     Prefixes:
                   </span>
                   {prefixSuggestions.map((prefix) => (
@@ -288,7 +288,7 @@ export function BudgetModal({
                         prefixInputRef.current?.focus();
                       }}
                       className={cn(
-                        "rounded-xs border px-1.5 py-0.5 font-mono text-[10px] transition-colors cursor-pointer",
+                        "rounded-xs border px-1.5 py-0.5 font-mono text-caption transition-colors cursor-pointer",
                         accountPathPrefix.trim() === prefix
                           ? "border-accent-border bg-accent-subtle text-accent"
                           : "border-hairline bg-canvas text-ink-muted hover:border-hairline-strong hover:text-ink",
@@ -339,7 +339,7 @@ export function BudgetModal({
                 {evalPreview && (
                   <p
                     className={cn(
-                      "font-mono text-[10px]",
+                      "font-mono text-caption",
                       evalPreview.error ? "text-negative" : "text-accent",
                     )}
                   >
@@ -379,7 +379,7 @@ export function BudgetModal({
                         className="sr-only"
                       />
                       <span className="text-xs font-medium">{option.label}</span>
-                      <span className="mt-0.5 text-[10px] text-ink-muted">{option.hint}</span>
+                      <span className="mt-0.5 text-caption text-ink-muted">{option.hint}</span>
                     </label>
                   );
                 })}

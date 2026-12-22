@@ -671,6 +671,65 @@ mod tests {
     }
 
     #[test]
+    fn fx_preference_uses_latest_rate_and_breaks_same_date_ties_by_type() {
+        // A stale Average observation must never override fresher Spot data.
+        let stale_average = vec![
+            FxRatePoint {
+                rate_type: Some(FxRateType::Average),
+                ..rate("USD", "IDR", "15500", "2026-04-01")
+            },
+            FxRatePoint {
+                rate_type: Some(FxRateType::Spot),
+                ..rate("USD", "IDR", "15800", "2026-04-10")
+            },
+        ];
+        let graph = FxGraph::new(&stale_average);
+        let convert =
+            |pref| graph.resolve_conversion(100, "USD", 2, "IDR", 0, "2026-04-30", "USD", pref);
+        assert_eq!(convert(FxRatePreference::Average), Some(15_800));
+        assert_eq!(convert(FxRatePreference::Spot), Some(15_800));
+
+        // On the same observation date the requested rate type wins.
+        let same_date = vec![
+            FxRatePoint {
+                rate_type: Some(FxRateType::Spot),
+                ..rate("USD", "IDR", "15800", "2026-04-10")
+            },
+            FxRatePoint {
+                rate_type: Some(FxRateType::Average),
+                ..rate("USD", "IDR", "15700", "2026-04-10")
+            },
+        ];
+        let same_date_graph = FxGraph::new(&same_date);
+        assert_eq!(
+            same_date_graph.resolve_conversion(
+                100,
+                "USD",
+                2,
+                "IDR",
+                0,
+                "2026-04-30",
+                "USD",
+                FxRatePreference::Average
+            ),
+            Some(15_700)
+        );
+        assert_eq!(
+            same_date_graph.resolve_conversion(
+                100,
+                "USD",
+                2,
+                "IDR",
+                0,
+                "2026-04-30",
+                "USD",
+                FxRatePreference::Spot
+            ),
+            Some(15_800)
+        );
+    }
+
+    #[test]
     fn fiscal_year_start_date_handles_calendar_and_midyear_starts() {
         assert_eq!(
             fiscal_year_start_date("2026-03-15", 1).as_deref(),

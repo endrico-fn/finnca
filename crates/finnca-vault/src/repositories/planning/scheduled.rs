@@ -1,9 +1,9 @@
 //! Recurring scheduled entry templates, anchored recurrence rules, and due posting.
 
-use chrono::{Datelike, Months, NaiveDate, TimeDelta};
+use chrono::{Datelike, Months, NaiveDate, TimeDelta, Utc};
 use finnca_core::{
-    FinncaError, QuickEntryKind, evaluate_expression, parse_decimal_to_minor, validate_iso_date,
-    validate_safe_js_minor,
+    AccountType, FinncaError, QuickEntryKind, evaluate_expression, parse_decimal_to_minor,
+    validate_iso_date, validate_safe_js_minor,
 };
 use rusqlite::{Connection, OptionalExtension, TransactionBehavior, params};
 use rust_decimal::Decimal;
@@ -12,6 +12,7 @@ use uuid::Uuid;
 
 use crate::settings::load_settings;
 
+use super::super::audit::record_audit_event;
 use super::super::ledger::{
     CreateQuickEntryInput, LedgerEntryDetail, create_quick_entry_in_tx, get_entry,
 };
@@ -328,26 +329,49 @@ pub fn post_scheduled_now(
             None => stored.next_due_date.clone(),
         };
 
+        let already_posted_entry: Option<Option<String>> = tx
+            .query_row(
+                "SELECT entry_id FROM scheduled_occurrences
+                 WHERE scheduled_entry_id = ?1 AND due_date = ?2 AND status = 'Posted'",
+                params![scheduled_id, stored.next_due_date],
+                |row| row.get(0),
+            )
+            .optional()
+            .map_err(|err| map_sqlite_error("failed to check scheduled occurrence", &err))?;
+
         let tpl = stored.template;
-        let created_entry_id = create_quick_entry_in_tx(
-            &tx,
-            CreateQuickEntryInput {
-                kind: tpl.kind,
-                entry_date,
-                description: tpl.description,
-                payee: tpl.payee,
-                from_account_id: tpl.from_account_id,
-                to_account_id: tpl.to_account_id,
-                amount_expression: tpl.amount_expression,
-                currency_code: tpl.currency_code,
-                target_amount_expression: None,
-                fx_rate_decimal: None,
-                tags: tpl.tags,
-                save_as_draft: false,
-                reference_no: None,
-                idempotency_key: None,
-            },
-        )?;
+        let created_entry_id = if let Some(Some(existing_entry_id)) = already_posted_entry {
+            existing_entry_id
+        } else {
+            let created = create_quick_entry_in_tx(
+                &tx,
+                CreateQuickEntryInput {
+                    kind: tpl.kind,
+                    entry_date,
+                    description: tpl.description,
+                    payee: tpl.payee,
+                    from_account_id: tpl.from_account_id,
+                    to_account_id: tpl.to_account_id,
+                    amount_expression: tpl.amount_expression,
+                    currency_code: tpl.currency_code,
+                    target_amount_expression: None,
+                    fx_rate_decimal: None,
+                    tags: tpl.tags,
+                    save_as_draft: false,
+                    reference_no: None,
+                    idempotency_key: None,
+                },
+            )?;
+            record_scheduled_occurrence(
+                &tx,
+                scheduled_id,
+                &stored.next_due_date,
+                Some(&created),
+                "Posted",
+                None,
+            )?;
+            created
+        };
 
         let current_due = parse_naive_date(&stored.next_due_date)?;
         let next_due = advance_due_date(current_due, stored.frequency, stored.anchor_day)?
@@ -400,7 +424,33 @@ pub fn run_auto_post_due_scheduled(
             if !current.is_active || !current.auto_post || current.next_due_date > as_of {
                 break;
             }
-            posted.push(post_scheduled_now(conn, &id, None)?);
+            match post_scheduled_now(conn, &id, None) {
+                Ok(entry) => posted.push(entry),
+                Err(err) => {
+                    record_scheduled_occurrence(
+                        conn,
+                        &id,
+                        &current.next_due_date,
+                        None,
+                        "Failed",
+                        Some(&err.to_string()),
+                    )?;
+                    record_audit_event(
+                        conn,
+                        "scheduled.post_failed",
+                        "scheduled_entry",
+                        &id,
+                        &format!(
+                            "Failed to post scheduled entry '{id}' for {}: {err}",
+                            current.next_due_date
+                        ),
+                        None,
+                        None,
+                        Some(&err.to_string()),
+                    )?;
+                    break;
+                }
+            }
         }
     }
     Ok(posted)
@@ -470,6 +520,7 @@ pub fn count_due_scheduled(conn: &Connection, as_of_date: &str) -> Result<u32, F
 
 struct ScheduledAccountInfo {
     path: String,
+    account_type: AccountType,
     currency_code: Option<String>,
 }
 
@@ -486,6 +537,16 @@ fn validate_scheduled_template(
 
     let from_acct = ensure_user_account_active(conn, &template.from_account_id)?;
     let to_acct = ensure_user_account_active(conn, &template.to_account_id)?;
+    if !template
+        .kind
+        .allows(from_acct.account_type, to_acct.account_type)
+    {
+        return Err(FinncaError::QuickEntryKindMismatch {
+            kind: template.kind,
+            from_account_type: from_acct.account_type,
+            to_account_type: to_acct.account_type,
+        });
+    }
 
     let evaluated = evaluate_expression(&template.amount_expression)?;
     if evaluated <= Decimal::ZERO {
@@ -567,9 +628,9 @@ fn ensure_user_account_active(
     conn: &Connection,
     account_id: &str,
 ) -> Result<ScheduledAccountInfo, FinncaError> {
-    let row_opt: Option<(String, Option<String>, i64, i64, i64)> = conn
+    let row_opt: Option<(String, String, Option<String>, i64, i64, i64)> = conn
         .query_row(
-            "SELECT path, currency_code, is_system, is_archived, is_placeholder FROM accounts WHERE id = ?1",
+            "SELECT path, account_type, currency_code, is_system, is_archived, is_placeholder FROM accounts WHERE id = ?1",
             params![account_id],
             |row| {
                 Ok((
@@ -578,13 +639,15 @@ fn ensure_user_account_active(
                     row.get(2)?,
                     row.get(3)?,
                     row.get(4)?,
+                    row.get(5)?,
                 ))
             },
         )
         .optional()
         .map_err(|err| map_sqlite_error("failed to validate scheduled account", &err))?;
 
-    let Some((path, currency_code, is_system, is_archived, is_placeholder)) = row_opt else {
+    let Some((path, type_raw, currency_code, is_system, is_archived, is_placeholder)) = row_opt
+    else {
         return Err(FinncaError::AccountNotFound {
             id: account_id.to_string(),
         });
@@ -606,6 +669,7 @@ fn ensure_user_account_active(
     }
     Ok(ScheduledAccountInfo {
         path,
+        account_type: AccountType::from_str_db(&type_raw)?,
         currency_code,
     })
 }
@@ -729,6 +793,37 @@ fn build_scheduled_item(row: StoredScheduledRow, as_of_naive: NaiveDate) -> Sche
         anchor_day: row.anchor_day,
         end_date: row.end_date,
     }
+}
+
+fn record_scheduled_occurrence(
+    conn: &Connection,
+    scheduled_id: &str,
+    due_date: &str,
+    entry_id: Option<&str>,
+    status: &str,
+    error_message: Option<&str>,
+) -> Result<(), FinncaError> {
+    conn.execute(
+        "INSERT INTO scheduled_occurrences
+            (id, scheduled_entry_id, due_date, entry_id, status, error_message, posted_at)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)
+         ON CONFLICT(scheduled_entry_id, due_date) DO UPDATE SET
+             entry_id = excluded.entry_id,
+             status = excluded.status,
+             error_message = excluded.error_message,
+             posted_at = excluded.posted_at",
+        params![
+            Uuid::now_v7().to_string(),
+            scheduled_id,
+            due_date,
+            entry_id,
+            status,
+            error_message,
+            Utc::now().to_rfc3339(),
+        ],
+    )
+    .map_err(|err| map_sqlite_error("failed to record scheduled occurrence", &err))?;
+    Ok(())
 }
 
 fn advance_due_date(

@@ -61,8 +61,8 @@ export function Statusline({ booksBalanced, className }: StatuslineProps) {
 
   const liveAccountCount = telemetryQuery.data?.accountCount ?? session?.accountCount ?? 0;
   const liveBooksBalanced = telemetryQuery.data?.booksBalanced ?? null;
-  const resolvedBooksBalanced =
-    booksBalanced === false ? false : (liveBooksBalanced ?? booksBalanced ?? true);
+  const resolvedBooksBalanced: boolean | null =
+    booksBalanced === false ? false : (liveBooksBalanced ?? booksBalanced ?? null);
 
   const elapsedSeconds =
     lastActivityAt !== null ? Math.max(0, Math.floor((nowMs - lastActivityAt) / 1_000)) : 0;
@@ -74,7 +74,7 @@ export function Statusline({ booksBalanced, className }: StatuslineProps) {
   return (
     <footer
       className={cn(
-        "flex h-6 shrink-0 items-center justify-between border-t border-hairline bg-surface font-mono text-[11px] leading-none text-ink-muted tabular-nums select-none",
+        "flex h-[var(--spacing-statusline)] shrink-0 items-center justify-between border-t border-hairline bg-surface font-mono text-label leading-none text-ink-muted tabular-nums select-none",
         className,
       )}
     >
@@ -94,10 +94,12 @@ export function Statusline({ booksBalanced, className }: StatuslineProps) {
             resolvedBooksBalanced && "text-positive",
           )}
         >
-          {resolvedBooksBalanced ? (
+          {resolvedBooksBalanced === null ? (
+            <span>BOOKS: UNVERIFIED</span>
+          ) : resolvedBooksBalanced ? (
             <span>BOOKS: BALANCED</span>
           ) : (
-            <Badge tone="negative" mono size="xs" className="py-0 text-[10px] leading-4">
+            <Badge tone="negative" mono size="xs" className="py-0 text-caption leading-4">
               BOOKS: DRIFT DETECTED
             </Badge>
           )}
@@ -122,7 +124,7 @@ export function Statusline({ booksBalanced, className }: StatuslineProps) {
               mono
               size="xs"
               data-warning="true"
-              className="py-0 text-[10px] leading-4"
+              className="py-0 text-caption leading-4"
             >
               LOCK IN {formatCountdown(warningSeconds)}
             </Badge>

@@ -15,8 +15,8 @@ const badgeVariants = cva(
         info: "bg-info-subtle text-info border-info-border",
       },
       size: {
-        xs: "px-1.5 py-0.5 text-[10px]",
-        sm: "px-2 py-0.5 text-[11px]",
+        xs: "px-1.5 py-0.5 text-caption",
+        sm: "px-2 py-0.5 text-label",
       },
       mono: {
         true: "font-mono tabular-nums",

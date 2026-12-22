@@ -141,16 +141,14 @@ export function Combobox({
         <button
           id={id}
           type="button"
-          role="combobox"
           aria-expanded={open}
           aria-haspopup="listbox"
           aria-controls={open ? listboxId : undefined}
-          aria-activedescendant={activeDescendantId}
           aria-label={ariaLabel}
           aria-invalid={invalid || undefined}
           disabled={disabled}
           className={cn(
-            "flex h-8 w-full items-center justify-between gap-2 rounded-xs border bg-canvas px-2.5 text-left text-[13px] transition-colors duration-100 cursor-pointer",
+            "flex h-8 w-full items-center justify-between gap-2 rounded-xs border bg-canvas px-2.5 text-left text-body transition-colors duration-100 cursor-pointer",
             invalid
               ? "border-negative focus-visible:border-negative"
               : "border-hairline-strong hover:border-ink-subtle focus-visible:border-accent",
@@ -161,7 +159,7 @@ export function Combobox({
           {selectedOption ? (
             <span className="flex min-w-0 items-center gap-2">
               {selectedOption.badge && (
-                <span className="shrink-0 rounded-xs border border-hairline-strong bg-elevated px-1.5 py-0.5 font-mono text-[10px] leading-none text-accent tabular-nums">
+                <span className="shrink-0 rounded-xs border border-hairline-strong bg-elevated px-1.5 py-0.5 font-mono text-caption leading-none text-accent tabular-nums">
                   {selectedOption.badge}
                 </span>
               )}
@@ -259,14 +257,14 @@ export function Combobox({
                   >
                     <span className="flex min-w-0 items-center gap-2">
                       {option.badge && (
-                        <span className="w-10 shrink-0 font-mono text-[11px] font-medium text-ink tabular-nums">
+                        <span className="w-10 shrink-0 font-mono text-label font-medium text-ink tabular-nums">
                           {option.badge}
                         </span>
                       )}
                       <span className="min-w-0">
                         <span className="block truncate text-ink">{option.label}</span>
                         {option.description && (
-                          <span className="block truncate font-mono text-[10px] text-ink-muted">
+                          <span className="block truncate font-mono text-caption text-ink-muted">
                             {option.description}
                           </span>
                         )}

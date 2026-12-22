@@ -25,6 +25,13 @@ pub const VAULT_MAGIC: &[u8; 8] = b"FINNCA\x00\x01";
 const SALT_LEN: usize = 16;
 const KEY_LEN: usize = 32;
 
+/// Upper bound for Argon2id memory cost read from an untrusted vault header (1 GiB).
+const MAX_HEADER_M_COST_KIB: u32 = 1_048_576;
+/// Upper bound for Argon2id iteration count read from an untrusted vault header.
+const MAX_HEADER_T_COST: u32 = 16;
+/// Upper bound for Argon2id parallelism read from an untrusted vault header.
+const MAX_HEADER_P_COST: u32 = 8;
+
 /// Argon2id key-derivation cost parameters embedded in each vault header.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, specta::Type)]
 #[serde(rename_all = "camelCase")]
@@ -122,6 +129,16 @@ impl VaultHeader {
             t_cost,
             p_cost,
         };
+        if kdf_params.m_cost_kib > MAX_HEADER_M_COST_KIB
+            || kdf_params.t_cost > MAX_HEADER_T_COST
+            || kdf_params.p_cost > MAX_HEADER_P_COST
+        {
+            return Err(FinncaError::StorageError {
+                message: format!(
+                    "vault header KDF parameters exceed supported bounds (m_cost <= {MAX_HEADER_M_COST_KIB} KiB, t_cost <= {MAX_HEADER_T_COST}, p_cost <= {MAX_HEADER_P_COST})"
+                ),
+            });
+        }
         let _ = kdf_params.to_argon2_params()?;
 
         let mut salt = [0u8; SALT_LEN];
@@ -256,8 +273,8 @@ mod tests {
     use tempfile::tempdir;
 
     use super::{
-        DerivedKey, KdfParams, VAULT_HEADER_SIZE, VAULT_MAGIC, VaultHeader, derive_key,
-        generate_salt,
+        DerivedKey, KdfParams, MAX_HEADER_M_COST_KIB, VAULT_HEADER_SIZE, VAULT_MAGIC, VaultHeader,
+        derive_key, generate_salt,
     };
 
     fn assert_specta_type<T: specta::Type>() {}
@@ -308,6 +325,19 @@ mod tests {
         assert_eq!(raw.len(), 128);
         assert_eq!(&raw[64..128], &[0xAB_u8; 64]);
         Ok(())
+    }
+
+    #[test]
+    fn header_decode_rejects_unbounded_kdf_parameters() {
+        let salt = generate_salt();
+        let mut encoded = VaultHeader::new(KdfParams::owasp_default(), salt).encode();
+
+        encoded[8..12].copy_from_slice(&(MAX_HEADER_M_COST_KIB + 1).to_le_bytes());
+        assert!(VaultHeader::decode(&encoded).is_err());
+
+        let mut excessive_iterations = VaultHeader::new(KdfParams::owasp_default(), salt).encode();
+        excessive_iterations[12..16].copy_from_slice(&(super::MAX_HEADER_T_COST + 1).to_le_bytes());
+        assert!(VaultHeader::decode(&excessive_iterations).is_err());
     }
 
     #[test]

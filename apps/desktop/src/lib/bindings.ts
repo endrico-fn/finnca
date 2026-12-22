@@ -104,7 +104,7 @@ export const commands = {
 	 * 
 	 * Returns [`FinncaError::VaultLocked`] if locked, or [`FinncaError::StorageError`] on read errors.
 	 */
-	listAuditLogs: (limit: number | null, offset: number | null, options?: InvokeOptions) => typedError<AuditLogPage, FinncaError>(__TAURI_INVOKE("list_audit_logs", { limit, offset }, options)),
+	listAuditLogs: (limit: number | null, offset: number | null, options?: InvokeOptions) => typedError<AuditLogPage_Serialize, FinncaError>(__TAURI_INVOKE("list_audit_logs", { limit, offset }, options)),
 	/**
 	 * Computes compact vault status telemetry (books balanced, account/entry counts, due scheduled items).
 	 * 
@@ -870,6 +870,10 @@ export type AccountListItem_Deserialize = {
 	isSystem: boolean,
 	/**  Whether this account is a placeholder group/header that disallows direct postings. */
 	isPlaceholder: boolean,
+	/**  Cash flow statement activity classification for this account. */
+	cashFlowActivity: CashFlowActivity,
+	/**  Whether this Asset account is treated as a cash equivalent for liquidity and cash flow. */
+	isCashEquivalent: boolean,
 	/**  Whether this account is archived from active selection lists. */
 	isArchived: boolean,
 	/**  Number of nested descendant subaccounts under this account's path prefix. */
@@ -904,6 +908,10 @@ export type AccountListItem_Serialize = {
 	isSystem: boolean,
 	/**  Whether this account is a placeholder group/header that disallows direct postings. */
 	isPlaceholder: boolean,
+	/**  Cash flow statement activity classification for this account. */
+	cashFlowActivity: CashFlowActivity,
+	/**  Whether this Asset account is treated as a cash equivalent for liquidity and cash flow. */
+	isCashEquivalent: boolean,
 	/**  Whether this account is archived from active selection lists. */
 	isArchived: boolean,
 	/**  Number of nested descendant subaccounts under this account's path prefix. */
@@ -1173,7 +1181,10 @@ export type AnimationLevel =
 "Reduced";
 
 /**  Single immutable vault audit trail entry recording sensitive mutations. */
-export type AuditLogEntry = {
+export type AuditLogEntry = AuditLogEntry_Serialize | AuditLogEntry_Deserialize;
+
+/**  Single immutable vault audit trail entry recording sensitive mutations. */
+export type AuditLogEntry_Deserialize = {
 	/**  Unique audit entry identifier (`UUID v7`). */
 	id: string,
 	/**  Action verb (e.g. `entry.post`, `vault.rekey`, `settings.update`). */
@@ -1184,14 +1195,57 @@ export type AuditLogEntry = {
 	entityId: string,
 	/**  Human-readable audit description. */
 	summary: string,
+	/**  JSON snapshot of the entity before the mutation, when applicable. */
+	beforeJson?: string | null,
+	/**  JSON snapshot of the entity after the mutation, when applicable. */
+	afterJson?: string | null,
+	/**  Optional operator-supplied reason for the mutation. */
+	reason?: string | null,
+	/**  Optional correlation identifier grouping related audit events. */
+	correlationId?: string | null,
+	/**  RFC-3339 UTC timestamp. */
+	createdAt: string,
+};
+
+/**  Single immutable vault audit trail entry recording sensitive mutations. */
+export type AuditLogEntry_Serialize = {
+	/**  Unique audit entry identifier (`UUID v7`). */
+	id: string,
+	/**  Action verb (e.g. `entry.post`, `vault.rekey`, `settings.update`). */
+	action: string,
+	/**  Domain entity type (`journal_entry`, `account`, `reconciliation`, `settings`, `vault`). */
+	entityType: string,
+	/**  Identifier of the modified entity. */
+	entityId: string,
+	/**  Human-readable audit description. */
+	summary: string,
+	/**  JSON snapshot of the entity before the mutation, when applicable. */
+	beforeJson: string | null,
+	/**  JSON snapshot of the entity after the mutation, when applicable. */
+	afterJson: string | null,
+	/**  Optional operator-supplied reason for the mutation. */
+	reason: string | null,
+	/**  Optional correlation identifier grouping related audit events. */
+	correlationId: string | null,
 	/**  RFC-3339 UTC timestamp. */
 	createdAt: string,
 };
 
 /**  Paginated audit trail query result. */
-export type AuditLogPage = {
+export type AuditLogPage = AuditLogPage_Serialize | AuditLogPage_Deserialize;
+
+/**  Paginated audit trail query result. */
+export type AuditLogPage_Deserialize = {
 	/**  Audit rows ordered newest-first. */
-	items: AuditLogEntry[],
+	items: AuditLogEntry_Deserialize[],
+	/**  Total number of persisted audit entries. */
+	totalCount: number,
+};
+
+/**  Paginated audit trail query result. */
+export type AuditLogPage_Serialize = {
+	/**  Audit rows ordered newest-first. */
+	items: AuditLogEntry_Serialize[],
 	/**  Total number of persisted audit entries. */
 	totalCount: number,
 };
@@ -1416,6 +1470,15 @@ export type BudgetStatus =
 /**  Spending strictly exceeds the effective limit (`> 100%`). */
 "Exceeded";
 
+/**  Cash flow statement section attributed to an account's postings. */
+export type CashFlowActivity = 
+/**  Day-to-day operating receipts and payments. */
+"Operating" | 
+/**  Acquisition or disposal of long-term assets and investments. */
+"Investing" | 
+/**  Debt, equity, and owner capital movements. */
+"Financing";
+
 /**  Direct Cash Flow Statement over `[date_from, date_to]`. */
 export type CashFlowStatementReport = CashFlowStatementReport_Serialize | CashFlowStatementReport_Deserialize;
 
@@ -1556,6 +1619,10 @@ export type CreateAccountInput_Deserialize = {
 	openingBalanceCurrency?: string | null,
 	/**  Marks this account as a group/header placeholder that aggregates subaccounts and rejects direct postings. */
 	isPlaceholder?: boolean,
+	/**  Optional cash flow activity override; inferred from the path when omitted. */
+	cashFlowActivity?: CashFlowActivity | null,
+	/**  Optional cash-equivalent override for Asset accounts; inferred from the path when omitted. */
+	isCashEquivalent?: boolean | null,
 };
 
 /**  Input payload for [`create_account`]. */
@@ -1574,6 +1641,10 @@ export type CreateAccountInput_Serialize = {
 	openingBalanceCurrency: string | null,
 	/**  Marks this account as a group/header placeholder that aggregates subaccounts and rejects direct postings. */
 	isPlaceholder: boolean,
+	/**  Optional cash flow activity override; inferred from the path when omitted. */
+	cashFlowActivity: CashFlowActivity | null,
+	/**  Optional cash-equivalent override for Asset accounts; inferred from the path when omitted. */
+	isCashEquivalent: boolean | null,
 };
 
 /**  Input payload for [`create_quick_entry`]. */
@@ -2050,6 +2121,24 @@ export type FinncaError =
 { code: "ImmutableEntry"; details: {
 	/**  Identifier of the immutable entry. */
 	entry_id: string,
+} } | 
+/**  Reconciliation statement date for an account must be strictly increasing. */
+{ code: "ReconciliationDateNotIncreasing"; details: {
+	/**  Account whose reconciliation sequence was violated. */
+	account_path: string,
+	/**  Most recent reconciled statement date (`YYYY-MM-DD`). */
+	last_statement_date: string,
+	/**  Attempted statement date (`YYYY-MM-DD`). */
+	statement_date: string,
+} } | 
+/**  Quick-entry kind is incompatible with the selected account classifications. */
+{ code: "QuickEntryKindMismatch"; details: {
+	/**  Semantic quick-entry kind that was requested. */
+	kind: QuickEntryKind,
+	/**  Classification of the source account. */
+	from_account_type: AccountType,
+	/**  Classification of the destination account. */
+	to_account_type: AccountType,
 } } | 
 /**  Currency code was not found in the active catalog. */
 { code: "CurrencyNotFound"; details: {
@@ -3394,6 +3483,10 @@ export type UpdateAccountInput_Deserialize = {
 	isPlaceholder?: boolean | null,
 	/**  Optional currency update (`None` keeps existing; `Some("")` clears to multi-currency when permitted). */
 	currencyCode?: string | null,
+	/**  Optional cash flow activity update (`None` keeps existing). */
+	cashFlowActivity?: CashFlowActivity | null,
+	/**  Optional cash-equivalent update for Asset accounts (`None` keeps existing). */
+	isCashEquivalent?: boolean | null,
 	/**  When `true` (default), renames matching descendant subaccounts under the renamed path prefix. */
 	cascadeChildren?: boolean,
 };
@@ -3410,6 +3503,10 @@ export type UpdateAccountInput_Serialize = {
 	isPlaceholder: boolean | null,
 	/**  Optional currency update (`None` keeps existing; `Some("")` clears to multi-currency when permitted). */
 	currencyCode: string | null,
+	/**  Optional cash flow activity update (`None` keeps existing). */
+	cashFlowActivity: CashFlowActivity | null,
+	/**  Optional cash-equivalent update for Asset accounts (`None` keeps existing). */
+	isCashEquivalent: boolean | null,
 	/**  When `true` (default), renames matching descendant subaccounts under the renamed path prefix. */
 	cascadeChildren: boolean,
 };

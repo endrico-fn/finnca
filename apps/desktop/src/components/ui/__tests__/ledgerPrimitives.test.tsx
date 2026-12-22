@@ -19,6 +19,8 @@ const SAMPLE_ACCOUNTS: AccountListItem[] = [
     description: "Primary checking account",
     isSystem: false,
     isPlaceholder: false,
+    cashFlowActivity: "Operating",
+    isCashEquivalent: true,
     isArchived: false,
     childCount: 0,
     createdAt: "2026-01-01T00:00:00Z",
@@ -36,6 +38,8 @@ const SAMPLE_ACCOUNTS: AccountListItem[] = [
     description: "International USD wallet",
     isSystem: false,
     isPlaceholder: false,
+    cashFlowActivity: "Operating",
+    isCashEquivalent: true,
     isArchived: false,
     childCount: 0,
     createdAt: "2026-01-01T00:00:00Z",
@@ -53,6 +57,8 @@ const SAMPLE_ACCOUNTS: AccountListItem[] = [
     description: "Production infrastructure hosting",
     isSystem: false,
     isPlaceholder: false,
+    cashFlowActivity: "Operating",
+    isCashEquivalent: false,
     isArchived: false,
     childCount: 0,
     createdAt: "2026-01-01T00:00:00Z",
@@ -70,6 +76,8 @@ const SAMPLE_ACCOUNTS: AccountListItem[] = [
     description: "Archived legacy account",
     isSystem: false,
     isPlaceholder: false,
+    cashFlowActivity: "Operating",
+    isCashEquivalent: true,
     isArchived: true,
     childCount: 0,
     createdAt: "2026-01-01T00:00:00Z",
@@ -87,6 +95,8 @@ const SAMPLE_ACCOUNTS: AccountListItem[] = [
     description: "System FX trading bridge",
     isSystem: true,
     isPlaceholder: false,
+    cashFlowActivity: "Operating",
+    isCashEquivalent: false,
     isArchived: false,
     childCount: 0,
     createdAt: "2026-01-01T00:00:00Z",
@@ -149,7 +159,7 @@ describe("AccountPathPicker", () => {
         />,
       );
 
-      const trigger = screen.getByRole("combobox", { name: "Source account" });
+      const trigger = screen.getByRole("button", { name: "Source account" });
       await user.click(trigger);
 
       const listbox = screen.getByRole("listbox");
@@ -196,7 +206,7 @@ describe("AccountPathPicker", () => {
       />,
     );
 
-    const trigger = screen.getByRole("combobox", { name: "Destination account" });
+    const trigger = screen.getByRole("button", { name: "Destination account" });
     expect(trigger).toHaveTextContent(/Assets.*Bank.*Wise.*USD/);
 
     await user.click(trigger);
@@ -267,7 +277,7 @@ describe("InspectorDrawer", () => {
       </InspectorDrawer>,
     );
 
-    await user.click(screen.getByRole("combobox", { name: "Nested account picker" }));
+    await user.click(screen.getByRole("button", { name: "Nested account picker" }));
     expect(screen.getByRole("listbox")).toBeInTheDocument();
 
     await user.keyboard("{Escape}");

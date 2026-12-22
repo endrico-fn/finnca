@@ -19,6 +19,7 @@ import {
   withAlpha,
 } from "@/lib/chartTheme";
 import { formatMinorMoney } from "@/lib/format";
+import { PRIVACY_MASK } from "@/lib/money";
 import { ReportErrorAlert, ReportKpiCard, ReportLoadingState } from "./ReportPrimitives";
 
 export interface VisualAnalyticsTabProps {
@@ -69,7 +70,7 @@ export function VisualAnalyticsTab({
             const amtText = formatMinorMoney(item.amountMinor, exp, sym, {
               privacyBlur: privacyMode,
             });
-            const pctText = privacyMode ? "••••••" : `${item.sharePct}%`;
+            const pctText = privacyMode ? PRIVACY_MASK : `${item.sharePct}%`;
             return [
               `<div style="font-size:10px;color:${theme.inkMuted};margin-bottom:3px;">${escapeChartHtml(item.pathPrefix)}</div>`,
               `<div style="font-weight:600;color:${theme.accent};">${escapeChartHtml(amtText)} (${escapeChartHtml(pctText)})</div>`,
@@ -130,7 +131,7 @@ export function VisualAnalyticsTab({
           const amtText = formatMinorMoney(item.amountMinor, exp, sym, {
             privacyBlur: privacyMode,
           });
-          const pctText = privacyMode ? "••••••" : `${item.sharePct}%`;
+          const pctText = privacyMode ? PRIVACY_MASK : `${item.sharePct}%`;
           return [
             `<div style="font-size:10px;color:${theme.inkMuted};margin-bottom:3px;">${escapeChartHtml(item.pathPrefix)}</div>`,
             `<div style="font-weight:600;color:${theme.negative};">${escapeChartHtml(amtText)} · ${escapeChartHtml(pctText)}</div>`,
@@ -314,7 +315,7 @@ export function VisualAnalyticsTab({
   }, [report, privacyMode]);
 
   return (
-    <div className="flex min-h-0 flex-1 flex-col gap-3">
+    <div className="flex min-h-0 flex-1 flex-col gap-[var(--space-section-gap)]">
       {isError && (
         <ReportErrorAlert
           message={errorMessage ?? "Failed to compute Visual Analytics."}
@@ -324,7 +325,7 @@ export function VisualAnalyticsTab({
 
       {report && (
         <>
-          <div className="grid shrink-0 grid-cols-2 gap-2.5 lg:grid-cols-4">
+          <div className="grid shrink-0 grid-cols-2 gap-[var(--space-section-gap)] lg:grid-cols-4">
             <ReportKpiCard
               label="Avg Monthly Burn"
               value={formatMinorMoney(
@@ -353,7 +354,7 @@ export function VisualAnalyticsTab({
               label="Estimated Cash Runway"
               value={
                 privacyMode
-                  ? "••••••"
+                  ? PRIVACY_MASK
                   : report.runwayMonths
                     ? `${report.runwayMonths} mo`
                     : "No Net Burn"
@@ -368,8 +369,8 @@ export function VisualAnalyticsTab({
             />
           </div>
 
-          <div className="min-h-0 flex-1 space-y-3 overflow-y-auto pr-0.5">
-            <div className="grid grid-cols-1 gap-3 lg:grid-cols-2">
+          <div className="min-h-0 flex-1 space-y-[var(--space-section-gap)] overflow-y-auto pr-0.5">
+            <div className="grid grid-cols-1 gap-[var(--space-section-gap)] lg:grid-cols-2">
               <Panel className="overflow-hidden">
                 <PanelHeader
                   title={
@@ -417,7 +418,7 @@ export function VisualAnalyticsTab({
                     </span>
                   }
                   actions={
-                    <span className="font-mono text-[10px] text-ink-muted">
+                    <span className="font-mono text-caption text-ink-muted">
                       Net valuation ({report.baseCurrency})
                     </span>
                   }
@@ -443,7 +444,7 @@ export function VisualAnalyticsTab({
               <PanelHeader
                 title="Daily Spending Heatmap"
                 actions={
-                  <span className="font-mono text-[10px] text-ink-muted tabular-nums">
+                  <span className="font-mono text-caption text-ink-muted tabular-nums">
                     {report.dateFrom} → {report.dateTo}
                   </span>
                 }

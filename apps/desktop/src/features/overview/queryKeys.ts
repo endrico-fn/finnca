@@ -1,7 +1,5 @@
 import type { TimeRange } from "@/lib/bindings";
 
-export const OVERVIEW_QUERY_ROOT = ["reports", "overview"] as const;
-
 export const overviewMetricsQueryKey = (
   vaultId: string | null | undefined,
   range: TimeRange,

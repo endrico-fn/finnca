@@ -271,7 +271,7 @@ export function RecordFxRateModal({
                 invalid={Boolean(rateError)}
               />
               {reciprocalPreview && !rateError && (
-                <p className="font-mono text-[11px] text-ink-muted">{reciprocalPreview}</p>
+                <p className="font-mono text-label text-ink-muted">{reciprocalPreview}</p>
               )}
               <FieldError>{rateError}</FieldError>
             </div>
@@ -292,7 +292,7 @@ export function RecordFxRateModal({
                     {RATE_TYPE_OPTIONS.map((item) => (
                       <SelectItem key={item.value} value={item.value}>
                         <span>{item.label}</span>
-                        <span className="ml-2 text-[11px] text-ink-muted">· {item.hint}</span>
+                        <span className="ml-2 text-label text-ink-muted">· {item.hint}</span>
                       </SelectItem>
                     ))}
                   </SelectContent>

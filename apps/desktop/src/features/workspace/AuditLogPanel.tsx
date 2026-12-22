@@ -82,7 +82,7 @@ export function AuditLogPanel() {
             <div className="max-h-80 overflow-auto rounded-xs border border-hairline bg-canvas">
               <table className="w-full border-collapse text-left text-xs">
                 <thead className="sticky top-0 z-10 bg-elevated">
-                  <tr className="border-b border-hairline font-mono text-[10px] uppercase tracking-wider text-ink-muted">
+                  <tr className="border-b border-hairline font-mono text-caption uppercase tracking-wider text-ink-muted">
                     <th className="px-[var(--space-cell-x)] py-[var(--space-cell-y)] font-medium">
                       UTC Timestamp
                     </th>
@@ -100,7 +100,7 @@ export function AuditLogPanel() {
                 <tbody className="divide-y divide-hairline">
                   {items.map((entry) => (
                     <tr key={entry.id} className="hover:bg-hover/40">
-                      <td className="whitespace-nowrap px-[var(--space-cell-x)] py-[var(--space-cell-y)] font-mono text-[11px] text-ink-muted tabular-nums">
+                      <td className="whitespace-nowrap px-[var(--space-cell-x)] py-[var(--space-cell-y)] font-mono text-label text-ink-muted tabular-nums">
                         {formatAuditTimestamp(entry.createdAt)}
                       </td>
                       <td className="whitespace-nowrap px-[var(--space-cell-x)] py-[var(--space-cell-y)]">
@@ -108,7 +108,7 @@ export function AuditLogPanel() {
                           {entry.action}
                         </Badge>
                       </td>
-                      <td className="whitespace-nowrap px-[var(--space-cell-x)] py-[var(--space-cell-y)] font-mono text-[11px] text-ink-secondary">
+                      <td className="whitespace-nowrap px-[var(--space-cell-x)] py-[var(--space-cell-y)] font-mono text-label text-ink-secondary">
                         {entry.entityType}
                       </td>
                       <td className="px-[var(--space-cell-x)] py-[var(--space-cell-y)] text-ink">
@@ -121,7 +121,7 @@ export function AuditLogPanel() {
             </div>
 
             {totalCount > PAGE_SIZE && (
-              <div className="flex items-center justify-between gap-2 text-[11px] text-ink-muted">
+              <div className="flex items-center justify-between gap-2 text-label text-ink-muted">
                 <span className="font-mono tabular-nums">
                   Showing {offset + 1}–{Math.min(offset + PAGE_SIZE, totalCount)} of {totalCount}
                 </span>

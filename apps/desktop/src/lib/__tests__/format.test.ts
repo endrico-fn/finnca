@@ -134,6 +134,26 @@ describe("formatFinncaError", () => {
     expect(
       formatFinncaError({ code: "ImmutableEntry", details: { entry_id: "entry-9" } }),
     ).toContain("entry-9");
+    expect(
+      formatFinncaError({
+        code: "ReconciliationDateNotIncreasing",
+        details: {
+          account_path: "Assets:Bank:Checking",
+          last_statement_date: "2026-01-31",
+          statement_date: "2026-01-31",
+        },
+      }),
+    ).toContain("Assets:Bank:Checking");
+    expect(
+      formatFinncaError({
+        code: "QuickEntryKindMismatch",
+        details: {
+          kind: "Transfer",
+          from_account_type: "Asset",
+          to_account_type: "Income",
+        },
+      }),
+    ).toContain("Transfer");
     expect(formatFinncaError({ code: "CurrencyNotFound", details: { code: "XYZ" } })).toContain(
       "XYZ",
     );

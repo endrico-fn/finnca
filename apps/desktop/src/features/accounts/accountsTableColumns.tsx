@@ -13,6 +13,7 @@ import type { AccountListItem, AccountType, CurrencyDef } from "@/lib/bindings";
 import { cn } from "@/lib/cn";
 import { formatDisplayDate } from "@/lib/dates";
 import { formatMinorMoney } from "@/lib/format";
+import { PRIVACY_MASK } from "@/lib/money";
 import {
   type BalanceSortValue,
   compareBalanceSortValues,
@@ -74,7 +75,7 @@ export function buildAccountsColumns(
               )}
             </div>
             {account.description.trim().length > 0 && (
-              <p className="mt-0.5 truncate text-[11px] text-ink-muted">{account.description}</p>
+              <p className="mt-0.5 truncate text-label text-ink-muted">{account.description}</p>
             )}
           </div>
         );
@@ -136,7 +137,7 @@ export function buildAccountsColumns(
           if (displayedBalances.length === 0) {
             return (
               <span className="font-mono text-xs text-ink-muted tabular-nums">
-                {privacyMode ? "••••••" : "—"}
+                {privacyMode ? PRIVACY_MASK : "—"}
               </span>
             );
           }
@@ -163,7 +164,7 @@ export function buildAccountsColumns(
                       })}
                     </div>
                     {baseEq && (
-                      <div className="font-mono text-[10px] text-ink-muted tabular-nums">
+                      <div className="font-mono text-caption text-ink-muted tabular-nums">
                         {baseEq}
                       </div>
                     )}
@@ -171,7 +172,7 @@ export function buildAccountsColumns(
                 );
               })}
               {isRollup && (
-                <div className="font-mono text-[10px] uppercase tracking-wider text-accent">
+                <div className="font-mono text-caption uppercase tracking-wider text-accent">
                   {displayedBalances.length > 1 &&
                   account.rollupBaseTotalMinor !== null &&
                   account.rollupBaseTotalMinor !== undefined &&

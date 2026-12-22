@@ -105,6 +105,10 @@ export function formatFinncaError(error: FinncaError): string {
       return `Account path "${error.details.path}" already exists in this vault.`;
     case "ImmutableEntry":
       return `Posted entry "${error.details.entry_id}" is immutable and cannot be modified.`;
+    case "ReconciliationDateNotIncreasing":
+      return `Reconciliation date ${error.details.statement_date} for "${error.details.account_path}" must be after the last reconciled date ${error.details.last_statement_date}.`;
+    case "QuickEntryKindMismatch":
+      return `Quick entry kind ${error.details.kind} cannot post ${error.details.from_account_type} to ${error.details.to_account_type}.`;
     case "CurrencyNotFound":
       return `Currency "${error.details.code}" was not found in the active catalog.`;
     case "InvalidExpression":

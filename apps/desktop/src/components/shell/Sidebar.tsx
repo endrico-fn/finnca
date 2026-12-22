@@ -66,7 +66,7 @@ function SidebarNavButton({ item, isActive, collapsed, onSelect }: SidebarNavBut
             )}
           >
             <span className="truncate">{item.label}</span>
-            <span className="shrink-0 font-mono text-[10px] tracking-wider text-ink-subtle tabular-nums">
+            <span className="shrink-0 font-mono text-caption tracking-wider text-ink-subtle tabular-nums">
               G {item.chordKey}
             </span>
           </span>
@@ -106,7 +106,9 @@ export function Sidebar({ className }: SidebarProps) {
           aria-label="Workspace sidebar"
           className={cn(
             "relative flex shrink-0 flex-col justify-between overflow-hidden border-r border-hairline bg-surface select-none transition-[width] duration-200 ease-[var(--ease-smooth)]",
-            sidebarCollapsed ? "w-[52px]" : "w-[216px]",
+            sidebarCollapsed
+              ? "w-[var(--spacing-sidebar-collapsed)]"
+              : "w-[var(--spacing-sidebar)]",
             className,
           )}
         >
@@ -165,7 +167,7 @@ export function Sidebar({ className }: SidebarProps) {
                     )}
                   >
                     <span className="truncate">Collapse Rail</span>
-                    <span className="shrink-0 font-mono text-[10px] tracking-wider text-ink-subtle tabular-nums">
+                    <span className="shrink-0 font-mono text-caption tracking-wider text-ink-subtle tabular-nums">
                       ^B
                     </span>
                   </span>

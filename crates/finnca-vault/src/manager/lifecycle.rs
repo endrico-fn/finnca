@@ -110,7 +110,11 @@ impl VaultManager {
             })?;
 
         let target_dir = resolve_target_dir(&self.paths, custom_dir.as_deref())?;
-        ensure_private_dir_all(&target_dir)?;
+        if custom_dir.is_some() {
+            ensure_dir_all_preserving_existing(&target_dir)?;
+        } else {
+            ensure_private_dir_all(&target_dir)?;
+        }
 
         let vault_uuid = Uuid::now_v7();
         let vault_id = vault_uuid.to_string();
@@ -199,6 +203,7 @@ impl VaultManager {
         }
 
         let mut vault_conn = VaultConnection::open_existing(&file_path, password)?;
+        backup_before_migration(&vault_conn)?;
         apply_migrations(vault_conn.conn_mut())?;
 
         let settings = load_settings(vault_conn.conn())?;
@@ -268,6 +273,7 @@ impl VaultManager {
             }
             Err(err) => return Err(err),
         };
+        backup_before_migration(&vault_conn)?;
         apply_migrations(vault_conn.conn_mut())?;
         self.clear_unlock_failures(vault_id);
 

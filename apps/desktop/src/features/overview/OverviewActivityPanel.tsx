@@ -68,13 +68,13 @@ export function OverviewActivityPanel({
           onValueChange={(value) => onTabChange(value as OverviewActivityTab)}
         >
           <TabsList className="h-7 p-0.5">
-            <TabsTrigger value="recent" className="h-6 px-2.5 text-[11px]">
+            <TabsTrigger value="recent" className="h-6 px-2.5 text-label">
               Recent Entries
             </TabsTrigger>
-            <TabsTrigger value="expenses" className="h-6 px-2.5 text-[11px]">
+            <TabsTrigger value="expenses" className="h-6 px-2.5 text-label">
               Top Expenses
             </TabsTrigger>
-            <TabsTrigger value="fx" className="h-6 px-2.5 text-[11px]">
+            <TabsTrigger value="fx" className="h-6 px-2.5 text-label">
               FX Exposure
             </TabsTrigger>
           </TabsList>
@@ -94,7 +94,7 @@ export function OverviewActivityPanel({
       <div className="min-h-0 flex-1 overflow-y-auto px-2 py-1">
         {activeTab === "recent" &&
           (recentLoading ? (
-            <div className="flex h-full items-center justify-center font-mono text-[11px] text-ink-muted">
+            <div className="flex h-full items-center justify-center font-mono text-label text-ink-muted">
               Loading recent ledger activity...
             </div>
           ) : recentEntries.length > 0 ? (
@@ -130,7 +130,7 @@ export function OverviewActivityPanel({
                     onClick={() => (onOpenEntry ? onOpenEntry(entry.id) : onNavigate("ledger"))}
                     className="grid w-full grid-cols-[98px_minmax(120px,1fr)_minmax(180px,1.5fr)_auto_86px] items-center gap-3 px-2 py-1.5 text-left transition-colors hover:bg-hover/60 cursor-pointer"
                   >
-                    <span className="font-mono text-[11px] text-ink-muted tabular-nums">
+                    <span className="font-mono text-label text-ink-muted tabular-nums">
                       {formatDisplayDate(entry.entryDate, dateFormat)}
                     </span>
 
@@ -138,7 +138,7 @@ export function OverviewActivityPanel({
                       {label}
                     </span>
 
-                    <div className="flex min-w-0 items-center gap-1.5 text-[11px] text-ink-muted">
+                    <div className="flex min-w-0 items-center gap-1.5 text-label text-ink-muted">
                       {fromPath && <AccountPathDisplay path={fromPath} compact />}
                       {toPath && (
                         <>
@@ -206,7 +206,7 @@ export function OverviewActivityPanel({
                         className="min-w-0 flex-1"
                       />
                       <div className="flex shrink-0 items-center gap-2 font-mono text-xs tabular-nums">
-                        <span className="text-[11px] text-ink-muted">
+                        <span className="text-label text-ink-muted">
                           {formatPercentageValue(item.sharePct, privacyMode)}
                         </span>
                         <span className="font-medium text-ink">
@@ -234,7 +234,7 @@ export function OverviewActivityPanel({
 
         {activeTab === "fx" &&
           (fxExposureLoading ? (
-            <div className="flex h-full items-center justify-center font-mono text-[11px] text-ink-muted">
+            <div className="flex h-full items-center justify-center font-mono text-label text-ink-muted">
               Loading FX exposure...
             </div>
           ) : fxExposureItems.length > 0 ? (
@@ -260,7 +260,7 @@ export function OverviewActivityPanel({
                       })}
                     </div>
 
-                    <div className="font-mono text-[11px] text-ink-muted tabular-nums">
+                    <div className="font-mono text-label text-ink-muted tabular-nums">
                       {isBase
                         ? "Base currency"
                         : item.latestRateDecimal

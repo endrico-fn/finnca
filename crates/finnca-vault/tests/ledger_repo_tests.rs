@@ -64,6 +64,8 @@ fn create_acct(
         opening_balance_date: None,
         opening_balance_currency: None,
         is_placeholder: false,
+        cash_flow_activity: None,
+        is_cash_equivalent: None,
     })?;
     Ok(item.id)
 }
@@ -421,7 +423,7 @@ fn ledger_rejects_currency_mismatch_on_single_currency_account()
             split_line(&travel, "USD", Some("50.00"), None, ""),
         ],
         tags: Vec::new(),
-        save_as_draft: false,
+        save_as_draft: true,
         reference_no: None,
         idempotency_key: None,
     })?;
@@ -705,6 +707,9 @@ fn verify_reconciled_and_trial_balance_guards(
         Err(FinncaError::ImmutableEntry { .. })
     ));
 
+    let mut unlocked = manager.get_settings()?;
+    unlocked.lock_before_date = None;
+    manager.update_settings(unlocked)?;
     let deleted_accounts = manager.delete_entry(draft_id)?;
     assert_eq!(deleted_accounts.len(), 2);
     assert!(matches!(
@@ -714,15 +719,21 @@ fn verify_reconciled_and_trial_balance_guards(
 
     let bad_entry_id = Uuid::now_v7().to_string();
     let conn = manager.active_connection()?.conn();
+    // Simulate legacy corrupted data by bypassing the balance guard trigger on this test connection.
+    conn.execute_batch("DROP TRIGGER trg_journal_entries_require_balanced_post;")?;
     conn.execute(
         "INSERT INTO journal_entries (id, entry_date, description, payee, status, entry_mode, reference_no, created_at, updated_at)
-         VALUES (?1, '2026-02-22', 'Corrupted imbalance', '', 'Posted', 'Split', '', '2026-02-22T00:00:00Z', '2026-02-22T00:00:00Z')",
+         VALUES (?1, '2026-02-22', 'Corrupted imbalance', '', 'Draft', 'Split', '', '2026-02-22T00:00:00Z', '2026-02-22T00:00:00Z')",
         params![bad_entry_id],
     )?;
     conn.execute(
         "INSERT INTO postings (id, entry_id, account_id, currency_code, amount_minor, memo, reconcile_state, sort_order)
          VALUES (?1, ?2, ?3, 'USD', 500, '', 'Uncleared', 0)",
         params![Uuid::now_v7().to_string(), bad_entry_id, cash],
+    )?;
+    conn.execute(
+        "UPDATE journal_entries SET status = 'Posted' WHERE id = ?1",
+        params![bad_entry_id],
     )?;
 
     let report = manager.audit_integrity()?;
@@ -778,37 +789,59 @@ fn strict_audit_and_reconciled_guards_block_mutations() -> Result<(), Box<dyn st
         ReconcileState::Uncleared
     );
 
-    let updated = manager.update_entry(UpdateEntryInput {
-        id: posted.id.clone(),
-        entry_date: "2026-02-06".to_string(),
-        description: "Dinner updated".to_string(),
-        payee: "Diner".to_string(),
-        reference_no: "CHK-1".to_string(),
-        lines: vec![
-            split_line(&cash, "USD", None, Some("30.00"), "Updated cash"),
-            split_line(&food, "USD", Some("30.00"), None, "Updated food"),
-        ],
-        tags: vec!["NewTag".to_string()],
-    })?;
-    assert_eq!(updated.description, "Dinner updated");
-    assert_eq!(updated.tags.len(), 1);
-    assert_eq!(updated.tags[0].name, "NewTag");
+    let mut flexible = manager.get_settings()?;
+    flexible.accounting_policy = AccountingPolicy::FlexiblePersonal;
+    manager.update_settings(flexible)?;
 
-    let deletable_posted = manager.create_quick_entry(quick_expense(
+    assert!(matches!(
+        manager.update_entry(UpdateEntryInput {
+            id: posted.id.clone(),
+            entry_date: "2026-02-06".to_string(),
+            description: "Posted entries are immutable".to_string(),
+            payee: "Diner".to_string(),
+            reference_no: "CHK-1".to_string(),
+            lines: vec![
+                split_line(&cash, "USD", None, Some("30.00"), "Updated cash"),
+                split_line(&food, "USD", Some("30.00"), None, "Updated food"),
+            ],
+            tags: vec!["NewTag".to_string()],
+        }),
+        Err(FinncaError::ImmutableEntry { .. })
+    ));
+    assert!(matches!(
+        manager.delete_entry(&posted.id),
+        Err(FinncaError::ImmutableEntry { .. })
+    ));
+
+    let draft = manager.create_quick_entry(quick_expense(
         "2026-02-12",
-        "Removable posted",
+        "Editable draft",
         &cash,
         &food,
         "12.00",
-        false,
+        true,
     ))?;
-    assert_eq!(manager.delete_entry(&deletable_posted.id)?.len(), 2);
+    let updated_draft = manager.update_entry(UpdateEntryInput {
+        id: draft.id.clone(),
+        entry_date: "2026-02-13".to_string(),
+        description: "Editable draft updated".to_string(),
+        payee: "Vendor".to_string(),
+        reference_no: "CHK-2".to_string(),
+        lines: vec![
+            split_line(&cash, "USD", None, Some("14.00"), "Updated cash"),
+            split_line(&food, "USD", Some("14.00"), None, "Updated food"),
+        ],
+        tags: vec!["NewTag".to_string()],
+    })?;
+    assert_eq!(updated_draft.description, "Editable draft updated");
+    assert_eq!(updated_draft.tags.len(), 1);
+    assert_eq!(updated_draft.tags[0].name, "NewTag");
 
     let draft_id = verify_strict_audit_locks(&mut manager, &posted.id, &cash, &food)?;
     verify_reconciled_and_trial_balance_guards(
         &mut manager,
         &posted.id,
-        &updated.postings[0].id,
+        &updated_draft.postings[0].id,
         &draft_id,
         &cash,
         &food,
@@ -1018,21 +1051,19 @@ fn quick_fx_transfer(
     }
 }
 
-#[test]
-fn draft_and_deleted_fx_snapshots_do_not_skew_base_equivalent_while_posted_do()
--> Result<(), Box<dyn std::error::Error>> {
+fn setup_fx_snapshot_vault()
+-> Result<(tempfile::TempDir, VaultManager, String, String), Box<dyn std::error::Error>> {
     let dir = tempdir()?;
     let mut manager = setup_empty_vault(dir.path(), "IDR")?;
     let bank_usd = create_acct(&mut manager, "Assets:Bank:USD", Some("USD"), "USD bank")?;
     let bank_idr = create_acct(&mut manager, "Assets:Bank:IDR", Some("IDR"), "IDR bank")?;
     let income_usd = create_acct(&mut manager, "Income:USD", None, "USD income")?;
-
     manager.create_quick_entry(CreateQuickEntryInput {
         kind: QuickEntryKind::Income,
         entry_date: "2026-01-15".to_string(),
         description: "Initial USD funding".to_string(),
         payee: "Client".to_string(),
-        from_account_id: income_usd.clone(),
+        from_account_id: income_usd,
         to_account_id: bank_usd.clone(),
         amount_expression: "100.00".to_string(),
         currency_code: Some("USD".to_string()),
@@ -1044,6 +1075,12 @@ fn draft_and_deleted_fx_snapshots_do_not_skew_base_equivalent_while_posted_do()
         idempotency_key: None,
     })?;
     assert_eq!(usd_base_equivalent(&manager, &bank_usd)?, None);
+    Ok((dir, manager, bank_usd, bank_idr))
+}
+
+#[test]
+fn draft_fx_snapshots_do_not_skew_base_equivalent() -> Result<(), Box<dyn std::error::Error>> {
+    let (_dir, mut manager, bank_usd, bank_idr) = setup_fx_snapshot_vault()?;
 
     let draft_fx = manager.create_quick_entry(quick_fx_transfer(
         "2026-02-10",
@@ -1057,7 +1094,11 @@ fn draft_and_deleted_fx_snapshots_do_not_skew_base_equivalent_while_posted_do()
     assert_eq!(count_transaction_fx_rates(&manager)?, 1);
     assert_eq!(usd_base_equivalent(&manager, &bank_usd)?, None);
 
-    let _posted_base = manager.create_quick_entry(quick_fx_transfer(
+    manager.delete_entry(&draft_fx.id)?;
+    assert_eq!(count_transaction_fx_rates(&manager)?, 0);
+    assert_eq!(usd_base_equivalent(&manager, &bank_usd)?, None);
+
+    let posted_fx = manager.create_quick_entry(quick_fx_transfer(
         "2026-02-01",
         "Posted FX 15500",
         &bank_usd,
@@ -1066,53 +1107,198 @@ fn draft_and_deleted_fx_snapshots_do_not_skew_base_equivalent_while_posted_do()
         "15500",
         false,
     ))?;
-    assert_eq!(count_transaction_fx_rates(&manager)?, 2);
+    assert_eq!(count_transaction_fx_rates(&manager)?, 1);
     assert_eq!(usd_base_equivalent(&manager, &bank_usd)?, Some(1_395_000));
 
-    let posted_deletable = manager.create_quick_entry(quick_fx_transfer(
-        "2026-02-05",
-        "Posted FX 16000 to delete",
+    let draft_outlier = manager.create_quick_entry(quick_fx_transfer(
+        "2026-02-10",
+        "Draft FX outlier",
         &bank_usd,
         &bank_idr,
         "10.00",
-        "16000",
-        false,
+        "20000",
+        true,
     ))?;
-    assert_eq!(count_transaction_fx_rates(&manager)?, 3);
-    assert_eq!(usd_base_equivalent(&manager, &bank_usd)?, Some(1_280_000));
-
-    manager.delete_entry(&posted_deletable.id)?;
     assert_eq!(count_transaction_fx_rates(&manager)?, 2);
     assert_eq!(usd_base_equivalent(&manager, &bank_usd)?, Some(1_395_000));
 
-    let posted_updatable = manager.create_quick_entry(quick_fx_transfer(
-        "2026-02-08",
-        "Posted FX 16500 to update",
+    manager.delete_entry(&draft_outlier.id)?;
+    assert_eq!(count_transaction_fx_rates(&manager)?, 1);
+    assert_eq!(usd_base_equivalent(&manager, &bank_usd)?, Some(1_395_000));
+    drop(posted_fx);
+    Ok(())
+}
+
+#[test]
+fn posted_entries_are_immutable_and_reversible() -> Result<(), Box<dyn std::error::Error>> {
+    let (_dir, mut manager, bank_usd, bank_idr) = setup_fx_snapshot_vault()?;
+    let posted_fx = manager.create_quick_entry(quick_fx_transfer(
+        "2026-02-01",
+        "Posted FX 15500",
         &bank_usd,
         &bank_idr,
         "10.00",
-        "16500",
+        "15500",
         false,
     ))?;
-    assert_eq!(count_transaction_fx_rates(&manager)?, 3);
-    assert_eq!(usd_base_equivalent(&manager, &bank_usd)?, Some(1_320_000));
 
-    manager.update_entry(UpdateEntryInput {
-        id: posted_updatable.id,
-        entry_date: "2026-02-08".to_string(),
-        description: "Converted to same-currency USD".to_string(),
-        payee: String::new(),
-        reference_no: String::new(),
-        lines: vec![
-            split_line(&bank_usd, "USD", None, Some("10.00"), "USD outflow"),
-            split_line(&income_usd, "USD", Some("10.00"), None, "USD reversal"),
-        ],
-        tags: Vec::new(),
+    let posted_lines: Vec<SplitLineInput> = posted_fx
+        .postings
+        .iter()
+        .map(|p| SplitLineInput {
+            account_id: p.account_id.clone(),
+            currency_code: p.currency_code.clone(),
+            debit_expression: if p.amount_minor > 0 {
+                Some(finnca_core::format_minor_to_decimal(
+                    p.amount_minor,
+                    p.exponent,
+                ))
+            } else {
+                None
+            },
+            credit_expression: if p.amount_minor < 0 {
+                Some(finnca_core::format_minor_to_decimal(
+                    -p.amount_minor,
+                    p.exponent,
+                ))
+            } else {
+                None
+            },
+            memo: p.memo.clone(),
+        })
+        .collect();
+    assert!(matches!(
+        manager.update_entry(UpdateEntryInput {
+            id: posted_fx.id.clone(),
+            entry_date: "2026-02-02".to_string(),
+            description: "Tampered posted FX".to_string(),
+            payee: String::new(),
+            reference_no: String::new(),
+            lines: posted_lines,
+            tags: Vec::new(),
+        }),
+        Err(FinncaError::ImmutableEntry { .. })
+    ));
+    assert!(matches!(
+        manager.delete_entry(&posted_fx.id),
+        Err(FinncaError::ImmutableEntry { .. })
+    ));
+
+    let reversal = manager.reverse_entry(ReverseEntryInput {
+        entry_id: posted_fx.id.clone(),
+        reversal_date: "2026-02-02".to_string(),
+        description: Some("Reverse posted FX".to_string()),
     })?;
-    assert_eq!(count_transaction_fx_rates(&manager)?, 2);
-    assert_eq!(usd_base_equivalent(&manager, &bank_usd)?, Some(1_240_000));
+    assert_eq!(reversal.status, JournalStatus::Posted);
+    assert_eq!(
+        reversal.reversal_of_id.as_deref(),
+        Some(posted_fx.id.as_str())
+    );
+    assert_eq!(usd_base_equivalent(&manager, &bank_usd)?, Some(1_550_000));
+    Ok(())
+}
 
-    manager.post_draft_entry(&draft_fx.id)?;
-    assert_eq!(usd_base_equivalent(&manager, &bank_usd)?, Some(1_400_000));
+#[test]
+fn quick_entry_kind_must_match_account_roles() -> Result<(), Box<dyn std::error::Error>> {
+    let dir = tempdir()?;
+    let mut manager = setup_empty_vault(dir.path(), "USD")?;
+    let checking = create_acct(
+        &mut manager,
+        "Assets:Bank:Checking",
+        Some("USD"),
+        "Checking",
+    )?;
+    let savings = create_acct(&mut manager, "Assets:Bank:Savings", Some("USD"), "Savings")?;
+    let food = create_acct(&mut manager, "Expenses:Food", None, "Food")?;
+    let salary = create_acct(&mut manager, "Income:Salary", None, "Salary")?;
+
+    let mut transfer_to_expense = quick_expense(
+        "2026-02-01",
+        "Bad transfer",
+        &checking,
+        &food,
+        "10.00",
+        false,
+    );
+    transfer_to_expense.kind = QuickEntryKind::Transfer;
+    assert!(matches!(
+        manager.create_quick_entry(transfer_to_expense),
+        Err(FinncaError::QuickEntryKindMismatch { .. })
+    ));
+
+    let mut expense_without_expense = quick_expense(
+        "2026-02-01",
+        "Bad expense",
+        &checking,
+        &savings,
+        "10.00",
+        false,
+    );
+    expense_without_expense.kind = QuickEntryKind::Expense;
+    assert!(matches!(
+        manager.create_quick_entry(expense_without_expense),
+        Err(FinncaError::QuickEntryKindMismatch { .. })
+    ));
+
+    let mut income_without_income = quick_expense(
+        "2026-02-01",
+        "Bad income",
+        &checking,
+        &savings,
+        "10.00",
+        false,
+    );
+    income_without_income.kind = QuickEntryKind::Income;
+    assert!(matches!(
+        manager.create_quick_entry(income_without_income),
+        Err(FinncaError::QuickEntryKindMismatch { .. })
+    ));
+
+    let mut income_between_pnl =
+        quick_expense("2026-02-01", "Bad income", &salary, &food, "10.00", false);
+    income_between_pnl.kind = QuickEntryKind::Income;
+    assert!(matches!(
+        manager.create_quick_entry(income_between_pnl),
+        Err(FinncaError::QuickEntryKindMismatch { .. })
+    ));
+
+    let expense = manager.create_quick_entry(quick_expense(
+        "2026-02-02",
+        "Valid expense",
+        &checking,
+        &food,
+        "10.00",
+        false,
+    ))?;
+    assert_eq!(expense.postings.len(), 2);
+
+    let income = manager.create_quick_entry(CreateQuickEntryInput {
+        kind: QuickEntryKind::Income,
+        entry_date: "2026-02-03".to_string(),
+        description: "Valid income".to_string(),
+        ..quick_expense(
+            "2026-02-03",
+            "Valid income",
+            &salary,
+            &checking,
+            "10.00",
+            false,
+        )
+    })?;
+    assert_eq!(income.postings.len(), 2);
+
+    let transfer = manager.create_quick_entry(CreateQuickEntryInput {
+        kind: QuickEntryKind::Transfer,
+        ..quick_expense(
+            "2026-02-04",
+            "Valid transfer",
+            &checking,
+            &savings,
+            "10.00",
+            false,
+        )
+    })?;
+    assert_eq!(transfer.postings.len(), 2);
+
     Ok(())
 }

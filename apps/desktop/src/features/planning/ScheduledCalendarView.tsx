@@ -20,7 +20,7 @@ import {
 import type { CurrencyDef, ScheduledEntryItem } from "@/lib/bindings";
 import { cn } from "@/lib/cn";
 import { formatDisplayDate, getTodayIsoDate } from "@/lib/dates";
-import { formatMinorBigIntMoney } from "@/lib/money";
+import { formatMinorBigIntMoney, PRIVACY_MASK } from "@/lib/money";
 import { useUiStore } from "@/stores/uiStore";
 import {
   buildMonthCalendarModel,
@@ -54,7 +54,7 @@ function formatBucketTotals(
   options?: { showSign?: boolean },
 ): string {
   if (privacyMode) {
-    return "••••••";
+    return PRIVACY_MASK;
   }
   if (buckets.length === 0) {
     const ccy = currencyByCode.get(fallbackCurrency);
@@ -210,7 +210,7 @@ export function ScheduledCalendarView({
             }
           />
 
-          <div className="grid shrink-0 grid-cols-7 border-b border-hairline bg-elevated/60 font-mono text-[10px] uppercase tracking-wider text-ink-muted">
+          <div className="grid shrink-0 grid-cols-7 border-b border-hairline bg-elevated/60 font-mono text-caption uppercase tracking-wider text-ink-muted">
             {WEEKDAY_HEADERS.map((day) => (
               <div key={day} className="px-2 py-1 text-center font-medium">
                 {day}
@@ -242,9 +242,9 @@ export function ScheduledCalendarView({
                   <div className="flex items-center justify-between gap-1">
                     <span
                       className={cn(
-                        "inline-flex h-5 min-w-5 items-center justify-center rounded-xs px-1 font-mono text-[10px] tabular-nums",
+                        "inline-flex h-5 min-w-5 items-center justify-center rounded-xs px-1 font-mono text-caption tabular-nums",
                         cell.isToday
-                          ? "bg-accent text-ink-on-accent font-semibold"
+                          ? "bg-accent text-ink-inverse font-semibold"
                           : cell.inMonth
                             ? "text-ink-secondary"
                             : "text-ink-subtle",
@@ -253,7 +253,7 @@ export function ScheduledCalendarView({
                       {cell.dayOfMonth}
                     </span>
                     {cell.occurrences.length > 0 && (
-                      <span className="font-mono text-[9px] text-ink-muted tabular-nums">
+                      <span className="font-mono text-micro text-ink-muted tabular-nums">
                         {cell.occurrences.length}
                       </span>
                     )}
@@ -273,7 +273,7 @@ export function ScheduledCalendarView({
                         <div
                           key={`${occ.schedule.id}-${occ.occurrenceDate}`}
                           className={cn(
-                            "truncate rounded-xs border px-1 py-0.5 font-mono text-[9px] leading-tight",
+                            "truncate rounded-xs border px-1 py-0.5 font-mono text-micro leading-tight",
                             toneClass,
                             occ.isProjected && "opacity-75",
                           )}
@@ -284,7 +284,7 @@ export function ScheduledCalendarView({
                       );
                     })}
                     {cell.occurrences.length > 2 && (
-                      <div className="px-0.5 font-mono text-[9px] text-ink-muted">
+                      <div className="px-0.5 font-mono text-micro text-ink-muted">
                         +{cell.occurrences.length - 2} more
                       </div>
                     )}
@@ -363,7 +363,7 @@ export function ScheduledCalendarView({
                             {schedule.frequency}
                           </Badge>
                         </div>
-                        <div className="mt-1 flex flex-wrap items-center gap-1 text-[11px] text-ink-muted">
+                        <div className="mt-1 flex flex-wrap items-center gap-1 text-label text-ink-muted">
                           <AccountPathDisplay path={schedule.fromAccountPath} compact />
                           <span>→</span>
                           <AccountPathDisplay path={schedule.toAccountPath} compact />

@@ -18,8 +18,10 @@ use uuid::Uuid;
 use zeroize::Zeroizing;
 
 use crate::crypto::KdfParams;
-use crate::db::{IntegrityReport, VaultConnection, apply_migrations};
-use crate::fs_perms::ensure_private_dir_all;
+use crate::db::{CURRENT_SCHEMA_VERSION, IntegrityReport, VaultConnection, apply_migrations};
+use crate::fs_perms::{
+    ensure_dir_all_preserving_existing, ensure_private_dir_all, set_owner_only_file,
+};
 use crate::paths::VaultPaths;
 use crate::portability::{
     self, BackupSummary, ExecuteImportInput, ExportFormat, ExportProgress, ExportSummary,
@@ -136,11 +138,18 @@ mod rules;
 mod settings;
 mod transfer;
 
+const MAX_VAULT_NAME_CHARS: usize = 64;
+
 fn validate_vault_name(name: &str) -> Result<String, FinncaError> {
     let trimmed = name.trim();
     if trimmed.is_empty() {
         return Err(FinncaError::StorageError {
             message: "Vault name cannot be empty".to_string(),
+        });
+    }
+    if trimmed.chars().count() > MAX_VAULT_NAME_CHARS {
+        return Err(FinncaError::StorageError {
+            message: format!("Vault name cannot exceed {MAX_VAULT_NAME_CHARS} characters"),
         });
     }
     Ok(trimmed.to_string())
@@ -171,7 +180,16 @@ fn resolve_target_dir(
                 message: "Custom vault directory cannot be blank".to_string(),
             });
         }
-        return Ok(PathBuf::from(trimmed));
+        let candidate = PathBuf::from(trimmed);
+        if !candidate.is_absolute() {
+            return Err(FinncaError::StorageError {
+                message: format!(
+                    "Custom vault directory must be an absolute path: {}",
+                    candidate.display()
+                ),
+            });
+        }
+        return Ok(candidate);
     }
     Ok(paths.vaults_dir())
 }
@@ -220,8 +238,8 @@ fn seed_starter_accounts(
     let mut stmt = conn
         .prepare(
             "INSERT INTO accounts
-                (id, path, canonical_path, account_type, currency_code, description, is_system, is_archived, created_at)
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6, 0, 0, ?7)",
+                (id, path, canonical_path, account_type, currency_code, description, is_system, is_archived, created_at, cash_flow_activity, is_cash_equivalent)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, 0, 0, ?7, ?8, ?9)",
         )
         .map_err(|err| FinncaError::StorageError {
             message: format!("failed to prepare starter account insert: {err}"),
@@ -241,6 +259,8 @@ fn seed_starter_accounts(
             spec.currency_code.as_deref(),
             &spec.description,
             created_at,
+            spec.cash_flow_activity.as_str(),
+            i64::from(spec.is_cash_equivalent),
         ])
         .map_err(|err| FinncaError::StorageError {
             message: format!("failed to insert starter account '{}': {err}", spec.path),
@@ -259,6 +279,40 @@ const fn account_type_to_str(kind: AccountType) -> &'static str {
         AccountType::Expense => "Expense",
         AccountType::Trading => "Trading",
     }
+}
+
+/// Copies the vault to `<file>.pre-v<old>.bak` before an in-place schema migration.
+///
+/// Returns `Ok(false)` when the vault is already at the current schema version.
+fn backup_before_migration(vault: &VaultConnection) -> Result<bool, FinncaError> {
+    let version: u32 = vault
+        .conn()
+        .pragma_query_value(None, "user_version", |row| row.get(0))
+        .map_err(|err| FinncaError::StorageError {
+            message: format!("failed to read schema version before migration: {err}"),
+        })?;
+
+    if version >= CURRENT_SCHEMA_VERSION {
+        return Ok(false);
+    }
+
+    vault.checkpoint_wal_truncate()?;
+
+    let mut backup_os = OsString::from(vault.path().as_os_str());
+    backup_os.push(format!(".pre-v{version}.bak"));
+    let backup_path = PathBuf::from(backup_os);
+    if backup_path.exists() {
+        return Ok(true);
+    }
+
+    fs::copy(vault.path(), &backup_path).map_err(|err| FinncaError::StorageError {
+        message: format!(
+            "failed to back up vault {} before migration: {err}",
+            vault.path().display()
+        ),
+    })?;
+    set_owner_only_file(&backup_path)?;
+    Ok(true)
 }
 
 fn query_account_count(conn: &rusqlite::Connection) -> Result<u32, FinncaError> {

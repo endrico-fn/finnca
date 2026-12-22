@@ -22,7 +22,8 @@ import {
 } from "echarts/components";
 import * as echarts from "echarts/core";
 import { CanvasRenderer } from "echarts/renderers";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
+import { buildChartTable } from "@/lib/chartTable";
 import { cn } from "@/lib/cn";
 import { useUiStore } from "@/stores/uiStore";
 
@@ -66,14 +67,6 @@ function isCanvas2dAvailable(): boolean {
   if (typeof window === "undefined" || typeof document === "undefined") {
     return false;
   }
-  const userAgent = typeof navigator !== "undefined" ? navigator.userAgent : "";
-  const isJsdom = /jsdom/i.test(userAgent);
-  const protoGetContext = HTMLCanvasElement.prototype.getContext as unknown as {
-    mock?: unknown;
-  };
-  if (isJsdom && !protoGetContext.mock) {
-    return false;
-  }
   try {
     const probe = document.createElement("canvas");
     return Boolean(probe.getContext?.("2d"));
@@ -96,11 +89,21 @@ export function FinncaChart({
   const chartRef = useRef<echarts.EChartsType | null>(null);
   const animationLevel = useUiStore((state) => state.animationLevel);
   const [canvasSupported, setCanvasSupported] = useState<boolean>(() => isCanvas2dAvailable());
+  const [showTable, setShowTable] = useState(false);
+  const tableData = useMemo(() => buildChartTable(option), [option]);
+
+  useEffect(() => {
+    if (!showTable) {
+      chartRef.current?.resize();
+    }
+  }, [showTable]);
 
   useEffect(() => {
     const container = containerRef.current;
     if (!container || loading || empty || !canvasSupported) {
-      if (chartRef.current && (empty || !canvasSupported)) {
+      // The chart container unmounts for loading/empty/fallback states: dispose the
+      // instance so it never keeps rendering into a detached DOM node.
+      if (chartRef.current) {
         chartRef.current.dispose();
         chartRef.current = null;
       }
@@ -166,7 +169,7 @@ export function FinncaChart({
         data-testid={testId}
         style={{ height: heightStyle }}
         className={cn(
-          "flex w-full items-center justify-center rounded-xs border border-hairline bg-canvas/50 font-mono text-[11px] text-ink-muted",
+          "flex w-full items-center justify-center rounded-xs border border-hairline bg-canvas/50 font-mono text-label text-ink-muted",
           className,
         )}
       >
@@ -195,17 +198,69 @@ export function FinncaChart({
 
   return (
     <div
-      ref={containerRef}
-      role="img"
-      aria-label={ariaLabel}
-      data-testid={testId}
-      data-chart-fallback={canvasSupported ? undefined : "true"}
       style={{ height: heightStyle }}
       className={cn("relative w-full overflow-hidden", className)}
     >
-      {!canvasSupported && (
-        <div className="flex h-full w-full items-center justify-center rounded-xs border border-hairline bg-canvas/40 px-4 text-center font-mono text-[11px] text-ink-muted">
-          {ariaLabel}
+      {tableData && (
+        <button
+          type="button"
+          aria-pressed={showTable}
+          onClick={() => setShowTable((previous) => !previous)}
+          className="absolute right-1 top-1 z-10 cursor-pointer rounded-xs border border-hairline bg-surface/90 px-1.5 py-0.5 font-mono text-caption text-ink-muted hover:border-hairline-strong hover:text-ink"
+        >
+          {showTable ? "Chart" : "Table"}
+        </button>
+      )}
+      <div
+        ref={containerRef}
+        role="img"
+        aria-label={ariaLabel}
+        aria-hidden={showTable || undefined}
+        data-testid={testId}
+        data-chart-fallback={canvasSupported ? undefined : "true"}
+        className="h-full w-full"
+      >
+        {!canvasSupported && (
+          <div className="flex h-full w-full items-center justify-center rounded-xs border border-hairline bg-canvas/40 px-4 text-center font-mono text-label text-ink-muted">
+            {ariaLabel}
+          </div>
+        )}
+      </div>
+      {showTable && tableData && (
+        <div className="absolute inset-0 overflow-auto bg-surface p-2">
+          <table className="w-full border-collapse font-mono text-caption">
+            <caption className="sr-only">{ariaLabel}</caption>
+            <thead>
+              <tr>
+                {tableData.columns.map((column) => (
+                  <th
+                    key={column}
+                    scope="col"
+                    className="border-b border-hairline px-1.5 py-1 text-left font-medium text-ink-secondary"
+                  >
+                    {column}
+                  </th>
+                ))}
+              </tr>
+            </thead>
+            <tbody>
+              {tableData.rows.map((row) => (
+                <tr key={row.join("|")} className="border-b border-hairline/60">
+                  {row.map((cell, cellIndex) => (
+                    <td
+                      key={`${tableData.columns[cellIndex] ?? cellIndex}-${cell}`}
+                      className="px-1.5 py-1 tabular-nums text-ink"
+                    >
+                      {cell}
+                    </td>
+                  ))}
+                </tr>
+              ))}
+            </tbody>
+          </table>
+          {tableData.truncated && (
+            <p className="px-1.5 py-1 text-caption text-ink-muted">Showing the first 100 rows.</p>
+          )}
         </div>
       )}
     </div>

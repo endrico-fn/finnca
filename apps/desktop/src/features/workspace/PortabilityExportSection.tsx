@@ -66,7 +66,7 @@ function ExportProgressBar({
   const percent = progress?.percent ?? 0;
   return (
     <div className="space-y-1.5 rounded-xs border border-hairline bg-canvas p-2.5">
-      <div className="flex items-center justify-between font-mono text-[11px] tabular-nums">
+      <div className="flex items-center justify-between font-mono text-label tabular-nums">
         <span className="text-ink-secondary">{progress?.stage}</span>
         <span className="text-accent">{percent}%</span>
       </div>
@@ -177,6 +177,7 @@ export function PortabilityExportSection() {
       }
 
       setExportSummary(result.data);
+      setExportProgress(null);
       pushToast({
         tone: "positive",
         title: "Ledger exported",
@@ -240,6 +241,7 @@ export function PortabilityExportSection() {
       }
 
       setBackupSummary(result.data);
+      setBackupProgress(null);
       pushToast({
         tone: "positive",
         title: "Encrypted backup verified",
@@ -254,7 +256,7 @@ export function PortabilityExportSection() {
   };
 
   return (
-    <div className="grid grid-cols-1 gap-5 lg:grid-cols-2">
+    <div className="grid grid-cols-1 gap-[var(--space-section-gap)] lg:grid-cols-2">
       <Panel>
         <PanelHeader
           title={
@@ -265,7 +267,7 @@ export function PortabilityExportSection() {
           }
           description="Write your complete double-entry journal to CSV, JSON, or plaintext Beancount."
         />
-        <PanelBody className="space-y-4">
+        <PanelBody className="space-y-[var(--space-section-gap)]">
           <div className="space-y-1.5">
             <FieldLabel required>Export Format</FieldLabel>
             <Tabs
@@ -359,7 +361,7 @@ export function PortabilityExportSection() {
           )}
 
           {exportSummary && (
-            <AlertBanner tone="positive" role="status" className="px-3 py-2 font-mono text-[11px]">
+            <AlertBanner tone="positive" role="status" className="px-3 py-2 font-mono text-label">
               Exported {exportSummary.entryCount} journal entry(ies) ({exportSummary.format}) →{" "}
               {exportSummary.outputPath}
             </AlertBanner>
@@ -391,7 +393,7 @@ export function PortabilityExportSection() {
           }
           description="Checkpoints the encrypted WAL, verifies SQLCipher HMAC integrity, and writes a portable .finnca copy."
         />
-        <PanelBody className="space-y-4">
+        <PanelBody className="space-y-[var(--space-section-gap)]">
           <div className="space-y-1.5">
             <FieldLabel htmlFor="backup-dest-path" required>
               Backup Destination (.finnca)
@@ -433,11 +435,11 @@ export function PortabilityExportSection() {
                   tone={backupSummary.integrityVerified ? "positive" : "warning"}
                   label={backupSummary.integrityVerified ? "INTEGRITY VERIFIED" : "CHECK WARNING"}
                 />
-                <span className="font-mono text-[11px] text-ink tabular-nums">
+                <span className="font-mono text-label text-ink tabular-nums">
                   {formatByteSize(backupSummary.sizeBytes)} ({backupSummary.sizeBytes} bytes)
                 </span>
               </div>
-              <p className="truncate font-mono text-[11px] text-ink-secondary">
+              <p className="truncate font-mono text-label text-ink-secondary">
                 {backupSummary.outputPath}
               </p>
             </div>

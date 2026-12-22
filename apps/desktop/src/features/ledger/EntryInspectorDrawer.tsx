@@ -100,9 +100,11 @@ export function EntryInspectorDrawer({
   });
 
   const lastEntryRef = useRef<LedgerEntryDetail_Serialize | null>(null);
-  if (entryId && detailQuery.data) {
-    lastEntryRef.current = detailQuery.data;
-  }
+  useEffect(() => {
+    if (entryId && detailQuery.data) {
+      lastEntryRef.current = detailQuery.data;
+    }
+  }, [entryId, detailQuery.data]);
 
   useEffect(() => {
     if (!entryId) {
@@ -286,29 +288,29 @@ export function EntryInspectorDrawer({
           <div className="space-y-4">
             <section className="space-y-2.5 border-b border-hairline pb-4">
               <dl className="grid grid-cols-[92px_1fr] gap-x-3 gap-y-1.5 text-xs">
-                <dt className="font-mono text-[10px] uppercase tracking-wider text-ink-muted">
+                <dt className="font-mono text-caption uppercase tracking-wider text-ink-muted">
                   Date
                 </dt>
                 <dd className="font-mono text-ink tabular-nums">
                   {formatDisplayDate(entry.entryDate, dateFormat)}
                 </dd>
 
-                <dt className="font-mono text-[10px] uppercase tracking-wider text-ink-muted">
+                <dt className="font-mono text-caption uppercase tracking-wider text-ink-muted">
                   Payee
                 </dt>
                 <dd className="truncate text-ink">{entry.payee.trim() || "—"}</dd>
 
-                <dt className="font-mono text-[10px] uppercase tracking-wider text-ink-muted">
+                <dt className="font-mono text-caption uppercase tracking-wider text-ink-muted">
                   Description
                 </dt>
                 <dd className="text-ink-secondary">{entry.description.trim() || "—"}</dd>
 
-                <dt className="font-mono text-[10px] uppercase tracking-wider text-ink-muted">
+                <dt className="font-mono text-caption uppercase tracking-wider text-ink-muted">
                   Reference
                 </dt>
                 <dd className="font-mono text-ink-secondary">{entry.referenceNo.trim() || "—"}</dd>
 
-                <dt className="font-mono text-[10px] uppercase tracking-wider text-ink-muted">
+                <dt className="font-mono text-caption uppercase tracking-wider text-ink-muted">
                   Status
                 </dt>
                 <dd className="flex flex-wrap items-center gap-1.5">
@@ -393,7 +395,7 @@ export function EntryInspectorDrawer({
 
             <section className="space-y-2.5 border-b border-hairline pb-4">
               <div className="flex items-center justify-between gap-2">
-                <h3 className="font-mono text-[10px] font-medium uppercase tracking-wider text-ink-muted">
+                <h3 className="font-mono text-caption font-medium uppercase tracking-wider text-ink-muted">
                   Postings
                 </h3>
                 <Badge tone="neutral" mono size="xs">

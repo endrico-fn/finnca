@@ -72,16 +72,16 @@ export function OverviewControlPanel({
       <div className="flex shrink-0 items-center justify-between gap-2 border-b border-hairline px-3 py-2">
         <Tabs value={activeTab} onValueChange={(value) => onTabChange(value as OverviewControlTab)}>
           <TabsList className="h-7 p-0.5">
-            <TabsTrigger value="accounts" className="h-6 px-2 text-[11px]">
+            <TabsTrigger value="accounts" className="h-6 px-2 text-label">
               Accounts
             </TabsTrigger>
-            <TabsTrigger value="budgets" className="h-6 px-2 text-[11px]">
+            <TabsTrigger value="budgets" className="h-6 px-2 text-label">
               Budgets
             </TabsTrigger>
-            <TabsTrigger value="scheduled" className="h-6 gap-1.5 px-2 text-[11px]">
+            <TabsTrigger value="scheduled" className="h-6 gap-1.5 px-2 text-label">
               <span>Scheduled</span>
               {dueCount > 0 && (
-                <span className="inline-flex h-4 min-w-4 items-center justify-center rounded-xs bg-warning-subtle px-1 font-mono text-[9px] text-warning tabular-nums">
+                <span className="inline-flex h-4 min-w-4 items-center justify-center rounded-xs bg-warning-subtle px-1 font-mono text-micro text-warning tabular-nums">
                   {dueCount}
                 </span>
               )}
@@ -141,7 +141,7 @@ export function OverviewControlPanel({
                         )}
                       </div>
                       {isForeign && (
-                        <div className="text-[10px] text-ink-muted">
+                        <div className="text-caption text-ink-muted">
                           {acct.baseEquivalentMinor !== null
                             ? `≈ ${formatMinorMoney(
                                 acct.baseEquivalentMinor,
@@ -165,7 +165,7 @@ export function OverviewControlPanel({
 
         {activeTab === "budgets" &&
           (budgetsLoading ? (
-            <div className="flex h-full items-center justify-center font-mono text-[11px] text-ink-muted">
+            <div className="flex h-full items-center justify-center font-mono text-label text-ink-muted">
               Loading budget telemetry...
             </div>
           ) : budgets.length > 0 ? (
@@ -192,7 +192,7 @@ export function OverviewControlPanel({
                         compact
                         className="min-w-0 flex-1"
                       />
-                      <span className="shrink-0 font-mono text-[11px] text-ink-secondary tabular-nums">
+                      <span className="shrink-0 font-mono text-label text-ink-secondary tabular-nums">
                         {formatMinorMoney(budget.spentMinor, budget.exponent, budget.symbol, {
                           privacyBlur: privacyMode,
                         })}{" "}
@@ -212,7 +212,7 @@ export function OverviewControlPanel({
                           style={{ width: `${privacyMode ? 40 : widthPct}%` }}
                         />
                       </div>
-                      <span className="w-10 shrink-0 text-right font-mono text-[10px] text-ink-muted tabular-nums">
+                      <span className="w-10 shrink-0 text-right font-mono text-caption text-ink-muted tabular-nums">
                         {formatPercentageValue(budget.usedPct, privacyMode)}
                       </span>
                     </div>
@@ -256,7 +256,7 @@ export function OverviewControlPanel({
                           {dueLabel}
                         </Badge>
                       </div>
-                      <div className="mt-0.5 flex items-center gap-1 truncate font-mono text-[10px] text-ink-muted tabular-nums">
+                      <div className="mt-0.5 flex items-center gap-1 truncate font-mono text-caption text-ink-muted tabular-nums">
                         <span>{formatDisplayDate(item.nextDueDate, dateFormat)}</span>
                         <span>·</span>
                         <span className="truncate">{item.toAccountPath}</span>

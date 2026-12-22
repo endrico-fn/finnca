@@ -1,4 +1,5 @@
 import { render, screen } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { FinncaChart, type FinncaChartOption } from "@/components/ui";
 import {
@@ -123,5 +124,42 @@ describe("FinncaChart & chartTheme", () => {
     } finally {
       globalThis.ResizeObserver = originalResizeObserver;
     }
+  });
+
+  it("disposes_and_reinitializes_when_loading_toggles_back_and_forth", () => {
+    vi.spyOn(HTMLCanvasElement.prototype, "getContext").mockReturnValue(
+      {} as unknown as CanvasRenderingContext2D,
+    );
+
+    const { rerender } = render(
+      <FinncaChart option={SAMPLE_OPTION} ariaLabel="Toggle chart" loading />,
+    );
+
+    rerender(<FinncaChart option={SAMPLE_OPTION} ariaLabel="Toggle chart" />);
+    expect(echartsMocks.init).toHaveBeenCalledTimes(1);
+
+    rerender(<FinncaChart option={SAMPLE_OPTION} ariaLabel="Toggle chart" loading />);
+    expect(echartsMocks.dispose).toHaveBeenCalledTimes(1);
+
+    rerender(<FinncaChart option={SAMPLE_OPTION} ariaLabel="Toggle chart" />);
+    expect(echartsMocks.init).toHaveBeenCalledTimes(2);
+  });
+
+  it("exposes chart data as an accessible table", async () => {
+    const user = userEvent.setup();
+    render(<FinncaChart option={SAMPLE_OPTION} ariaLabel="Net worth chart" />);
+
+    const toggle = screen.getByRole("button", { name: "Table" });
+    expect(toggle).toHaveAttribute("aria-pressed", "false");
+    await user.click(toggle);
+
+    expect(screen.getByRole("table", { name: "Net worth chart" })).toBeInTheDocument();
+    expect(screen.getByRole("columnheader", { name: "Category" })).toBeInTheDocument();
+    expect(screen.getByRole("columnheader", { name: "Series 1" })).toBeInTheDocument();
+    expect(screen.getByRole("cell", { name: "2026-01" })).toBeInTheDocument();
+    expect(screen.getByRole("cell", { name: "200" })).toBeInTheDocument();
+
+    await user.click(screen.getByRole("button", { name: "Chart" }));
+    expect(screen.queryByRole("table")).not.toBeInTheDocument();
   });
 });
