@@ -1,11 +1,13 @@
 //! Shared Tauri desktop application state coordinating the vault manager and idle watchdog.
 
-use std::path::PathBuf;
+use std::collections::VecDeque;
+use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
 
 use finnca_core::FinncaError;
+use finnca_vault::fs_perms::normalize_path_for_comparison;
 use finnca_vault::{
     SessionWatchdog, VaultManager, VaultPaths, VaultSessionInfo, VaultSettings, WatchdogLockCause,
 };
@@ -15,6 +17,59 @@ use tauri_specta::Event;
 use crate::events::{LockReason, ScheduledDueNotice, SessionTimeoutWarning, VaultLocked};
 
 const WATCHDOG_WARNING_LEAD: Duration = Duration::from_secs(30);
+const MAX_PATH_GRANTS_PER_KIND: usize = 32;
+
+#[derive(Debug, Clone, Copy)]
+enum PathGrantKind {
+    Read,
+    Write,
+    Dir,
+}
+
+#[derive(Debug, Default)]
+struct DialogPathGrants {
+    readable: VecDeque<PathBuf>,
+    writable: VecDeque<PathBuf>,
+    directories: VecDeque<PathBuf>,
+}
+
+impl DialogPathGrants {
+    fn queue_mut(&mut self, kind: PathGrantKind) -> &mut VecDeque<PathBuf> {
+        match kind {
+            PathGrantKind::Read => &mut self.readable,
+            PathGrantKind::Write => &mut self.writable,
+            PathGrantKind::Dir => &mut self.directories,
+        }
+    }
+
+    fn queue(&self, kind: PathGrantKind) -> &VecDeque<PathBuf> {
+        match kind {
+            PathGrantKind::Read => &self.readable,
+            PathGrantKind::Write => &self.writable,
+            PathGrantKind::Dir => &self.directories,
+        }
+    }
+
+    fn grant(&mut self, kind: PathGrantKind, path: PathBuf) {
+        let queue = self.queue_mut(kind);
+        if let Some(pos) = queue.iter().position(|existing| existing == &path) {
+            queue.remove(pos);
+        } else if queue.len() >= MAX_PATH_GRANTS_PER_KIND {
+            queue.pop_front();
+        }
+        queue.push_back(path);
+    }
+
+    fn contains(&self, kind: PathGrantKind, path: &Path) -> bool {
+        self.queue(kind).iter().any(|existing| existing == path)
+    }
+
+    fn clear(&mut self) {
+        self.readable.clear();
+        self.writable.clear();
+        self.directories.clear();
+    }
+}
 
 /// Thread-safe desktop application state managed by Tauri.
 #[derive(Debug, Clone)]
@@ -22,6 +77,7 @@ pub struct AppState {
     paths: VaultPaths,
     manager: Arc<Mutex<VaultManager>>,
     watchdog: Arc<Mutex<SessionWatchdog>>,
+    path_grants: Arc<Mutex<DialogPathGrants>>,
     session_generation: Arc<AtomicU64>,
     unlocked_flag: Arc<AtomicBool>,
     lock_on_minimize: Arc<AtomicBool>,
@@ -60,6 +116,7 @@ impl AppState {
             paths,
             manager: Arc::new(Mutex::new(manager)),
             watchdog: Arc::new(Mutex::new(SessionWatchdog::new())),
+            path_grants: Arc::new(Mutex::new(DialogPathGrants::default())),
             session_generation: Arc::new(AtomicU64::new(0)),
             unlocked_flag: Arc::new(AtomicBool::new(unlocked)),
             lock_on_minimize: Arc::new(AtomicBool::new(false)),
@@ -78,6 +135,108 @@ impl AppState {
     /// Updates the lock-free unlocked indicator after switch or delete transitions.
     pub fn mark_locked(&self) {
         self.unlocked_flag.store(false, Ordering::Release);
+        self.clear_path_grants();
+    }
+
+    fn grant_path(&self, kind: PathGrantKind, path: &Path) {
+        let normalized = normalize_path_for_comparison(path);
+        let mut grants = self
+            .path_grants
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner);
+        grants.grant(kind, normalized);
+    }
+
+    fn verify_path(
+        &self,
+        kind: PathGrantKind,
+        path: &Path,
+        empty_msg: &str,
+        denied_msg: &str,
+    ) -> Result<PathBuf, FinncaError> {
+        if path.as_os_str().is_empty() {
+            return Err(FinncaError::StorageError {
+                message: empty_msg.to_string(),
+            });
+        }
+        let normalized = normalize_path_for_comparison(path);
+        let grants = self
+            .path_grants
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner);
+        if grants.contains(kind, &normalized) {
+            Ok(normalized)
+        } else {
+            Err(FinncaError::StorageError {
+                message: denied_msg.to_string(),
+            })
+        }
+    }
+
+    /// Authorizes a filesystem path selected via a native open-file dialog for reading.
+    pub fn grant_read_path(&self, path: &Path) {
+        self.grant_path(PathGrantKind::Read, path);
+    }
+
+    /// Authorizes a filesystem path selected via a native save-file dialog for writing.
+    pub fn grant_write_path(&self, path: &Path) {
+        self.grant_path(PathGrantKind::Write, path);
+    }
+
+    /// Authorizes a directory path selected via a native folder picker dialog.
+    pub fn grant_dir_path(&self, path: &Path) {
+        self.grant_path(PathGrantKind::Dir, path);
+    }
+
+    /// Verifies that `path` was explicitly authorized by a native open-file dialog in this session.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`FinncaError::StorageError`] if the path is empty or was not selected via dialog.
+    pub fn verify_read_path(&self, path: &Path) -> Result<PathBuf, FinncaError> {
+        self.verify_path(
+            PathGrantKind::Read,
+            path,
+            "Source file path cannot be empty",
+            "File read denied: select the source file through the native file dialog",
+        )
+    }
+
+    /// Verifies that `path` was explicitly authorized by a native save-file dialog in this session.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`FinncaError::StorageError`] if the path is empty or was not selected via dialog.
+    pub fn verify_write_path(&self, path: &Path) -> Result<PathBuf, FinncaError> {
+        self.verify_path(
+            PathGrantKind::Write,
+            path,
+            "Destination file path cannot be empty",
+            "File write denied: select the destination through the native save dialog",
+        )
+    }
+
+    /// Verifies that `path` was explicitly authorized by a native folder picker dialog in this session.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`FinncaError::StorageError`] if the path is empty or was not selected via dialog.
+    pub fn verify_dir_path(&self, path: &Path) -> Result<PathBuf, FinncaError> {
+        self.verify_path(
+            PathGrantKind::Dir,
+            path,
+            "Directory path cannot be empty",
+            "Directory access denied: select the folder through the native folder dialog",
+        )
+    }
+
+    /// Revokes all dialog-issued filesystem grants (called whenever the session locks).
+    pub fn clear_path_grants(&self) {
+        let mut grants = self
+            .path_grants
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner);
+        grants.clear();
     }
 
     /// Returns the resolved [`VaultPaths`] used by this application instance.
@@ -158,6 +317,10 @@ impl AppState {
             session.timeout_seconds,
             session.settings.lock_on_suspend,
         );
+        log::info!(
+            "Vault session activated (timeout_seconds={}, due_scheduled={due_scheduled_count})",
+            session.timeout_seconds
+        );
         if due_scheduled_count > 0 {
             let _ = ScheduledDueNotice {
                 count: due_scheduled_count,
@@ -187,6 +350,7 @@ impl AppState {
         let lock_manager = Arc::clone(&self.manager);
         let lock_generation = Arc::clone(&self.session_generation);
         let lock_unlocked_flag = Arc::clone(&self.unlocked_flag);
+        let lock_path_grants = Arc::clone(&self.path_grants);
 
         let mut watchdog = self.watchdog.lock().unwrap_or_else(PoisonError::into_inner);
         watchdog.start(
@@ -203,6 +367,7 @@ impl AppState {
                 let manager = Arc::clone(&lock_manager);
                 let generation_ref = Arc::clone(&lock_generation);
                 let unlocked_ref = Arc::clone(&lock_unlocked_flag);
+                let grants_ref = Arc::clone(&lock_path_grants);
                 let app_ref = lock_app.clone();
                 let reason = match cause {
                     WatchdogLockCause::Timeout => LockReason::Timeout,
@@ -215,7 +380,12 @@ impl AppState {
                     }
                     guard.lock_vault();
                     unlocked_ref.store(false, Ordering::Release);
+                    grants_ref
+                        .lock()
+                        .unwrap_or_else(PoisonError::into_inner)
+                        .clear();
                     drop(guard);
+                    log::info!("Vault auto-locked: {reason:?}");
                     let _ = VaultLocked { reason }.emit(&app_ref);
                 });
             },
@@ -233,10 +403,12 @@ impl AppState {
     pub fn lock_with_reason<R: Runtime>(&self, app: &AppHandle<R>, reason: LockReason) {
         self.stop_watchdog();
         self.unlocked_flag.store(false, Ordering::Release);
+        self.clear_path_grants();
         {
             let mut manager = self.manager.lock().unwrap_or_else(PoisonError::into_inner);
             manager.lock_vault();
         }
+        log::info!("Vault locked: {reason:?}");
         let _ = VaultLocked { reason }.emit(app);
     }
 
@@ -244,12 +416,14 @@ impl AppState {
     pub async fn lock_with_reason_async<R: Runtime>(&self, app: &AppHandle<R>, reason: LockReason) {
         self.stop_watchdog();
         self.unlocked_flag.store(false, Ordering::Release);
+        self.clear_path_grants();
         let manager = Arc::clone(&self.manager);
         let _ = tokio::task::spawn_blocking(move || {
             let mut guard = manager.lock().unwrap_or_else(PoisonError::into_inner);
             guard.lock_vault();
         })
         .await;
+        log::info!("Vault locked asynchronously: {reason:?}");
         let _ = VaultLocked { reason }.emit(app);
     }
 
@@ -262,6 +436,8 @@ impl AppState {
         }
         self.stop_watchdog();
         self.unlocked_flag.store(false, Ordering::Release);
+        self.clear_path_grants();
+        log::info!("Vault locked on window minimize");
         let app_handle = app.clone();
         let manager = Arc::clone(&self.manager);
         std::mem::drop(tauri::async_runtime::spawn(async move {
@@ -294,8 +470,10 @@ impl AppState {
         }
         self.stop_watchdog();
         self.unlocked_flag.store(false, Ordering::Release);
+        self.clear_path_grants();
         let mut manager = self.manager.lock().unwrap_or_else(PoisonError::into_inner);
         manager.lock_vault();
+        log::info!("Vault locked on application close");
     }
 
     /// Resets the idle timeout countdown on user or IPC activity.
@@ -444,6 +622,7 @@ mod tests {
             .await?;
         assert!(state.is_unlocked());
 
+        state.grant_write_path(&dir.path().join("timeout-export.csv"));
         state.start_watchdog_for_session(app.handle().clone(), 1, true);
 
         let deadline = tokio::time::Instant::now() + Duration::from_secs(4);
@@ -460,6 +639,12 @@ mod tests {
 
         // Allow event dispatch callbacks to complete.
         tokio::time::sleep(Duration::from_millis(50)).await;
+        assert!(
+            state
+                .verify_write_path(&dir.path().join("timeout-export.csv"))
+                .is_err(),
+            "watchdog auto-lock must revoke dialog path grants"
+        );
 
         let captured_warnings = warnings
             .lock()
@@ -565,6 +750,57 @@ mod tests {
         let recorded = notices.lock().map_err(|_| "notices lock poisoned")?.clone();
         assert_eq!(recorded, vec![1]);
 
+        Ok(())
+    }
+
+    #[test]
+    fn dialog_path_grants_enforce_authorization_and_clear_on_lock()
+    -> Result<(), Box<dyn std::error::Error>> {
+        let dir = tempdir()?;
+        let manager =
+            VaultManager::with_kdf_params(dir.path().to_path_buf(), KdfParams::fast_for_tests())?;
+        let state = AppState::from_manager(manager);
+
+        let export_file = dir.path().join("report.csv");
+        let import_file = dir.path().join("bank.csv");
+        let custom_dir = dir.path().join("custom-vaults");
+        std::fs::create_dir_all(&custom_dir)?;
+
+        assert!(state.verify_write_path(&export_file).is_err());
+        assert!(state.verify_read_path(&import_file).is_err());
+        assert!(state.verify_dir_path(&custom_dir).is_err());
+
+        state.grant_write_path(&export_file);
+        state.grant_read_path(&import_file);
+        state.grant_dir_path(&custom_dir);
+
+        assert!(state.verify_write_path(&export_file).is_ok());
+        assert!(state.verify_read_path(&import_file).is_ok());
+        assert!(state.verify_dir_path(&custom_dir).is_ok());
+        // Read grant does not authorize write and vice versa.
+        assert!(state.verify_write_path(&import_file).is_err());
+        assert!(state.verify_read_path(&export_file).is_err());
+        assert!(state.verify_dir_path(&import_file).is_err());
+
+        // Bounded eviction prevents unbounded grant accumulation over long sessions.
+        for idx in 0..40 {
+            state.grant_write_path(&dir.path().join(format!("extra-{idx}.csv")));
+        }
+        assert!(state.verify_write_path(&export_file).is_err());
+        assert!(
+            state
+                .verify_write_path(&dir.path().join("extra-39.csv"))
+                .is_ok()
+        );
+
+        state.mark_locked();
+        assert!(
+            state
+                .verify_write_path(&dir.path().join("extra-39.csv"))
+                .is_err()
+        );
+        assert!(state.verify_read_path(&import_file).is_err());
+        assert!(state.verify_dir_path(&custom_dir).is_err());
         Ok(())
     }
 }

@@ -15,6 +15,9 @@ import {
   SelectValue,
   Status,
   ToggleSwitch,
+  Tooltip,
+  TooltipContent,
+  TooltipTrigger,
 } from "@/components/ui";
 import { PasswordInput, PasswordStrengthMeter } from "@/features/auth/PasswordInput";
 import { MIN_VAULT_PASSWORD_LENGTH } from "@/features/auth/passwordStrength";
@@ -39,6 +42,7 @@ export interface SecuritySettingsTabProps {
   isDirty: boolean;
   isSaving: boolean;
   settingsError: string | null;
+  dirtySummary?: string;
   updateDraft: <K extends keyof VaultSettings_Serialize>(
     key: K,
     value: VaultSettings_Serialize[K],
@@ -51,6 +55,7 @@ export function SecuritySettingsTab({
   isDirty,
   isSaving,
   settingsError,
+  dirtySummary,
   updateDraft,
   onSubmitSettings,
 }: SecuritySettingsTabProps) {
@@ -93,6 +98,10 @@ export function SecuritySettingsTab({
       setRekeyError(
         `New master password must be at least ${MIN_VAULT_PASSWORD_LENGTH} characters.`,
       );
+      return;
+    }
+    if (newPassword === currentPassword) {
+      setRekeyError("New master password must be different from your current password.");
       return;
     }
     if (newPassword !== confirmNewPassword) {
@@ -211,7 +220,12 @@ export function SecuritySettingsTab({
             </PanelBody>
           </Panel>
 
-          <SettingsSaveBar isDirty={isDirty} isSaving={isSaving} error={settingsError} />
+          <SettingsSaveBar
+            isDirty={isDirty}
+            isSaving={isSaving}
+            error={settingsError}
+            dirtySummary={dirtySummary}
+          />
         </form>
       )}
 
@@ -241,6 +255,7 @@ export function SecuritySettingsTab({
                 <PasswordInput
                   id="rekey-current-password"
                   inputSize="sm"
+                  autoComplete="current-password"
                   value={currentPassword}
                   onChange={(event) => setCurrentPassword(event.target.value)}
                   placeholder="Enter current passphrase"
@@ -259,6 +274,7 @@ export function SecuritySettingsTab({
                 <PasswordInput
                   id="rekey-new-password"
                   inputSize="sm"
+                  autoComplete="new-password"
                   value={newPassword}
                   onChange={(event) => setNewPassword(event.target.value)}
                   placeholder="Create new passphrase"
@@ -275,14 +291,17 @@ export function SecuritySettingsTab({
                 <PasswordInput
                   id="rekey-confirm-password"
                   inputSize="sm"
+                  autoComplete="new-password"
                   value={confirmNewPassword}
                   onChange={(event) => setConfirmNewPassword(event.target.value)}
                   placeholder="Re-enter new passphrase"
+                  invalid={Boolean(rekeyError)}
+                  aria-describedby={rekeyError ? "rekey-error" : undefined}
                   disabled={isRekeying}
                 />
               </div>
 
-              <FieldError>{rekeyError}</FieldError>
+              <FieldError id="rekey-error">{rekeyError}</FieldError>
 
               {rekeySuccess && (
                 <div className="flex items-center gap-2 rounded-xs border border-positive-border bg-positive-subtle px-2.5 py-2 text-label text-positive">
@@ -328,12 +347,17 @@ export function SecuritySettingsTab({
                     SQLCIPHER AES-256
                   </Badge>
                 </div>
-                <p
-                  title={session?.filePath}
-                  className="mt-1.5 truncate font-mono text-label text-ink-muted"
-                >
-                  {session?.filePath ?? "—"}
-                </p>
+                <Tooltip>
+                  <TooltipTrigger
+                    type="button"
+                    className="mt-1.5 block max-w-full cursor-help truncate rounded-xs text-left font-mono text-label text-ink-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
+                  >
+                    {session?.filePath ?? "—"}
+                  </TooltipTrigger>
+                  <TooltipContent className="max-w-[440px] break-all">
+                    {session?.filePath ?? "No vault path available"}
+                  </TooltipContent>
+                </Tooltip>
               </div>
 
               {auditReport ? (
@@ -375,7 +399,7 @@ export function SecuritySettingsTab({
                 </p>
               )}
 
-              <FieldError>{auditError}</FieldError>
+              <FieldError id="vault-audit-error">{auditError}</FieldError>
             </div>
 
             <div className="flex flex-wrap items-center gap-2">
@@ -385,6 +409,7 @@ export function SecuritySettingsTab({
                 size="sm"
                 loading={isAuditing}
                 leftIcon={<ShieldCheck className="h-3.5 w-3.5" />}
+                aria-describedby={auditError ? "vault-audit-error" : undefined}
                 onClick={() => void handleRunIntegrityAudit()}
               >
                 Run Integrity Audit

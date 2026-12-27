@@ -4,6 +4,7 @@ import type { LedgerEntryDetail_Serialize } from "@/lib/bindings";
 
 export interface EntryInspectorActionsProps {
   entry: LedgerEntryDetail_Serialize;
+  describedBy?: string;
   isEditable: boolean;
   isReversible: boolean;
   isStrictAuditGuarded: boolean;
@@ -22,6 +23,7 @@ export interface EntryInspectorActionsProps {
 
 export function EntryInspectorActions({
   entry,
+  describedBy,
   isEditable,
   isReversible,
   isStrictAuditGuarded,
@@ -38,7 +40,7 @@ export function EntryInspectorActions({
   onConfirmDelete,
 }: EntryInspectorActionsProps) {
   return (
-    <section className="space-y-2 pt-1">
+    <section aria-describedby={describedBy} className="space-y-2 pt-1">
       {entry.status === "Draft" && (
         <Button
           type="button"

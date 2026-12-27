@@ -1,9 +1,10 @@
 import { AccountPathDisplay, Badge, Panel, PanelBody, PanelHeader } from "@/components/ui";
 import type { CashFlowStatementReport_Serialize, PathBreakdownItem } from "@/lib/bindings";
 import { cn } from "@/lib/cn";
-import { formatPercentageValue } from "@/lib/dates";
+import { formatDisplayDate, formatPercentageValue } from "@/lib/dates";
 import { activateOnEnterOrSpace } from "@/lib/dom";
 import { formatMinorMoney } from "@/lib/format";
+import { useUiStore } from "@/stores/uiStore";
 import {
   computeShareRatio,
   ReportErrorAlert,
@@ -74,8 +75,6 @@ function BreakdownPanel({
                 <button
                   key={item.pathPrefix}
                   type="button"
-                  tabIndex={0}
-                  onKeyDown={activateOnEnterOrSpace(() => onDrilldownPath(item.pathPrefix))}
                   onClick={() => onDrilldownPath(item.pathPrefix)}
                   className="block w-full rounded-xs border border-transparent px-2 py-1.5 text-left transition-colors hover:border-hairline hover:bg-hover/60 cursor-pointer"
                 >
@@ -94,8 +93,11 @@ function BreakdownPanel({
                   </div>
                   <div className="mt-1.5 h-1 w-full overflow-hidden rounded-xs bg-canvas">
                     <div
-                      className={cn("h-full rounded-none transition-all", barToneClass)}
-                      style={{ width: `${privacyMode ? 35 : widthPct}%` }}
+                      className={cn(
+                        "h-full origin-left rounded-none transition-transform duration-slow ease-enter",
+                        barToneClass,
+                      )}
+                      style={{ transform: `scaleX(${(privacyMode ? 35 : widthPct) / 100})` }}
                     />
                   </div>
                 </button>
@@ -119,9 +121,11 @@ export function CashFlowTab({
   privacyMode,
   onDrilldownPath,
 }: CashFlowTabProps) {
-  const cashRetention = report
-    ? computeShareRatio(report.netCashChangeMinor, report.totalInflowMinor, privacyMode)
-    : null;
+  const dateFormat = useUiStore((state) => state.dateFormat);
+  const cashRetention =
+    report && report.totalInflowMinor > 0
+      ? computeShareRatio(report.netCashChangeMinor, report.totalInflowMinor, privacyMode)
+      : null;
 
   return (
     <div className="flex min-h-0 flex-1 flex-col gap-[var(--space-section-gap)]">
@@ -174,16 +178,16 @@ export function CashFlowTab({
                     ? "text-positive"
                     : "text-negative"
               }
-              subtitle={`${report.dateFrom} → ${report.dateTo}`}
+              subtitle={`${formatDisplayDate(report.dateFrom, dateFormat)} → ${formatDisplayDate(report.dateTo, dateFormat)}`}
             />
 
             <ReportKpiCard
               label="Cash Retention"
               value={cashRetention?.label ?? "—"}
               valueClassName={
-                privacyMode || cashRetention?.pct === null
+                privacyMode || !cashRetention || cashRetention.pct === null
                   ? "text-ink"
-                  : (cashRetention?.pct ?? 0) >= 0
+                  : cashRetention.pct >= 0
                     ? "text-accent"
                     : "text-negative"
               }

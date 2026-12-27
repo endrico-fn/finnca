@@ -7,7 +7,7 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
-use chrono::Utc;
+use crate::time::{today_local_iso, utc_now_iso};
 use finnca_core::{
     AccountPath, AccountType, CurrencyDef, FinncaError, ReconcileState, StarterTemplate,
     find_iso4217, iso4217_catalog, starter_accounts,
@@ -15,12 +15,13 @@ use finnca_core::{
 use rusqlite::{TransactionBehavior, params};
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
-use zeroize::Zeroizing;
+use zeroize::{Zeroize, ZeroizeOnDrop};
 
 use crate::crypto::KdfParams;
 use crate::db::{CURRENT_SCHEMA_VERSION, IntegrityReport, VaultConnection, apply_migrations};
 use crate::fs_perms::{
-    ensure_dir_all_preserving_existing, ensure_private_dir_all, set_owner_only_file,
+    SQLITE_SIDECAR_SUFFIXES, VaultFileCleanupGuard, ensure_dir_all_preserving_existing,
+    ensure_private_dir_all, set_owner_only_file, sqlite_sidecar_path,
 };
 use crate::paths::VaultPaths;
 use crate::portability::{
@@ -61,20 +62,24 @@ use crate::settings::{VaultSettings, load_settings, save_settings, validate_and_
 const MIN_PASSWORD_CHARS: usize = 8;
 
 /// Input payload required to initialize and register a new encrypted vault.
-#[derive(Clone, PartialEq, Eq, Serialize, Deserialize, specta::Type)]
+#[derive(Clone, PartialEq, Eq, Serialize, Deserialize, specta::Type, Zeroize, ZeroizeOnDrop)]
 #[serde(rename_all = "camelCase")]
 pub struct CreateVaultInput {
     /// Human-readable vault name (must be non-empty and unique in `registry.json`).
+    #[zeroize(skip)]
     pub name: String,
     /// Master passphrase (minimum 8 characters).
     pub password: String,
     /// Passphrase confirmation (must match `password`).
     pub confirm_password: String,
     /// Primary ISO-4217 reporting currency code (e.g. `"IDR"`, `"USD"`).
+    #[zeroize(skip)]
     pub base_currency: String,
     /// Initial chart-of-accounts template to seed.
+    #[zeroize(skip)]
     pub template: StarterTemplate,
     /// Optional custom directory where the `.finnca` file should be created.
+    #[zeroize(skip)]
     pub custom_dir: Option<String>,
 }
 
@@ -339,10 +344,8 @@ fn remove_vault_files(vault_path: &Path) -> Result<(), FinncaError> {
 }
 
 fn remove_sidecar_files(vault_path: &Path) -> Result<(), FinncaError> {
-    for suffix in ["-wal", "-shm", "-journal"] {
-        let mut sidecar = OsString::from(vault_path.as_os_str());
-        sidecar.push(suffix);
-        remove_file_if_exists(&PathBuf::from(sidecar))?;
+    for suffix in SQLITE_SIDECAR_SUFFIXES {
+        remove_file_if_exists(&sqlite_sidecar_path(vault_path, suffix))?;
     }
     Ok(())
 }
@@ -354,36 +357,6 @@ fn remove_file_if_exists(path: &Path) -> Result<(), FinncaError> {
         Err(err) => Err(FinncaError::StorageError {
             message: format!("failed to remove file {}: {err}", path.display()),
         }),
-    }
-}
-
-struct VaultFileCleanupGuard<'a> {
-    path: &'a Path,
-    active: bool,
-}
-
-impl<'a> VaultFileCleanupGuard<'a> {
-    const fn disarmed(path: &'a Path) -> Self {
-        Self {
-            path,
-            active: false,
-        }
-    }
-
-    const fn arm(&mut self) {
-        self.active = true;
-    }
-
-    const fn disarm(&mut self) {
-        self.active = false;
-    }
-}
-
-impl Drop for VaultFileCleanupGuard<'_> {
-    fn drop(&mut self) {
-        if self.active {
-            let _ = remove_vault_files(self.path);
-        }
     }
 }
 

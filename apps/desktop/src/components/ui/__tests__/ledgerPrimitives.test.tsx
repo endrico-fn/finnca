@@ -116,11 +116,9 @@ const SAMPLE_TAGS: TagItem[] = [
 
 describe("AccountPathDisplay", () => {
   it("renders flat slash-separated typographic path without any tree roles", () => {
-    const { container } = render(
-      <AccountPathDisplay path="Assets:Bank:BCA" showRootBadge compact />,
-    );
+    render(<AccountPathDisplay path="Assets:Bank:BCA" showRootBadge compact />);
 
-    expect(container.querySelector('[title="Assets:Bank:BCA"]')).toBeInTheDocument();
+    expect(screen.getByLabelText("Assets:Bank:BCA")).toBeInTheDocument();
     expect(screen.getByText("Assets")).toBeInTheDocument();
     expect(screen.getByText("Bank")).toBeInTheDocument();
     expect(screen.getByText("BCA")).toBeInTheDocument();

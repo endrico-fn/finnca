@@ -16,6 +16,9 @@ import {
   Panel,
   PanelBody,
   PanelHeader,
+  Tooltip,
+  TooltipContent,
+  TooltipTrigger,
 } from "@/components/ui";
 import { PasswordInput } from "@/features/auth/PasswordInput";
 import { commands, type VaultSummary_Serialize } from "@/lib/bindings";
@@ -152,12 +155,17 @@ export function VaultDangerZonePanel() {
             <div className="flex flex-wrap items-center gap-2">
               <Database aria-hidden="true" className="h-3.5 w-3.5 shrink-0 text-ink-muted" />
               <span className="text-xs font-medium text-ink">{activeVault.name}</span>
-              <span
-                title={activeVault.filePath}
-                className="truncate font-mono text-label text-ink-muted"
-              >
-                {shortenVaultPath(activeVault.filePath)}
-              </span>
+              <Tooltip>
+                <TooltipTrigger
+                  type="button"
+                  className="max-w-full cursor-help truncate rounded-xs text-left font-mono text-label text-ink-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
+                >
+                  {shortenVaultPath(activeVault.filePath)}
+                </TooltipTrigger>
+                <TooltipContent className="max-w-[440px] break-all">
+                  {activeVault.filePath}
+                </TooltipContent>
+              </Tooltip>
             </div>
             <p className="text-label leading-relaxed text-ink-muted">
               This action permanently deletes the SQLCipher database file, all accounts, journal
@@ -194,9 +202,17 @@ export function VaultDangerZonePanel() {
           <form onSubmit={(event) => void handleConfirmDelete(event)} noValidate>
             <DialogBody className="space-y-4">
               <div className="rounded-xs border border-hairline bg-canvas px-3 py-2 font-mono text-label text-ink-muted">
-                <span className="block truncate" title={activeVault.filePath}>
-                  {activeVault.filePath}
-                </span>
+                <Tooltip>
+                  <TooltipTrigger
+                    type="button"
+                    className="block w-full cursor-help truncate rounded-xs text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
+                  >
+                    {activeVault.filePath}
+                  </TooltipTrigger>
+                  <TooltipContent className="max-w-[440px] break-all">
+                    {activeVault.filePath}
+                  </TooltipContent>
+                </Tooltip>
               </div>
 
               <div className="space-y-1.5">
@@ -223,17 +239,20 @@ export function VaultDangerZonePanel() {
                 <PasswordInput
                   id="danger-delete-vault-password"
                   inputSize="sm"
+                  autoComplete="current-password"
                   value={password}
                   onChange={(event) => {
                     setPassword(event.target.value);
                     setDeleteError(null);
                   }}
                   placeholder="Enter master passphrase"
+                  invalid={Boolean(deleteError)}
+                  aria-describedby={deleteError ? "danger-delete-vault-error" : undefined}
                   disabled={isDeleting}
                 />
               </div>
 
-              <FieldError>{deleteError}</FieldError>
+              <FieldError id="danger-delete-vault-error">{deleteError}</FieldError>
             </DialogBody>
 
             <DialogFooter>

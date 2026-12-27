@@ -23,7 +23,19 @@ pub(super) fn parse_csv_file(
     default_currency: &str,
     explicit_mapping: Option<&CsvColumnMapping>,
 ) -> Result<ParsedDocument, FinncaError> {
-    let delimiter = resolve_csv_delimiter(explicit_mapping.and_then(|m| m.delimiter.as_deref()))?;
+    let inferred_delimiter = if explicit_mapping
+        .and_then(|m| m.delimiter.as_deref())
+        .is_none()
+        && path
+            .extension()
+            .and_then(|ext| ext.to_str())
+            .is_some_and(|ext| ext.eq_ignore_ascii_case("tsv"))
+    {
+        Some("\t")
+    } else {
+        explicit_mapping.and_then(|m| m.delimiter.as_deref())
+    };
+    let delimiter = resolve_csv_delimiter(inferred_delimiter)?;
     let has_header = explicit_mapping.is_none_or(|m| m.has_header);
 
     let file = File::open(path).map_err(|err| FinncaError::StorageError {
@@ -49,6 +61,15 @@ pub(super) fn parse_csv_file(
     };
 
     let mapping = match explicit_mapping {
+        Some(m) if m.auto_detect_columns => {
+            let mut inferred = infer_csv_mapping(&headers);
+            inferred.has_header = m.has_header;
+            inferred.delimiter.clone_from(&m.delimiter);
+            inferred.date_format.clone_from(&m.date_format);
+            inferred.decimal_separator.clone_from(&m.decimal_separator);
+            inferred.auto_detect_columns = true;
+            inferred
+        }
         Some(m) => m.clone(),
         None => infer_csv_mapping(&headers),
     };
@@ -217,6 +238,7 @@ pub(super) fn infer_csv_mapping(headers: &[String]) -> CsvColumnMapping {
         delimiter: None,
         date_format: None,
         decimal_separator: None,
+        auto_detect_columns: true,
     }
 }
 

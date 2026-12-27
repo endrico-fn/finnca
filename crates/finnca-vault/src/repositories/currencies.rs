@@ -161,8 +161,13 @@ pub fn list_all_currencies(conn: &Connection) -> Result<Vec<VaultCurrencyItem>, 
                  c.exponent,
                  c.is_custom,
                  c.is_active,
-                 (SELECT COUNT(*) FROM postings p WHERE p.currency_code = c.code)
+                 COALESCE(pc.cnt, 0)
              FROM currencies c
+             LEFT JOIN (
+                 SELECT currency_code, COUNT(*) AS cnt
+                 FROM postings
+                 GROUP BY currency_code
+             ) pc ON pc.currency_code = c.code
              ORDER BY c.code ASC",
         )
         .map_err(|err| map_sqlite_error("failed to prepare vault currency catalog query", &err))?;

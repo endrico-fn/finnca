@@ -1,13 +1,16 @@
 //! Streaming import/export portability and encrypted `.finnca` backup IPC handlers.
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 use finnca_core::FinncaError;
-use finnca_vault::fs_perms::atomic_write_owner_only;
+use finnca_vault::fs_perms::{
+    SQLITE_SIDECAR_SUFFIXES, atomic_write_owner_only, paths_refer_to_same_file, sqlite_sidecar_path,
+};
 use finnca_vault::{
     BackupSummary, ExecuteImportInput, ExportFormat, ExportProgress, ExportSummary,
     ImportPreviewResult, ImportProgress, ImportSummary, PreviewImportInput,
 };
+use serde::{Deserialize, Serialize};
 use tauri::ipc::Channel;
 use tauri::{AppHandle, State};
 use uuid::Uuid;
@@ -15,6 +18,72 @@ use uuid::Uuid;
 use crate::state::AppState;
 
 use super::emit_ledger_mutated;
+
+/// Supported file formats for report export writes.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, specta::Type)]
+#[serde(rename_all = "lowercase")]
+pub enum ReportFileFormat {
+    /// Comma-separated values report export.
+    Csv,
+    /// Structured JSON report export.
+    Json,
+}
+
+async fn ensure_safe_export_target(
+    state: &AppState,
+    raw_path: &str,
+) -> Result<PathBuf, FinncaError> {
+    let trimmed = raw_path.trim();
+    if trimmed.is_empty() {
+        return Err(FinncaError::StorageError {
+            message: "Export output path cannot be empty".to_string(),
+        });
+    }
+    let authorized = state.verify_write_path(Path::new(trimmed))?;
+    let registry_file = state.paths().registry_file();
+    if paths_refer_to_same_file(&registry_file, &authorized) {
+        return Err(FinncaError::StorageError {
+            message: "Export destination cannot overwrite Finnca vault registry".to_string(),
+        });
+    }
+
+    let check_path = authorized.clone();
+    state
+        .run_vault(move |manager| {
+            let mut protected: Vec<PathBuf> = Vec::new();
+            if let Ok(conn) = manager.active_connection() {
+                protected.push(conn.path().to_path_buf());
+            }
+            if let Ok(vaults) = manager.list_vaults() {
+                for v in vaults {
+                    protected.push(PathBuf::from(v.file_path));
+                }
+            }
+            for vault_path in protected {
+                if paths_refer_to_same_file(&vault_path, &check_path) {
+                    return Err(FinncaError::StorageError {
+                        message: "Export destination cannot overwrite a registered vault file"
+                            .to_string(),
+                    });
+                }
+                for suffix in SQLITE_SIDECAR_SUFFIXES {
+                    if paths_refer_to_same_file(
+                        &sqlite_sidecar_path(&vault_path, suffix),
+                        &check_path,
+                    ) {
+                        return Err(FinncaError::StorageError {
+                            message: "Export destination cannot overwrite a vault sidecar file"
+                                .to_string(),
+                        });
+                    }
+                }
+            }
+            Ok(())
+        })
+        .await?;
+
+    Ok(authorized)
+}
 
 /// Previews a CSV, OFX/QFX, or Beancount file with automation rule suggestions and duplicate checks.
 ///
@@ -24,8 +93,10 @@ use super::emit_ledger_mutated;
 #[tauri::command]
 pub async fn preview_import(
     state: State<'_, AppState>,
-    input: PreviewImportInput,
+    mut input: PreviewImportInput,
 ) -> Result<ImportPreviewResult, FinncaError> {
+    let verified = state.verify_read_path(Path::new(input.file_path.trim()))?;
+    input.file_path = verified.to_string_lossy().into_owned();
     state
         .run_vault(move |manager| manager.preview_import(&input))
         .await
@@ -42,9 +113,11 @@ pub async fn preview_import(
 pub async fn execute_import(
     app: AppHandle,
     state: State<'_, AppState>,
-    input: ExecuteImportInput,
+    mut input: ExecuteImportInput,
     on_progress: Channel<ImportProgress>,
 ) -> Result<ImportSummary, FinncaError> {
+    let verified = state.verify_read_path(Path::new(input.file_path.trim()))?;
+    input.file_path = verified.to_string_lossy().into_owned();
     let source_account_id = input.source_account_id.clone();
     let summary = state
         .run_vault(move |manager| {
@@ -72,9 +145,9 @@ pub async fn export_ledger(
     output_path: String,
     on_progress: Channel<ExportProgress>,
 ) -> Result<ExportSummary, FinncaError> {
+    let path = ensure_safe_export_target(&state, &output_path).await?;
     state
         .run_vault(move |manager| {
-            let path = PathBuf::from(output_path);
             manager.export_ledger(format, &path, |progress| {
                 let _ = on_progress.send(progress);
             })
@@ -97,9 +170,9 @@ pub async fn export_ledger_range(
     date_to: Option<String>,
     on_progress: Channel<ExportProgress>,
 ) -> Result<ExportSummary, FinncaError> {
+    let path = ensure_safe_export_target(&state, &output_path).await?;
     state
         .run_vault(move |manager| {
-            let path = PathBuf::from(output_path);
             manager.export_ledger_range(
                 format,
                 &path,
@@ -125,9 +198,9 @@ pub async fn export_encrypted_backup(
     dest_path: String,
     on_progress: Channel<ExportProgress>,
 ) -> Result<BackupSummary, FinncaError> {
+    let path = ensure_safe_export_target(&state, &dest_path).await?;
     state
         .run_vault(move |manager| {
-            let path = PathBuf::from(dest_path);
             manager.export_encrypted_backup(&path, |progress| {
                 let _ = on_progress.send(progress);
             })
@@ -135,47 +208,43 @@ pub async fn export_encrypted_backup(
         .await
 }
 
-/// Writes generated report text (`CSV` or `JSON`) atomically with owner-only (`0o600`) file permissions.
+/// Writes generated report data (`csv` or `json`) atomically with owner-only (`0o600`) permissions
+/// to a destination explicitly authorized via the native save dialog.
 ///
 /// # Errors
 ///
-/// Returns [`FinncaError::VaultLocked`] if locked or [`FinncaError::StorageError`] if writing fails.
+/// Returns [`FinncaError::VaultLocked`] if locked or [`FinncaError::StorageError`] if unauthorized or writing fails.
 #[tauri::command]
 #[allow(clippy::needless_pass_by_value)]
-pub async fn export_text_file(
+pub async fn export_report_file(
     state: State<'_, AppState>,
     output_path: String,
+    format: ReportFileFormat,
     content: String,
 ) -> Result<String, FinncaError> {
     if !state.is_unlocked() {
         return Err(FinncaError::VaultLocked);
     }
-    let trimmed = output_path.trim().to_string();
-    if trimmed.is_empty() {
+    let target = ensure_safe_export_target(&state, &output_path).await?;
+    let expected_ext = match format {
+        ReportFileFormat::Csv => "csv",
+        ReportFileFormat::Json => "json",
+    };
+    let actual_ext = target
+        .extension()
+        .and_then(|ext| ext.to_str())
+        .map(str::to_ascii_lowercase);
+    if actual_ext.as_deref() != Some(expected_ext) {
         return Err(FinncaError::StorageError {
-            message: "Export output path cannot be empty".to_string(),
+            message: format!("Report export destination must use the .{expected_ext} extension"),
         });
     }
 
-    let vault_path = state
-        .run_vault(|manager| {
-            manager
-                .active_connection()
-                .map(|conn| conn.path().to_path_buf())
-        })
-        .await?;
-    if finnca_vault::fs_perms::paths_refer_to_same_file(&vault_path, std::path::Path::new(&trimmed))
-    {
-        return Err(FinncaError::StorageError {
-            message: "Export destination cannot overwrite the active vault file".to_string(),
-        });
-    }
-
+    let display_path = target.to_string_lossy().into_owned();
     tokio::task::spawn_blocking(move || {
-        let target = PathBuf::from(&trimmed);
         let temp_name = format!(".finnca-export-{}.tmp", Uuid::now_v7().simple());
         atomic_write_owner_only(&target, &temp_name, content.as_bytes())?;
-        Ok(trimmed)
+        Ok(display_path)
     })
     .await
     .map_err(|err| FinncaError::StorageError {

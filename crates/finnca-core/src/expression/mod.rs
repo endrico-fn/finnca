@@ -1,10 +1,12 @@
 //! Safe recursive-descent arithmetic expression evaluator for amount inputs.
 
-use rust_decimal::Decimal;
+use rust_decimal::{Decimal, RoundingStrategy};
 
 use crate::error::FinncaError;
 
 const MAX_EXPRESSION_DEPTH: usize = 32;
+const MAX_EXPRESSION_BYTES: usize = 512;
+const MAX_EXPRESSION_TOKENS: usize = 128;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Token {
@@ -18,6 +20,12 @@ enum Token {
 }
 
 fn tokenize(input: &str) -> Result<Vec<Token>, FinncaError> {
+    if input.len() > MAX_EXPRESSION_BYTES {
+        return Err(FinncaError::InvalidExpression {
+            input: input.chars().take(64).collect(),
+            reason: format!("expression length exceeds maximum of {MAX_EXPRESSION_BYTES} bytes"),
+        });
+    }
     let mut tokens = Vec::new();
     let mut chars = input.char_indices().peekable();
 
@@ -25,6 +33,12 @@ fn tokenize(input: &str) -> Result<Vec<Token>, FinncaError> {
         if ch.is_whitespace() {
             chars.next();
             continue;
+        }
+        if tokens.len() >= MAX_EXPRESSION_TOKENS {
+            return Err(FinncaError::InvalidExpression {
+                input: input.chars().take(64).collect(),
+                reason: format!("expression exceeds maximum of {MAX_EXPRESSION_TOKENS} tokens"),
+            });
         }
 
         match ch {
@@ -246,7 +260,22 @@ pub fn evaluate_expression(input: &str) -> Result<Decimal, FinncaError> {
     if parser.peek().is_some() {
         return Err(parser.error("unexpected trailing token"));
     }
-    Ok(value)
+    // Snap 28-digit repeating decimal artifacts such as `(100 / 3) * 3 = 99.99999999999999999999999999`
+    // back to exact values when rounding at 18 decimal places collapses trailing 9s/0s, without
+    // hiding genuinely repeating fractions like `10 / 3`.
+    let snapped = if value.scale() >= 24 {
+        let candidate = value
+            .round_dp_with_strategy(18, RoundingStrategy::MidpointAwayFromZero)
+            .normalize();
+        if candidate.scale() <= 12 {
+            candidate
+        } else {
+            value
+        }
+    } else {
+        value
+    };
+    Ok(snapped)
 }
 
 #[cfg(test)]
@@ -314,5 +343,15 @@ mod tests {
                 "expected InvalidExpression for '{invalid}'"
             );
         }
+
+        // Oversized input / token DoS bounds
+        let huge = format!("{}1", "1+".repeat(200));
+        assert!(matches!(
+            evaluate_expression(&huge),
+            Err(FinncaError::InvalidExpression { .. })
+        ));
+
+        // Repeating decimal cancellation `(100 / 3) * 3` snaps to exact 100
+        assert_eq!(evaluate_expression("(100 / 3) * 3"), Ok(Decimal::from(100)));
     }
 }

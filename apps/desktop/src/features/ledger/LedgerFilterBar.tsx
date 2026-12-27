@@ -5,14 +5,12 @@ import {
   Button,
   DateInput,
   Input,
+  SegmentedControl,
   Select,
   SelectContent,
   SelectItem,
   SelectTrigger,
   SelectValue,
-  Tabs,
-  TabsList,
-  TabsTrigger,
 } from "@/components/ui";
 import type {
   AccountListItem,
@@ -176,25 +174,17 @@ export function LedgerFilterBar({
         </Select>
       </div>
 
-      <Tabs
+      <SegmentedControl
+        ariaLabel="Entry status filter"
         value={value.status}
-        onValueChange={(nextStatus) => updateField("status", nextStatus as JournalStatus | "ALL")}
-      >
-        <TabsList variant="segmented" aria-label="Entry status filter" className="h-7 p-0.5">
-          <TabsTrigger value="ALL" className="h-6 px-2 text-label">
-            All
-          </TabsTrigger>
-          <TabsTrigger value="Draft" className="h-6 px-2 text-label">
-            Draft
-          </TabsTrigger>
-          <TabsTrigger value="Posted" className="h-6 px-2 text-label">
-            Posted
-          </TabsTrigger>
-          <TabsTrigger value="Reversed" className="h-6 px-2 text-label">
-            Reversed
-          </TabsTrigger>
-        </TabsList>
-      </Tabs>
+        onValueChange={(nextStatus) => updateField("status", nextStatus)}
+        options={[
+          { value: "ALL", label: "All" },
+          { value: "Draft", label: "Draft" },
+          { value: "Posted", label: "Posted" },
+          { value: "Reversed", label: "Reversed" },
+        ]}
+      />
 
       <div className="w-24">
         <Select value={value.tagName} onValueChange={(nextTag) => updateField("tagName", nextTag)}>

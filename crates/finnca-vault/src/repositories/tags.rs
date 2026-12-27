@@ -413,7 +413,7 @@ pub fn delete_tag(conn: &mut Connection, tag_id: &str) -> Result<(), FinncaError
     Ok(())
 }
 
-fn rewrite_rule_tag_refs(
+pub(crate) fn rewrite_rule_tag_refs(
     tx: &Transaction<'_>,
     old_id: &str,
     replacement_id: Option<&str>,

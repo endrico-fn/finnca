@@ -11,7 +11,8 @@ use crate::error::FinncaError;
 pub const MAX_ACCOUNT_PATH_DEPTH: usize = 8;
 
 /// Fundamental double-entry account classification.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, specta::Type)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[cfg_attr(feature = "specta", derive(specta::Type))]
 pub enum AccountType {
     /// Resource owned by the entity (`Assets:...`).
     Asset,
@@ -68,52 +69,30 @@ impl AccountType {
     }
 
     /// Infers default cash flow activity and cash-equivalent status from the type and path.
+    ///
+    /// Uses an IAS 7 allow-list for cash equivalents after normalizing hyphen/underscore
+    /// separators so paths like `Assets:Accounts-Receivable`, `Assets:Fixed-Assets`,
+    /// `Assets:Crypto:BTC`, and `Liabilities:Student-Loan` classify accurately.
     #[must_use]
     pub fn infer_classification(self, path: &str) -> AccountClassification {
-        let has_segment = |keywords: &[&str]| {
-            path.split(':')
-                .skip(1)
-                .any(|segment| keywords.contains(&segment.to_ascii_lowercase().as_str()))
-        };
         match self {
-            Self::Asset => {
-                let is_cash_equivalent = !has_segment(&[
-                    "receivable",
-                    "accountsreceivable",
-                    "ar",
-                    "investments",
-                    "investment",
-                    "fixed",
-                    "fixedassets",
-                    "property",
-                    "equipment",
-                    "realestate",
-                    "inventory",
-                    "prepaid",
-                    "loan",
-                    "loans",
-                ]);
-                let cash_flow_activity = if is_cash_equivalent
-                    || has_segment(&[
-                        "receivable",
-                        "accountsreceivable",
-                        "ar",
-                        "inventory",
-                        "prepaid",
-                    ]) {
-                    CashFlowActivity::Operating
-                } else {
-                    CashFlowActivity::Investing
-                };
-                AccountClassification {
-                    cash_flow_activity,
-                    is_cash_equivalent,
-                }
-            }
+            Self::Asset => infer_asset_classification(path),
             Self::Liability => AccountClassification {
-                cash_flow_activity: if has_segment(&[
-                    "loan", "loans", "mortgage", "debt", "note", "notes",
-                ]) {
+                cash_flow_activity: if path_has_keyword_token(
+                    path,
+                    &[
+                        "loan",
+                        "loans",
+                        "mortgage",
+                        "debt",
+                        "note",
+                        "notes",
+                        "bond",
+                        "bonds",
+                        "lease",
+                        "lineofcredit",
+                    ],
+                ) {
                     CashFlowActivity::Financing
                 } else {
                     CashFlowActivity::Operating
@@ -129,6 +108,103 @@ impl AccountType {
                 is_cash_equivalent: false,
             },
         }
+    }
+}
+
+fn path_has_keyword_token(path: &str, keywords: &[&str]) -> bool {
+    path.split(':').skip(1).any(|segment| {
+        let lower = segment.to_ascii_lowercase();
+        let compact: String = lower.chars().filter(char::is_ascii_alphanumeric).collect();
+        if keywords.contains(&lower.as_str()) || keywords.contains(&compact.as_str()) {
+            return true;
+        }
+        lower
+            .split(|c: char| !c.is_ascii_alphanumeric())
+            .filter(|tok| !tok.is_empty())
+            .any(|tok| keywords.contains(&tok))
+    })
+}
+
+fn path_has_cash_suffix(path: &str) -> bool {
+    path.split(':').skip(1).any(|segment| {
+        let compact: String = segment
+            .to_ascii_lowercase()
+            .chars()
+            .filter(char::is_ascii_alphanumeric)
+            .collect();
+        compact.ends_with("cash")
+            || compact.ends_with("checking")
+            || compact.ends_with("chequing")
+            || compact.ends_with("savings")
+            || compact.ends_with("wallet")
+    })
+}
+
+fn infer_asset_classification(path: &str) -> AccountClassification {
+    let is_explicitly_non_cash = path_has_keyword_token(
+        path,
+        &[
+            "receivable",
+            "accountsreceivable",
+            "ar",
+            "investments",
+            "investment",
+            "brokerage",
+            "stocks",
+            "stock",
+            "crypto",
+            "fixed",
+            "fixedassets",
+            "property",
+            "equipment",
+            "realestate",
+            "vehicle",
+            "vehicles",
+            "inventory",
+            "prepaid",
+            "loan",
+            "loans",
+        ],
+    );
+    let is_cash_equivalent = !is_explicitly_non_cash
+        && (path_has_keyword_token(
+            path,
+            &[
+                "cash",
+                "pettycash",
+                "bank",
+                "banking",
+                "checking",
+                "chequing",
+                "savings",
+                "saving",
+                "wallet",
+                "ewallet",
+                "moneymarket",
+                "treasury",
+                "liquid",
+                "clearing",
+                "float",
+            ],
+        ) || path_has_cash_suffix(path));
+    let cash_flow_activity = if is_cash_equivalent
+        || path_has_keyword_token(
+            path,
+            &[
+                "receivable",
+                "accountsreceivable",
+                "ar",
+                "inventory",
+                "prepaid",
+            ],
+        ) {
+        CashFlowActivity::Operating
+    } else {
+        CashFlowActivity::Investing
+    };
+    AccountClassification {
+        cash_flow_activity,
+        is_cash_equivalent,
     }
 }
 
@@ -151,7 +227,8 @@ pub struct AccountClassification {
 }
 
 /// Cash flow statement section attributed to an account's postings.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, specta::Type)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[cfg_attr(feature = "specta", derive(specta::Type))]
 pub enum CashFlowActivity {
     /// Day-to-day operating receipts and payments.
     Operating,
@@ -170,12 +247,39 @@ crate::db_string_enum!(
     }
 );
 
-/// Validated flat colon-delimited account path (`Root:Segment:...`).
-#[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize, specta::Type)]
+#[derive(Deserialize)]
+#[cfg_attr(feature = "specta", derive(specta::Type))]
 #[serde(rename_all = "camelCase")]
+struct RawAccountPath {
+    raw: String,
+    #[serde(default)]
+    account_type: Option<AccountType>,
+}
+
+/// Validated flat colon-delimited account path (`Root:Segment:...`).
+#[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[cfg_attr(feature = "specta", derive(specta::Type))]
+#[serde(rename_all = "camelCase", try_from = "RawAccountPath")]
 pub struct AccountPath {
     raw: String,
     account_type: AccountType,
+}
+
+impl TryFrom<RawAccountPath> for AccountPath {
+    type Error = FinncaError;
+
+    fn try_from(value: RawAccountPath) -> Result<Self, Self::Error> {
+        let parsed = Self::parse(&value.raw)?;
+        if let Some(expected_type) = value.account_type
+            && expected_type != parsed.account_type
+        {
+            return Err(FinncaError::InvalidAccountPath {
+                path: value.raw,
+                reason: "accountType does not match root segment of account path".to_string(),
+            });
+        }
+        Ok(parsed)
+    }
 }
 
 impl AccountPath {
@@ -293,7 +397,8 @@ impl FromStr for AccountPath {
 }
 
 /// Optional chart-of-accounts template chosen during vault initialization.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, specta::Type)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "specta", derive(specta::Type))]
 pub enum StarterTemplate {
     /// Universal 29-account double-entry chart suited for personal, freelance, investment, and business books.
     #[serde(alias = "MinimalStarter")]
@@ -303,7 +408,8 @@ pub enum StarterTemplate {
 }
 
 /// Specification for an account created from a [`StarterTemplate`].
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, specta::Type)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "specta", derive(specta::Type))]
 #[serde(rename_all = "camelCase")]
 pub struct StarterAccountSpec {
     /// Validated colon-delimited account path.
@@ -561,12 +667,16 @@ mod tests {
         StarterTemplate, starter_accounts,
     };
 
+    #[cfg(feature = "specta")]
     fn assert_specta_type<T: specta::Type>() {}
 
     #[test]
     fn account_path_rejects_malformed_and_invalid_roots() {
-        assert_specta_type::<AccountType>();
-        assert_specta_type::<AccountPath>();
+        #[cfg(feature = "specta")]
+        {
+            assert_specta_type::<AccountType>();
+            assert_specta_type::<AccountPath>();
+        }
 
         let Ok(path) = AccountPath::parse("Assets:Bank:BCA") else {
             panic!("expected valid account path");
@@ -614,9 +724,12 @@ mod tests {
     fn starter_accounts_respects_template_choice() {
         use std::collections::HashSet;
 
-        assert_specta_type::<StarterTemplate>();
-        assert_specta_type::<StarterAccountSpec>();
-        assert_specta_type::<super::CashFlowActivity>();
+        #[cfg(feature = "specta")]
+        {
+            assert_specta_type::<StarterTemplate>();
+            assert_specta_type::<StarterAccountSpec>();
+            assert_specta_type::<super::CashFlowActivity>();
+        }
 
         let universal = starter_accounts(StarterTemplate::StandardUniversal, "idr");
         assert_eq!(universal.len(), 29);
@@ -814,5 +927,75 @@ mod tests {
             CashFlowActivity::from_str_db("Unknown"),
             Err(FinncaError::StorageError { .. })
         ));
+    }
+
+    #[test]
+    fn infer_classification_handles_hyphenated_ias7_paths_and_serde_validates_account_path() {
+        assert!(
+            !AccountType::Asset
+                .infer_classification("Assets:Accounts-Receivable")
+                .is_cash_equivalent
+        );
+        assert_eq!(
+            AccountType::Asset
+                .infer_classification("Assets:Accounts-Receivable")
+                .cash_flow_activity,
+            CashFlowActivity::Operating
+        );
+        assert!(
+            !AccountType::Asset
+                .infer_classification("Assets:Fixed-Assets")
+                .is_cash_equivalent
+        );
+        assert!(
+            !AccountType::Asset
+                .infer_classification("Assets:Real-Estate")
+                .is_cash_equivalent
+        );
+        assert!(
+            !AccountType::Asset
+                .infer_classification("Assets:Crypto:BTC")
+                .is_cash_equivalent
+        );
+        assert!(
+            !AccountType::Asset
+                .infer_classification("Assets:Stocks:AAPL")
+                .is_cash_equivalent
+        );
+        assert!(
+            AccountType::Asset
+                .infer_classification("Assets:Petty-Cash")
+                .is_cash_equivalent
+        );
+        assert_eq!(
+            AccountType::Liability
+                .infer_classification("Liabilities:Student-Loan")
+                .cash_flow_activity,
+            CashFlowActivity::Financing
+        );
+        assert_eq!(
+            AccountType::Liability
+                .infer_classification("Liabilities:Car-Loan")
+                .cash_flow_activity,
+            CashFlowActivity::Financing
+        );
+
+        let invalid_raw = super::RawAccountPath {
+            raw: "InvalidRoot:Test".to_string(),
+            account_type: Some(AccountType::Asset),
+        };
+        assert!(AccountPath::try_from(invalid_raw).is_err());
+
+        let mismatched_raw = super::RawAccountPath {
+            raw: "Assets:Cash".to_string(),
+            account_type: Some(AccountType::Expense),
+        };
+        assert!(AccountPath::try_from(mismatched_raw).is_err());
+
+        let valid_raw = super::RawAccountPath {
+            raw: "Assets:Cash".to_string(),
+            account_type: Some(AccountType::Asset),
+        };
+        assert!(AccountPath::try_from(valid_raw).is_ok());
     }
 }

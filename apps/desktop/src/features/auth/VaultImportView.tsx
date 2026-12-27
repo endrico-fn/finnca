@@ -16,9 +16,10 @@ function deriveVaultNameFromPath(filePath: string): string {
 export interface VaultImportViewProps {
   onBack: () => void;
   onClose: () => void;
+  onBusyChange?: (busy: boolean) => void;
 }
 
-export function VaultImportView({ onBack, onClose }: VaultImportViewProps) {
+export function VaultImportView({ onBack, onClose, onBusyChange }: VaultImportViewProps) {
   const vaults = useSessionStore((state) => state.vaults);
   const setUnlocked = useSessionStore((state) => state.setUnlocked);
   const canGoBack = vaults.length > 0;
@@ -52,7 +53,7 @@ export function VaultImportView({ onBack, onClose }: VaultImportViewProps) {
         }
       }
     } catch {
-      setImportError("Native file dialog unavailable. Enter the .finnca file path manually.");
+      setImportError("Native file dialog unavailable. Please retry selecting the .finnca file.");
     }
   };
 
@@ -68,6 +69,7 @@ export function VaultImportView({ onBack, onClose }: VaultImportViewProps) {
     }
 
     setIsImporting(true);
+    onBusyChange?.(true);
     try {
       const result = await commands.registerExistingVault(trimmedName, trimmedPath, importPassword);
       if (result.status === "error") {
@@ -80,11 +82,13 @@ export function VaultImportView({ onBack, onClose }: VaultImportViewProps) {
       queryClient.clear();
       useUiStore.getState().resetTransientUi();
       setUnlocked(result.data, refreshed ?? undefined);
+      onBusyChange?.(false);
       onClose();
     } catch (error) {
       setImportError(error instanceof Error ? error.message : "Failed to open existing vault.");
     } finally {
       setIsImporting(false);
+      onBusyChange?.(false);
     }
   };
 
@@ -99,10 +103,16 @@ export function VaultImportView({ onBack, onClose }: VaultImportViewProps) {
             <Input
               id="import-vault-path"
               mono
+              readOnly
               value={importPath}
-              onChange={(event) => setImportPath(event.target.value)}
-              placeholder="/path/to/ledger.finnca"
+              onClick={() => {
+                if (!isImporting) {
+                  void handleBrowseFile();
+                }
+              }}
+              placeholder="Click Browse... to select a .finnca vault file"
               containerClassName="flex-1"
+              className="cursor-pointer"
               disabled={isImporting}
             />
             <Button
@@ -138,15 +148,18 @@ export function VaultImportView({ onBack, onClose }: VaultImportViewProps) {
             </FieldLabel>
             <PasswordInput
               id="import-vault-password"
+              autoComplete="current-password"
               value={importPassword}
               onChange={(event) => setImportPassword(event.target.value)}
               placeholder="Enter vault passphrase"
+              invalid={Boolean(importError)}
+              aria-describedby={importError ? "import-vault-error" : undefined}
               disabled={isImporting}
             />
           </div>
         </div>
 
-        <FieldError>{importError}</FieldError>
+        <FieldError id="import-vault-error">{importError}</FieldError>
       </DialogBody>
 
       <DialogFooter className={canGoBack ? "justify-between" : "justify-end"}>
@@ -156,6 +169,7 @@ export function VaultImportView({ onBack, onClose }: VaultImportViewProps) {
             variant="ghost"
             size="sm"
             leftIcon={<ArrowLeft className="h-3.5 w-3.5" />}
+            disabled={isImporting}
             onClick={() => {
               setImportPassword("");
               setImportError(null);
@@ -166,7 +180,13 @@ export function VaultImportView({ onBack, onClose }: VaultImportViewProps) {
           </Button>
         )}
         <div className="flex items-center gap-2">
-          <Button type="button" variant="secondary" size="sm" onClick={onClose}>
+          <Button
+            type="button"
+            variant="secondary"
+            size="sm"
+            disabled={isImporting}
+            onClick={onClose}
+          >
             Cancel
           </Button>
           <Button type="submit" variant="primary" size="sm" loading={isImporting}>

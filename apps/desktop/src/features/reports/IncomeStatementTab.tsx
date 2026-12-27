@@ -5,9 +5,10 @@ import type {
   MultiPeriodPnlRow_Serialize,
 } from "@/lib/bindings";
 import { cn } from "@/lib/cn";
-import { formatPercentageValue, getDeltaBadgeTone } from "@/lib/dates";
+import { formatDisplayDate, formatPercentageValue, getDeltaBadgeTone } from "@/lib/dates";
 import { activateOnEnterOrSpace } from "@/lib/dom";
 import { formatMinorMoney } from "@/lib/format";
+import { useUiStore } from "@/stores/uiStore";
 import {
   computeShareRatio,
   ReportErrorAlert,
@@ -71,12 +72,15 @@ export function IncomeStatementTab({
   hideZeroBalances = false,
   onDrilldownPath,
 }: IncomeStatementTabProps) {
-  const netMargin = report
-    ? computeShareRatio(report.netIncomeMinor, report.totalIncomeMinor, privacyMode)
-    : null;
-  const expenseRatio = report
-    ? computeShareRatio(report.totalExpenseMinor, report.totalIncomeMinor, privacyMode)
-    : null;
+  const dateFormat = useUiStore((state) => state.dateFormat);
+  const netMargin =
+    report && report.totalIncomeMinor > 0
+      ? computeShareRatio(report.netIncomeMinor, report.totalIncomeMinor, privacyMode)
+      : null;
+  const expenseRatio =
+    report && report.totalIncomeMinor > 0
+      ? computeShareRatio(report.totalExpenseMinor, report.totalIncomeMinor, privacyMode)
+      : null;
 
   const filteredIncomeMatrix = multiPeriodReport
     ? filterMatrixRows(multiPeriodReport.incomeRows, searchQuery, hideZeroBalances)
@@ -206,7 +210,75 @@ export function IncomeStatementTab({
                     </tr>
                   )}
                 </tbody>
-                <tfoot className="border-t border-hairline-strong bg-canvas/70 font-mono text-xs font-medium">
+                <tfoot className="divide-y divide-hairline border-t border-hairline-strong bg-canvas/70 font-mono text-xs font-medium">
+                  <tr>
+                    <td className="px-[var(--space-cell-x)] py-[var(--space-cell-y)] text-ink-secondary">
+                      Total Income
+                    </td>
+                    {multiPeriodReport.monthlyIncomeTotals.map((minor, idx) => (
+                      <td
+                        key={`inc-${multiPeriodReport.months[idx]}`}
+                        className={cn(
+                          "px-[var(--space-cell-x)] py-[var(--space-cell-y)] text-right tabular-nums",
+                          privacyMode ? "text-ink" : "text-positive",
+                        )}
+                      >
+                        {formatMinorMoney(
+                          minor,
+                          multiPeriodReport.baseExponent,
+                          multiPeriodReport.baseSymbol,
+                          { privacyBlur: privacyMode },
+                        )}
+                      </td>
+                    ))}
+                    <td
+                      className={cn(
+                        "px-[var(--space-cell-x)] py-[var(--space-cell-y)] text-right font-semibold tabular-nums",
+                        privacyMode ? "text-ink" : "text-positive",
+                      )}
+                    >
+                      {formatMinorMoney(
+                        multiPeriodReport.monthlyIncomeTotals.reduce((a, b) => a + b, 0),
+                        multiPeriodReport.baseExponent,
+                        multiPeriodReport.baseSymbol,
+                        { privacyBlur: privacyMode },
+                      )}
+                    </td>
+                  </tr>
+                  <tr>
+                    <td className="px-[var(--space-cell-x)] py-[var(--space-cell-y)] text-ink-secondary">
+                      Total Expenses
+                    </td>
+                    {multiPeriodReport.monthlyExpenseTotals.map((minor, idx) => (
+                      <td
+                        key={`exp-${multiPeriodReport.months[idx]}`}
+                        className={cn(
+                          "px-[var(--space-cell-x)] py-[var(--space-cell-y)] text-right tabular-nums",
+                          privacyMode ? "text-ink" : "text-negative",
+                        )}
+                      >
+                        {formatMinorMoney(
+                          minor,
+                          multiPeriodReport.baseExponent,
+                          multiPeriodReport.baseSymbol,
+                          { privacyBlur: privacyMode },
+                        )}
+                      </td>
+                    ))}
+                    <td
+                      className={cn(
+                        "px-[var(--space-cell-x)] py-[var(--space-cell-y)] text-right font-semibold tabular-nums",
+                        privacyMode ? "text-ink" : "text-negative",
+                      )}
+                    >
+                      {formatMinorMoney(
+                        multiPeriodReport.monthlyExpenseTotals.reduce((a, b) => a + b, 0),
+                        multiPeriodReport.baseExponent,
+                        multiPeriodReport.baseSymbol,
+                        { privacyBlur: privacyMode },
+                      )}
+                    </td>
+                  </tr>
                   <tr>
                     <td className="px-[var(--space-cell-x)] py-[var(--space-cell-y)] text-ink">
                       Net Income
@@ -279,8 +351,8 @@ export function IncomeStatementTab({
                   )}
                   valueClassName="text-negative"
                   subtitle={
-                    expenseRatio?.label !== "—"
-                      ? `${expenseRatio?.label} of income`
+                    expenseRatio && expenseRatio.label !== "—"
+                      ? `${expenseRatio.label} of income`
                       : `${report.expenseLines.length} categories`
                   }
                 />
@@ -313,7 +385,7 @@ export function IncomeStatementTab({
                   }
                   subtitle={
                     comparePrior && report.priorDateFrom && report.priorDateTo
-                      ? `Prior (${report.priorDateFrom} .. ${report.priorDateTo}): ${
+                      ? `Prior (${formatDisplayDate(report.priorDateFrom, dateFormat)} .. ${formatDisplayDate(report.priorDateTo, dateFormat)}): ${
                           report.priorNetIncomeMinor !== null
                             ? formatMinorMoney(
                                 report.priorNetIncomeMinor,
@@ -323,7 +395,7 @@ export function IncomeStatementTab({
                               )
                             : "—"
                         }`
-                      : `${report.dateFrom} → ${report.dateTo}`
+                      : `${formatDisplayDate(report.dateFrom, dateFormat)} → ${formatDisplayDate(report.dateTo, dateFormat)}`
                   }
                 />
 
@@ -331,9 +403,9 @@ export function IncomeStatementTab({
                   label="Net Margin"
                   value={netMargin?.label ?? "—"}
                   valueClassName={
-                    privacyMode || netMargin?.pct === null
+                    privacyMode || !netMargin || netMargin.pct === null
                       ? "text-ink"
-                      : (netMargin?.pct ?? 0) >= 0
+                      : netMargin.pct >= 0
                         ? "text-accent"
                         : "text-negative"
                   }

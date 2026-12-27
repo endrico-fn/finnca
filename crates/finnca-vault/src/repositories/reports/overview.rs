@@ -2,14 +2,18 @@
 
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 
-use chrono::{Datelike, Months, NaiveDate, TimeDelta};
 use finnca_core::{
     AccountType, FinncaError, FxRatePreference, compute_delta_pct, compute_savings_rate_pct,
     fiscal_year_start_date,
 };
+use jiff::civil::Date;
 use rusqlite::Connection;
 
 use crate::settings::load_settings;
+use crate::time::{
+    checked_add_days, checked_add_months, checked_sub_months, date_from_ymd, last_day_of_month,
+    parse_date,
+};
 
 use super::super::{load_active_fx_graph, lookup_currency};
 use super::statements::earliest_non_draft_date;
@@ -17,11 +21,11 @@ use super::{
     CashflowPoint, CashflowSeries, NetWorthPoint, NetWorthSeries, OverviewMetrics,
     TOP_EXPENSE_PATHS_LIMIT, TimeRange, build_breakdown_items, checked_add_i64, checked_neg_i64,
     checked_sub_i64, compute_asset_liability_snapshot, compute_prior_period,
-    convert_amount_or_track, convert_posting_to_base, last_day_of_month, load_liquidity_accounts,
-    load_postings_in_range, parse_naive_date, resolve_as_of_date, sum_income_expense_range,
+    convert_amount_or_track, convert_posting_historical, load_liquidity_accounts,
+    load_postings_in_range, resolve_as_of_date, sum_income_expense_range,
 };
 
-/// Computes executive overview metrics as of `as_of_date` (defaults to today UTC).
+/// Computes executive overview metrics as of `as_of_date` (defaults to today's local date).
 ///
 /// # Errors
 ///
@@ -44,7 +48,7 @@ pub fn get_overview_metrics_for_range(
     as_of_date: Option<&str>,
 ) -> Result<OverviewMetrics, FinncaError> {
     let as_of = resolve_as_of_date(as_of_date)?;
-    let as_of_naive = parse_naive_date(&as_of)?;
+    let as_of_naive = parse_date(&as_of)?;
     let settings = load_settings(conn)?;
     let base_meta = lookup_currency(conn, &settings.base_currency)?;
     let graph = load_active_fx_graph(conn)?;
@@ -151,7 +155,7 @@ pub fn get_overview_metrics_for_range(
 
 fn resolve_overview_range_windows(
     range: TimeRange,
-    as_of_naive: NaiveDate,
+    as_of_naive: Date,
     as_of_str: &str,
     earliest_date: Option<&str>,
     fiscal_year_start_month: u8,
@@ -180,7 +184,7 @@ fn resolve_overview_range_windows(
         earliest_date.unwrap_or(as_of_str),
         fiscal_year_start_month,
     )?;
-    let start_str = start_naive.format("%Y-%m-%d").to_string();
+    let start_str = start_naive.to_string();
     let (pf, pt) = compute_prior_period(&start_str, as_of_str)?;
     Ok((start_str, pt.clone(), Some(pf), Some(pt)))
 }
@@ -189,30 +193,29 @@ fn resolve_overview_period_dates(
     as_of_date: Option<&str>,
 ) -> Result<(String, String, String, String, String), FinncaError> {
     let as_of = resolve_as_of_date(as_of_date)?;
-    let as_of_naive = parse_naive_date(&as_of)?;
+    let as_of_naive = parse_date(&as_of)?;
     let month_start = format!("{:04}-{:02}-01", as_of_naive.year(), as_of_naive.month());
     let prev_month_end_naive =
-        parse_naive_date(&month_start)?
-            .pred_opt()
-            .ok_or_else(|| FinncaError::StorageError {
+        parse_date(&month_start)?
+            .yesterday()
+            .map_err(|_| FinncaError::StorageError {
                 message: format!("date underflow before '{month_start}'"),
             })?;
-    let prev_month_end = prev_month_end_naive.format("%Y-%m-%d").to_string();
+    let prev_month_end = prev_month_end_naive.to_string();
     let prev_month_start = format!(
         "{:04}-{:02}-01",
         prev_month_end_naive.year(),
         prev_month_end_naive.month()
     );
     let prev_elapsed_day = as_of_naive.day().min(prev_month_end_naive.day());
-    let prev_mtd_end = NaiveDate::from_ymd_opt(
+    let prev_mtd_end = Date::new(
         prev_month_end_naive.year(),
         prev_month_end_naive.month(),
         prev_elapsed_day,
     )
-    .ok_or_else(|| FinncaError::StorageError {
+    .map_err(|_| FinncaError::StorageError {
         message: "invalid prior elapsed date".to_string(),
     })?
-    .format("%Y-%m-%d")
     .to_string();
     Ok((
         as_of,
@@ -223,7 +226,7 @@ fn resolve_overview_period_dates(
     ))
 }
 
-/// Computes net worth time series for `range` ending at `as_of_date` (defaults to today UTC).
+/// Computes net worth time series for `range` ending at `as_of_date` (defaults to today's local date).
 ///
 /// # Errors
 ///
@@ -234,7 +237,7 @@ pub fn get_net_worth_series(
     as_of_date: Option<&str>,
 ) -> Result<NetWorthSeries, FinncaError> {
     let as_of = resolve_as_of_date(as_of_date)?;
-    let end_naive = parse_naive_date(&as_of)?;
+    let end_naive = parse_date(&as_of)?;
     let settings = load_settings(conn)?;
     let base_meta = lookup_currency(conn, &settings.base_currency)?;
     let graph = load_active_fx_graph(conn)?;
@@ -346,7 +349,7 @@ pub fn get_cashflow_series(
     as_of_date: Option<&str>,
 ) -> Result<CashflowSeries, FinncaError> {
     let as_of = resolve_as_of_date(as_of_date)?;
-    let end_naive = parse_naive_date(&as_of)?;
+    let end_naive = parse_date(&as_of)?;
     let settings = load_settings(conn)?;
     let base_meta = lookup_currency(conn, &settings.base_currency)?;
     let graph = load_active_fx_graph(conn)?;
@@ -380,13 +383,7 @@ pub fn get_cashflow_series(
         if !matches!(row.account_type, AccountType::Income | AccountType::Expense) {
             continue;
         }
-        let Some(converted) = convert_posting_to_base(
-            row,
-            &base_meta,
-            &graph,
-            FxRatePreference::Average,
-            &mut missing_fx,
-        )?
+        let Some(converted) = convert_posting_historical(row, &base_meta, &graph, &mut missing_fx)?
         else {
             continue;
         };
@@ -432,39 +429,37 @@ pub fn get_cashflow_series(
 
 fn resolve_series_start_date(
     range: TimeRange,
-    end_naive: NaiveDate,
+    end_naive: Date,
     as_of: &str,
     earliest_date: &str,
     fiscal_year_start_month: u8,
-) -> Result<NaiveDate, FinncaError> {
-    let earliest_naive = parse_naive_date(earliest_date)?;
+) -> Result<Date, FinncaError> {
+    let earliest_naive = parse_date(earliest_date)?;
     let raw_start = match range {
-        TimeRange::OneMonth => end_naive
-            .checked_sub_months(Months::new(1))
-            .ok_or_else(|| FinncaError::StorageError {
+        TimeRange::OneMonth => {
+            checked_sub_months(end_naive, 1).ok_or_else(|| FinncaError::StorageError {
                 message: "date underflow computing 1M start".to_string(),
-            })?,
-        TimeRange::ThreeMonths => {
-            end_naive
-                .checked_sub_months(Months::new(3))
-                .ok_or_else(|| FinncaError::StorageError {
-                    message: "date underflow computing 3M start".to_string(),
-                })?
+            })?
         }
-        TimeRange::SixMonths => end_naive
-            .checked_sub_months(Months::new(6))
-            .ok_or_else(|| FinncaError::StorageError {
+        TimeRange::ThreeMonths => {
+            checked_sub_months(end_naive, 3).ok_or_else(|| FinncaError::StorageError {
+                message: "date underflow computing 3M start".to_string(),
+            })?
+        }
+        TimeRange::SixMonths => {
+            checked_sub_months(end_naive, 6).ok_or_else(|| FinncaError::StorageError {
                 message: "date underflow computing 6M start".to_string(),
-            })?,
+            })?
+        }
         TimeRange::YearToDate => {
             let fy = fiscal_year_start_date(as_of, fiscal_year_start_month)?;
-            parse_naive_date(&fy)?
+            parse_date(&fy)?
         }
-        TimeRange::OneYear => end_naive
-            .checked_sub_months(Months::new(12))
-            .ok_or_else(|| FinncaError::StorageError {
+        TimeRange::OneYear => {
+            checked_sub_months(end_naive, 12).ok_or_else(|| FinncaError::StorageError {
                 message: "date underflow computing 1Y start".to_string(),
-            })?,
+            })?
+        }
         TimeRange::All => earliest_naive,
     };
     Ok(raw_start.min(end_naive))
@@ -472,16 +467,16 @@ fn resolve_series_start_date(
 
 fn build_net_worth_bucket_dates(
     range: TimeRange,
-    start_naive: NaiveDate,
-    end_naive: NaiveDate,
+    start_naive: Date,
+    end_naive: Date,
 ) -> Result<Vec<String>, FinncaError> {
     let mut dates = Vec::new();
     match range {
         TimeRange::OneMonth => {
             let mut cur = start_naive;
             while cur <= end_naive {
-                dates.push(cur.format("%Y-%m-%d").to_string());
-                let Some(next) = cur.succ_opt() else {
+                dates.push(cur.to_string());
+                let Ok(next) = cur.tomorrow() else {
                     break;
                 };
                 cur = next;
@@ -490,40 +485,42 @@ fn build_net_worth_bucket_dates(
         TimeRange::ThreeMonths => {
             let mut cur = start_naive;
             while cur < end_naive {
-                dates.push(cur.format("%Y-%m-%d").to_string());
-                let Some(next) = cur.checked_add_signed(TimeDelta::days(7)) else {
+                dates.push(cur.to_string());
+                let Some(next) = checked_add_days(cur, 7) else {
                     break;
                 };
                 cur = next;
             }
-            dates.push(end_naive.format("%Y-%m-%d").to_string());
+            dates.push(end_naive.to_string());
         }
         TimeRange::SixMonths | TimeRange::YearToDate | TimeRange::OneYear | TimeRange::All => {
             if start_naive < end_naive {
-                dates.push(start_naive.format("%Y-%m-%d").to_string());
+                dates.push(start_naive.to_string());
             }
-            let mut cursor_month =
-                NaiveDate::from_ymd_opt(start_naive.year(), start_naive.month(), 1).ok_or_else(
-                    || FinncaError::StorageError {
-                        message: "failed to construct bucket start month".to_string(),
-                    },
-                )?;
-            let end_month = NaiveDate::from_ymd_opt(end_naive.year(), end_naive.month(), 1)
-                .ok_or_else(|| FinncaError::StorageError {
-                    message: "failed to construct bucket end month".to_string(),
-                })?;
+            let mut cursor_month = date_from_ymd(
+                start_naive.year(),
+                start_naive.month(),
+                1,
+                "failed to construct bucket start month",
+            )?;
+            let end_month = date_from_ymd(
+                end_naive.year(),
+                end_naive.month(),
+                1,
+                "failed to construct bucket end month",
+            )?;
 
             while cursor_month <= end_month {
                 let month_end = last_day_of_month(cursor_month.year(), cursor_month.month())?;
                 if month_end > start_naive && month_end < end_naive {
-                    dates.push(month_end.format("%Y-%m-%d").to_string());
+                    dates.push(month_end.to_string());
                 }
-                let Some(next_month) = cursor_month.checked_add_months(Months::new(1)) else {
+                let Some(next_month) = checked_add_months(cursor_month, 1) else {
                     break;
                 };
                 cursor_month = next_month;
             }
-            dates.push(end_naive.format("%Y-%m-%d").to_string());
+            dates.push(end_naive.to_string());
         }
     }
     dates.dedup();
@@ -532,65 +529,62 @@ fn build_net_worth_bucket_dates(
 
 fn resolve_cashflow_buckets(
     range: TimeRange,
-    end_naive: NaiveDate,
+    end_naive: Date,
     as_of: &str,
     earliest_date: &str,
     fiscal_year_start_month: u8,
 ) -> Result<(String, Vec<String>, bool), FinncaError> {
     if range == TimeRange::OneMonth {
-        let start = end_naive
-            .checked_sub_months(Months::new(1))
-            .ok_or_else(|| FinncaError::StorageError {
-                message: "date underflow computing 1M cashflow start".to_string(),
-            })?;
+        let start = checked_sub_months(end_naive, 1).ok_or_else(|| FinncaError::StorageError {
+            message: "date underflow computing 1M cashflow start".to_string(),
+        })?;
         let mut keys = Vec::new();
         let mut cur = start;
         while cur <= end_naive {
-            keys.push(cur.format("%Y-%m-%d").to_string());
-            let Some(next) = cur.succ_opt() else {
+            keys.push(cur.to_string());
+            let Ok(next) = cur.tomorrow() else {
                 break;
             };
             cur = next;
         }
-        return Ok((start.format("%Y-%m-%d").to_string(), keys, true));
+        return Ok((start.to_string(), keys, true));
     }
 
-    let end_month =
-        NaiveDate::from_ymd_opt(end_naive.year(), end_naive.month(), 1).ok_or_else(|| {
-            FinncaError::StorageError {
-                message: "failed to construct cashflow end month".to_string(),
-            }
-        })?;
+    let end_month = date_from_ymd(
+        end_naive.year(),
+        end_naive.month(),
+        1,
+        "failed to construct cashflow end month",
+    )?;
 
     let start_month = match range {
         TimeRange::ThreeMonths => {
-            end_month
-                .checked_sub_months(Months::new(2))
-                .ok_or_else(|| FinncaError::StorageError {
-                    message: "date underflow computing 3M cashflow start".to_string(),
-                })?
+            checked_sub_months(end_month, 2).ok_or_else(|| FinncaError::StorageError {
+                message: "date underflow computing 3M cashflow start".to_string(),
+            })?
         }
-        TimeRange::SixMonths => end_month
-            .checked_sub_months(Months::new(5))
-            .ok_or_else(|| FinncaError::StorageError {
+        TimeRange::SixMonths => {
+            checked_sub_months(end_month, 5).ok_or_else(|| FinncaError::StorageError {
                 message: "date underflow computing 6M cashflow start".to_string(),
-            })?,
-        TimeRange::OneYear => end_month
-            .checked_sub_months(Months::new(11))
-            .ok_or_else(|| FinncaError::StorageError {
+            })?
+        }
+        TimeRange::OneYear => {
+            checked_sub_months(end_month, 11).ok_or_else(|| FinncaError::StorageError {
                 message: "date underflow computing 1Y cashflow start".to_string(),
-            })?,
+            })?
+        }
         TimeRange::YearToDate => {
             let fy = fiscal_year_start_date(as_of, fiscal_year_start_month)?;
-            parse_naive_date(&fy)?
+            parse_date(&fy)?
         }
         TimeRange::All => {
-            let earliest = parse_naive_date(earliest_date)?;
-            NaiveDate::from_ymd_opt(earliest.year(), earliest.month(), 1).ok_or_else(|| {
-                FinncaError::StorageError {
-                    message: "failed to construct cashflow earliest month".to_string(),
-                }
-            })?
+            let earliest = parse_date(earliest_date)?;
+            date_from_ymd(
+                earliest.year(),
+                earliest.month(),
+                1,
+                "failed to construct cashflow earliest month",
+            )?
         }
         TimeRange::OneMonth => end_month,
     };
@@ -600,11 +594,11 @@ fn resolve_cashflow_buckets(
     let mut cur = effective_start;
     while cur <= end_month {
         keys.push(format!("{:04}-{:02}", cur.year(), cur.month()));
-        let Some(next) = cur.checked_add_months(Months::new(1)) else {
+        let Some(next) = checked_add_months(cur, 1) else {
             break;
         };
         cur = next;
     }
 
-    Ok((effective_start.format("%Y-%m-%d").to_string(), keys, false))
+    Ok((effective_start.to_string(), keys, false))
 }

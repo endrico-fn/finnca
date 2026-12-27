@@ -84,8 +84,10 @@ impl WindowStateTracker {
             if generation.load(Ordering::SeqCst) != next_gen {
                 return;
             }
-            if let Some(snapshot) = snapshot_window_state(&window, &state_file) {
+            if let Some((maximized, fallback_snapshot)) = capture_window_metrics(&window) {
                 let _ = tokio::task::spawn_blocking(move || {
+                    let snapshot =
+                        resolve_snapshot_with_disk(maximized, fallback_snapshot, &state_file);
                     let _ = persist_window_state(&state_file, &snapshot);
                 })
                 .await;
@@ -263,24 +265,12 @@ pub fn apply_startup_window_geometry(window: &WebviewWindow, state_file: &Path) 
     }
 }
 
-fn snapshot_window_state(
-    window: &WebviewWindow,
-    state_file: &Path,
-) -> Option<PersistedWindowState> {
+fn capture_window_metrics(window: &WebviewWindow) -> Option<(bool, PersistedWindowState)> {
     if matches!(window.is_minimized(), Ok(true)) {
         return None;
     }
 
     let maximized = window.is_maximized().unwrap_or(false);
-    if maximized
-        && let Some(mut previous) = load_window_state(state_file)
-        && previous.width > 0
-        && previous.height > 0
-    {
-        previous.maximized = true;
-        return Some(previous);
-    }
-
     let phys_pos = window.outer_position().ok()?;
     let phys_size = window.inner_size().ok()?;
     if phys_size.width == 0 || phys_size.height == 0 {
@@ -294,20 +284,40 @@ fn snapshot_window_state(
         return None;
     }
 
-    Some(PersistedWindowState {
-        x: round_f64_to_i32(f64::from(phys_pos.x) / scale),
-        y: round_f64_to_i32(f64::from(phys_pos.y) / scale),
-        width,
-        height,
+    Some((
         maximized,
-    })
+        PersistedWindowState {
+            x: round_f64_to_i32(f64::from(phys_pos.x) / scale),
+            y: round_f64_to_i32(f64::from(phys_pos.y) / scale),
+            width,
+            height,
+            maximized,
+        },
+    ))
+}
+
+fn resolve_snapshot_with_disk(
+    maximized: bool,
+    fallback: PersistedWindowState,
+    state_file: &Path,
+) -> PersistedWindowState {
+    if maximized
+        && let Some(mut previous) = load_window_state(state_file)
+        && previous.width > 0
+        && previous.height > 0
+    {
+        previous.maximized = true;
+        return previous;
+    }
+    fallback
 }
 
 /// Persists `window`'s current logical geometry and maximized state to `state_file`.
 ///
 /// Minimized or zero-sized windows are ignored so degenerate geometry is never persisted.
 pub fn save_window_state(window: &WebviewWindow, state_file: &Path) {
-    if let Some(snapshot) = snapshot_window_state(window, state_file) {
+    if let Some((maximized, fallback)) = capture_window_metrics(window) {
+        let snapshot = resolve_snapshot_with_disk(maximized, fallback, state_file);
         let _ = persist_window_state(state_file, &snapshot);
     }
 }

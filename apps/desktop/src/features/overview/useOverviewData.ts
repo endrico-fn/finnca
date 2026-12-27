@@ -5,9 +5,9 @@ import { fxExposureQueryKey } from "@/features/currencies";
 import { LEDGER_QUERY_KEY } from "@/features/ledger/queryKeys";
 import { budgetsQueryKey, PLANNING_QUERY_KEY, scheduledQueryKey } from "@/features/planning";
 import { useVaultSettings } from "@/hooks/useVaultQueries";
+import { expectOk } from "@/lib/api";
 import { type CurrencyDef, commands, type TimeRange } from "@/lib/bindings";
 import { currenciesCatalogQueryKey, fetchCurrenciesFromIpc } from "@/lib/currencies";
-import { formatFinncaError } from "@/lib/format";
 import { queryClient } from "@/lib/queryClient";
 import { REPORTS_QUERY_KEY } from "@/lib/queryKeys";
 import { useSessionStore } from "@/stores/sessionStore";
@@ -39,6 +39,7 @@ export function useOverviewData(
 ) {
   const session = useSessionStore((state) => state.session);
   const privacyMode = useUiStore((state) => state.privacyMode);
+  const dateFormat = useUiStore((state) => state.dateFormat);
   const pushToast = useUiStore((state) => state.pushToast);
 
   const vaultId = session?.vaultId;
@@ -49,87 +50,48 @@ export function useOverviewData(
   const metricsQuery = useQuery({
     queryKey: overviewMetricsQueryKey(vaultId, range, null),
     placeholderData: keepPreviousData,
-    queryFn: async () => {
-      const result = await commands.getOverviewMetricsForRange(range, null);
-      if (result.status === "error") {
-        throw new Error(formatFinncaError(result.error));
-      }
-      return result.data;
-    },
+    queryFn: async () => expectOk(await commands.getOverviewMetricsForRange(range, null)),
   });
 
   const netWorthQuery = useQuery({
     queryKey: netWorthSeriesQueryKey(vaultId, range, null),
     placeholderData: keepPreviousData,
-    queryFn: async () => {
-      const result = await commands.getNetWorthSeries(range, null);
-      if (result.status === "error") {
-        throw new Error(formatFinncaError(result.error));
-      }
-      return result.data;
-    },
+    queryFn: async () => expectOk(await commands.getNetWorthSeries(range, null)),
   });
 
   const cashflowQuery = useQuery({
     queryKey: cashflowSeriesQueryKey(vaultId, range, null),
     placeholderData: keepPreviousData,
-    queryFn: async () => {
-      const result = await commands.getCashflowSeries(range, null);
-      if (result.status === "error") {
-        throw new Error(formatFinncaError(result.error));
-      }
-      return result.data;
-    },
+    queryFn: async () => expectOk(await commands.getCashflowSeries(range, null)),
   });
 
   const scheduledQuery = useQuery({
     queryKey: scheduledQueryKey(vaultId, null),
-    queryFn: async () => {
-      const result = await commands.listScheduled(null);
-      if (result.status === "error") {
-        throw new Error(formatFinncaError(result.error));
-      }
-      return result.data;
-    },
+    queryFn: async () => expectOk(await commands.listScheduled(null)),
   });
 
   const budgetsQuery = useQuery({
     queryKey: budgetsQueryKey(vaultId, null),
     enabled: controlTab === "budgets" && cockpitMode !== "charts",
-    queryFn: async () => {
-      const result = await commands.listBudgets(null);
-      if (result.status === "error") {
-        throw new Error(formatFinncaError(result.error));
-      }
-      return result.data;
-    },
+    queryFn: async () => expectOk(await commands.listBudgets(null)),
   });
 
   const recentEntriesQuery = useQuery({
     queryKey: overviewRecentEntriesQueryKey(vaultId, RECENT_ENTRIES_LIMIT),
     enabled: activityTab === "recent" && cockpitMode !== "charts",
-    queryFn: async () => {
-      const result = await commands.queryEntries({
-        limit: RECENT_ENTRIES_LIMIT,
-        offset: 0,
-      });
-      if (result.status === "error") {
-        throw new Error(formatFinncaError(result.error));
-      }
-      return result.data.items;
-    },
+    queryFn: async () =>
+      expectOk(
+        await commands.queryEntries({
+          limit: RECENT_ENTRIES_LIMIT,
+          offset: 0,
+        }),
+      ).items,
   });
 
   const fxExposureQuery = useQuery({
     queryKey: fxExposureQueryKey(vaultId),
     enabled: activityTab === "fx" && cockpitMode !== "charts",
-    queryFn: async () => {
-      const result = await commands.getFxExposure();
-      if (result.status === "error") {
-        throw new Error(formatFinncaError(result.error));
-      }
-      return result.data.items;
-    },
+    queryFn: async () => expectOk(await commands.getFxExposure()).items,
   });
 
   const currenciesQuery = useQuery({
@@ -138,13 +100,8 @@ export function useOverviewData(
   });
 
   const postScheduledMutation = useMutation({
-    mutationFn: async (scheduledId: string) => {
-      const result = await commands.postScheduledNow(scheduledId, null);
-      if (result.status === "error") {
-        throw new Error(formatFinncaError(result.error));
-      }
-      return result.data;
-    },
+    mutationFn: async (scheduledId: string) =>
+      expectOk(await commands.postScheduledNow(scheduledId, null)),
     onMutate: (scheduledId) => setPendingPostScheduledId(scheduledId),
     onSettled: () => setPendingPostScheduledId(null),
     onSuccess: async (entry) => {
@@ -215,6 +172,12 @@ export function useOverviewData(
     cashflowSeries?.missingFxCurrencies,
   ]);
 
+  const isInitialLoading =
+    !metricsQuery.isError &&
+    !netWorthQuery.isError &&
+    !cashflowQuery.isError &&
+    (!metrics || !netWorthSeries || !cashflowSeries);
+
   const hasEmptyVault = useMemo(() => {
     if (!metrics || !netWorthSeries || !cashflowSeries) {
       return false;
@@ -231,8 +194,9 @@ export function useOverviewData(
   }, [metrics, netWorthSeries, cashflowSeries]);
 
   const netWorthOption = useMemo(
-    () => buildNetWorthChartOption(netWorthSeries, baseExponent, baseSymbol, privacyMode),
-    [netWorthSeries, baseExponent, baseSymbol, privacyMode],
+    () =>
+      buildNetWorthChartOption(netWorthSeries, baseExponent, baseSymbol, privacyMode, dateFormat),
+    [netWorthSeries, baseExponent, baseSymbol, privacyMode, dateFormat],
   );
 
   const cashflowOption = useMemo(
@@ -267,6 +231,7 @@ export function useOverviewData(
     baseExponent,
     baseCurrency,
     missingFxCurrencies,
+    isInitialLoading,
     hasEmptyVault,
     netWorthOption,
     cashflowOption,

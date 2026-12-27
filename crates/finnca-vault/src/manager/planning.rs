@@ -116,7 +116,7 @@ impl VaultManager {
         repositories::planning::run_auto_post_due_scheduled(conn, as_of_date)
     }
 
-    /// Counts active scheduled entries due on or before `as_of_date` (defaults to today UTC).
+    /// Counts active scheduled entries due on or before `as_of_date` (defaults to today's local date).
     ///
     /// # Errors
     ///
@@ -126,7 +126,7 @@ impl VaultManager {
         let resolved = as_of_date
             .map(str::trim)
             .filter(|s| !s.is_empty())
-            .map_or_else(|| Utc::now().format("%Y-%m-%d").to_string(), str::to_string);
+            .map_or_else(today_local_iso, str::to_string);
         repositories::planning::count_due_scheduled(conn, &resolved)
     }
 }

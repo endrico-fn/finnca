@@ -220,6 +220,7 @@ export function RecordFxRateModal({
                     onValueChange={setFromCurrency}
                     placeholder="Select source..."
                     invalid={Boolean(pairError)}
+                    ariaDescribedBy={pairError ? "fx-pair-error" : undefined}
                   />
                 </div>
 
@@ -246,10 +247,11 @@ export function RecordFxRateModal({
                     onValueChange={setToCurrency}
                     placeholder="Select target..."
                     invalid={Boolean(pairError)}
+                    ariaDescribedBy={pairError ? "fx-pair-error" : undefined}
                   />
                 </div>
               </div>
-              <FieldError>{pairError}</FieldError>
+              <FieldError id="fx-pair-error">{pairError}</FieldError>
             </div>
 
             <div className="space-y-1.5">
@@ -269,11 +271,12 @@ export function RecordFxRateModal({
                 onChange={(event) => setRateDecimal(event.target.value)}
                 placeholder="16000.00"
                 invalid={Boolean(rateError)}
+                aria-describedby={rateError ? "fx-rate-error" : undefined}
               />
               {reciprocalPreview && !rateError && (
                 <p className="font-mono text-label text-ink-muted">{reciprocalPreview}</p>
               )}
-              <FieldError>{rateError}</FieldError>
+              <FieldError id="fx-rate-error">{rateError}</FieldError>
             </div>
 
             <div className="grid grid-cols-2 gap-3">
@@ -308,9 +311,10 @@ export function RecordFxRateModal({
                   value={observedAt}
                   onValueChange={setObservedAt}
                   invalid={Boolean(dateError)}
+                  ariaDescribedBy={dateError ? "fx-date-error" : undefined}
                   containerClassName="w-full"
                 />
-                <FieldError>{dateError}</FieldError>
+                <FieldError id="fx-date-error">{dateError}</FieldError>
               </div>
             </div>
           </DialogBody>

@@ -7,7 +7,7 @@ use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
 use super::tags::{ensure_tags_get_ids, load_tag_names_by_id};
-use super::{map_sqlite_error, normalize_optional};
+use super::{ensure_account_eligible, map_sqlite_error, normalize_optional};
 
 const MAX_RULE_REGEX_SIZE_BYTES: usize = 65_536;
 
@@ -300,22 +300,13 @@ fn ensure_target_account_valid(conn: &Connection, account_id: &str) -> Result<()
             id: account_id.to_string(),
         });
     };
-    if is_system != 0 {
-        return Err(FinncaError::InvalidAccountPath {
-            path,
-            reason: "system accounts cannot be rule targets".to_string(),
-        });
-    }
-    if is_placeholder != 0 {
-        return Err(FinncaError::InvalidAccountPath {
-            path,
-            reason: "placeholder group accounts cannot be rule targets".to_string(),
-        });
-    }
-    if is_archived != 0 {
-        return Err(FinncaError::AccountArchived { path });
-    }
-    Ok(())
+    ensure_account_eligible(
+        &path,
+        is_system != 0,
+        is_placeholder != 0,
+        is_archived != 0,
+        "rule targets",
+    )
 }
 
 fn load_rules_filtered(

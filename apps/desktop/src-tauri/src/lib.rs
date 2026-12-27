@@ -3,6 +3,8 @@
 pub mod commands;
 pub mod events;
 pub mod linux;
+pub mod logging;
+pub mod single_instance;
 pub mod state;
 pub mod suspend;
 pub mod window_state;
@@ -54,6 +56,7 @@ pub fn specta_builder() -> Builder<tauri::Wry> {
             commands::accounts::delete_account,
             commands::dialog::pick_open_file,
             commands::dialog::pick_save_file,
+            commands::dialog::pick_folder,
             commands::ledger::query_entries,
             commands::ledger::get_entry,
             commands::ledger::create_quick_entry,
@@ -104,7 +107,7 @@ pub fn specta_builder() -> Builder<tauri::Wry> {
             commands::portability::export_ledger,
             commands::portability::export_ledger_range,
             commands::portability::export_encrypted_backup,
-            commands::portability::export_text_file,
+            commands::portability::export_report_file,
         ])
         .events(collect_events![
             events::VaultLocked,
@@ -139,21 +142,36 @@ pub fn run() {
     }
 
     tauri::Builder::default()
+        .plugin(single_instance::build_single_instance_plugin())
+        .plugin(logging::build_log_plugin())
         .invoke_handler(builder.invoke_handler())
         .setup(move |app| {
-            let paths = VaultPaths::resolve_os()
-                .map_err(|err| format!("failed to resolve OS storage directories: {err}"))?;
+            log::info!("Finnca {} starting", env!("CARGO_PKG_VERSION"));
+
+            let paths = VaultPaths::resolve_os().map_err(|err| {
+                let message = format!("failed to resolve OS storage directories: {err}");
+                log::error!("{message}");
+                message
+            })?;
+            log::debug!("Use config directory: {}", paths.config_dir.display());
 
             if let Ok(legacy_dir) = app.path().app_data_dir()
                 && legacy_dir != paths.config_dir
             {
                 paths
                     .migrate_legacy_registry_if_needed(&legacy_dir)
-                    .map_err(|err| format!("failed to migrate legacy vault registry: {err}"))?;
+                    .map_err(|err| {
+                        let message = format!("failed to migrate legacy vault registry: {err}");
+                        log::error!("{message}");
+                        message
+                    })?;
             }
 
-            let state = AppState::with_paths(paths.clone())
-                .map_err(|err| format!("failed to initialize vault manager: {err}"))?;
+            let state = AppState::with_paths(paths.clone()).map_err(|err| {
+                let message = format!("failed to initialize vault manager: {err}");
+                log::error!("{message}");
+                message
+            })?;
             let window_tracker = WindowStateTracker::new(paths.window_state_file());
             app.manage(state);
             app.manage(window_tracker);
@@ -248,6 +266,7 @@ mod tests {
         "deleteAccount",
         "pickOpenFile",
         "pickSaveFile",
+        "pickFolder",
         "queryEntries",
         "getEntry",
         "createQuickEntry",
@@ -285,7 +304,7 @@ mod tests {
         "executeImport",
         "exportLedger",
         "exportEncryptedBackup",
-        "exportTextFile",
+        "exportReportFile",
         "VaultCurrencyItem",
         "FxRateRecord",
         "FxExposureReport",
@@ -335,6 +354,10 @@ mod tests {
                 generated.contains(expected),
                 "expected '{expected}' in generated bindings.ts"
             );
+        }
+
+        if std::env::var_os("FINNCA_UPDATE_BINDINGS").is_some() {
+            fs::write(committed_path, &generated)?;
         }
 
         let committed = fs::read_to_string(committed_path)?;

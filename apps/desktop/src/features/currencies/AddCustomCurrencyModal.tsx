@@ -155,8 +155,9 @@ export function AddCustomCurrencyModal({ open, onOpenChange }: AddCustomCurrency
                   placeholder="BTC"
                   maxLength={10}
                   invalid={Boolean(codeError)}
+                  aria-describedby={codeError ? "custom-ccy-code-error" : undefined}
                 />
-                <FieldError>{codeError}</FieldError>
+                <FieldError id="custom-ccy-code-error">{codeError}</FieldError>
               </div>
 
               <div className="space-y-1.5">
@@ -171,8 +172,9 @@ export function AddCustomCurrencyModal({ open, onOpenChange }: AddCustomCurrency
                   placeholder="₿"
                   maxLength={12}
                   invalid={Boolean(symbolError)}
+                  aria-describedby={symbolError ? "custom-ccy-symbol-error" : undefined}
                 />
-                <FieldError>{symbolError}</FieldError>
+                <FieldError id="custom-ccy-symbol-error">{symbolError}</FieldError>
               </div>
             </div>
 
@@ -186,8 +188,9 @@ export function AddCustomCurrencyModal({ open, onOpenChange }: AddCustomCurrency
                 onChange={(event) => setName(event.target.value)}
                 placeholder="Bitcoin"
                 invalid={Boolean(nameError)}
+                aria-describedby={nameError ? "custom-ccy-name-error" : undefined}
               />
-              <FieldError>{nameError}</FieldError>
+              <FieldError id="custom-ccy-name-error">{nameError}</FieldError>
             </div>
 
             <div className="space-y-1.5">

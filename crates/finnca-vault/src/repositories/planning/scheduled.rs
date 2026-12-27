@@ -1,24 +1,27 @@
 //! Recurring scheduled entry templates, anchored recurrence rules, and due posting.
 
-use chrono::{Datelike, Months, NaiveDate, TimeDelta, Utc};
 use finnca_core::{
     AccountType, FinncaError, QuickEntryKind, evaluate_expression, parse_decimal_to_minor,
     validate_iso_date, validate_safe_js_minor,
 };
+use jiff::civil::Date;
 use rusqlite::{Connection, OptionalExtension, TransactionBehavior, params};
 use rust_decimal::Decimal;
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
 use crate::settings::load_settings;
+use crate::time::{
+    checked_add_days, checked_add_months, days_between, last_day_of_month, parse_date, utc_now_iso,
+};
 
 use super::super::audit::record_audit_event;
 use super::super::ledger::{
     CreateQuickEntryInput, LedgerEntryDetail, create_quick_entry_in_tx, get_entry,
 };
 use super::super::{
-    last_day_of_month, lookup_currency, map_sqlite_error, normalize_optional, parse_count_u32,
-    parse_naive_date, resolve_as_of_date,
+    ensure_account_eligible, lookup_currency, map_sqlite_error, normalize_optional,
+    parse_count_u32, resolve_as_of_date,
 };
 
 /// Recurrence cadence for scheduled journal entry templates.
@@ -154,7 +157,7 @@ pub fn list_scheduled(
     as_of_date: Option<&str>,
 ) -> Result<Vec<ScheduledEntryItem>, FinncaError> {
     let as_of_str = resolve_as_of_date(as_of_date)?;
-    let as_of_naive = parse_naive_date(&as_of_str)?;
+    let as_of_naive = parse_date(&as_of_str)?;
     let rows = load_stored_scheduled(conn, None)?;
     Ok(rows
         .into_iter()
@@ -373,10 +376,9 @@ pub fn post_scheduled_now(
             created
         };
 
-        let current_due = parse_naive_date(&stored.next_due_date)?;
-        let next_due = advance_due_date(current_due, stored.frequency, stored.anchor_day)?
-            .format("%Y-%m-%d")
-            .to_string();
+        let current_due = parse_date(&stored.next_due_date)?;
+        let next_due =
+            advance_due_date(current_due, stored.frequency, stored.anchor_day)?.to_string();
         let next_active = stored.is_active
             && stored
                 .end_date
@@ -427,27 +429,43 @@ pub fn run_auto_post_due_scheduled(
             match post_scheduled_now(conn, &id, None) {
                 Ok(entry) => posted.push(entry),
                 Err(err) => {
+                    let err_text = err.to_string();
+                    let already_logged_same_failure: bool = conn
+                        .query_row(
+                            "SELECT EXISTS(
+                                 SELECT 1 FROM scheduled_occurrences
+                                 WHERE scheduled_entry_id = ?1
+                                   AND due_date = ?2
+                                   AND status = 'Failed'
+                                   AND error_message = ?3
+                             )",
+                            params![id, current.next_due_date, err_text],
+                            |row| row.get(0),
+                        )
+                        .unwrap_or(false);
                     record_scheduled_occurrence(
                         conn,
                         &id,
                         &current.next_due_date,
                         None,
                         "Failed",
-                        Some(&err.to_string()),
+                        Some(&err_text),
                     )?;
-                    record_audit_event(
-                        conn,
-                        "scheduled.post_failed",
-                        "scheduled_entry",
-                        &id,
-                        &format!(
-                            "Failed to post scheduled entry '{id}' for {}: {err}",
-                            current.next_due_date
-                        ),
-                        None,
-                        None,
-                        Some(&err.to_string()),
-                    )?;
+                    if !already_logged_same_failure {
+                        record_audit_event(
+                            conn,
+                            "scheduled.post_failed",
+                            "scheduled_entry",
+                            &id,
+                            &format!(
+                                "Failed to post scheduled entry '{id}' for {}: {err_text}",
+                                current.next_due_date
+                            ),
+                            None,
+                            None,
+                            Some(&err_text),
+                        )?;
+                    }
                     break;
                 }
             }
@@ -477,10 +495,9 @@ pub fn skip_scheduled(
                 message: format!("Scheduled entry not found: {scheduled_id}"),
             })?;
 
-        let current_due = parse_naive_date(&stored.next_due_date)?;
-        let next_due = advance_due_date(current_due, stored.frequency, stored.anchor_day)?
-            .format("%Y-%m-%d")
-            .to_string();
+        let current_due = parse_date(&stored.next_due_date)?;
+        let next_due =
+            advance_due_date(current_due, stored.frequency, stored.anchor_day)?.to_string();
         let next_active = stored.is_active
             && stored
                 .end_date
@@ -652,21 +669,13 @@ fn ensure_user_account_active(
             id: account_id.to_string(),
         });
     };
-    if is_system != 0 {
-        return Err(FinncaError::InvalidAccountPath {
-            path,
-            reason: "system accounts cannot be used in scheduled templates".to_string(),
-        });
-    }
-    if is_placeholder != 0 {
-        return Err(FinncaError::InvalidAccountPath {
-            path,
-            reason: "placeholder group accounts cannot be used in scheduled templates".to_string(),
-        });
-    }
-    if is_archived != 0 {
-        return Err(FinncaError::AccountArchived { path });
-    }
+    ensure_account_eligible(
+        &path,
+        is_system != 0,
+        is_placeholder != 0,
+        is_archived != 0,
+        "used in scheduled templates",
+    )?;
     Ok(ScheduledAccountInfo {
         path,
         account_type: AccountType::from_str_db(&type_raw)?,
@@ -761,7 +770,7 @@ fn load_single_scheduled_item(
     as_of_date: Option<&str>,
 ) -> Result<ScheduledEntryItem, FinncaError> {
     let as_of_str = resolve_as_of_date(as_of_date)?;
-    let as_of_naive = parse_naive_date(&as_of_str)?;
+    let as_of_naive = parse_date(&as_of_str)?;
     let row = load_stored_scheduled(conn, Some(scheduled_id))?
         .into_iter()
         .next()
@@ -771,9 +780,9 @@ fn load_single_scheduled_item(
     Ok(build_scheduled_item(row, as_of_naive))
 }
 
-fn build_scheduled_item(row: StoredScheduledRow, as_of_naive: NaiveDate) -> ScheduledEntryItem {
+fn build_scheduled_item(row: StoredScheduledRow, as_of_naive: Date) -> ScheduledEntryItem {
     let days_until_due =
-        parse_naive_date(&row.next_due_date).map_or(0, |due| (due - as_of_naive).num_days());
+        parse_date(&row.next_due_date).map_or(0, |due| days_between(as_of_naive, due));
     let is_overdue = row.is_active && days_until_due < 0;
     let is_due_today = row.is_active && days_until_due == 0;
 
@@ -819,7 +828,7 @@ fn record_scheduled_occurrence(
             entry_id,
             status,
             error_message,
-            Utc::now().to_rfc3339(),
+            utc_now_iso(),
         ],
     )
     .map_err(|err| map_sqlite_error("failed to record scheduled occurrence", &err))?;
@@ -827,14 +836,14 @@ fn record_scheduled_occurrence(
 }
 
 fn advance_due_date(
-    date: NaiveDate,
+    date: Date,
     frequency: RecurrenceFrequency,
     anchor_day: Option<u8>,
-) -> Result<NaiveDate, FinncaError> {
+) -> Result<Date, FinncaError> {
     let next = match frequency {
-        RecurrenceFrequency::Daily => date.checked_add_signed(TimeDelta::days(1)),
-        RecurrenceFrequency::Weekly => date.checked_add_signed(TimeDelta::days(7)),
-        RecurrenceFrequency::BiWeekly => date.checked_add_signed(TimeDelta::days(14)),
+        RecurrenceFrequency::Daily => checked_add_days(date, 1),
+        RecurrenceFrequency::Weekly => checked_add_days(date, 7),
+        RecurrenceFrequency::BiWeekly => checked_add_days(date, 14),
         RecurrenceFrequency::Monthly => advance_months_anchored(date, 1, anchor_day),
         RecurrenceFrequency::Quarterly => advance_months_anchored(date, 3, anchor_day),
         RecurrenceFrequency::Yearly => advance_months_anchored(date, 12, anchor_day),
@@ -844,16 +853,12 @@ fn advance_due_date(
     })
 }
 
-fn advance_months_anchored(
-    date: NaiveDate,
-    months: u32,
-    anchor_day: Option<u8>,
-) -> Option<NaiveDate> {
-    let advanced = date.checked_add_months(Months::new(months))?;
+fn advance_months_anchored(date: Date, months: u32, anchor_day: Option<u8>) -> Option<Date> {
+    let advanced = checked_add_months(date, i64::from(months))?;
     let Some(anchor) = anchor_day.filter(|d| (1..=31).contains(d)) else {
         return Some(advanced);
     };
     let month_end = last_day_of_month(advanced.year(), advanced.month()).ok()?;
-    let target_day = u32::from(anchor).min(month_end.day());
-    NaiveDate::from_ymd_opt(advanced.year(), advanced.month(), target_day)
+    let target_day = i8::try_from(anchor).ok()?.min(month_end.day());
+    Date::new(advanced.year(), advanced.month(), target_day).ok()
 }

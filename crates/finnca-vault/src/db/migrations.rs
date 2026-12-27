@@ -4,7 +4,7 @@ use finnca_core::{AccountType, FinncaError, iso4217_catalog};
 use rusqlite::{Connection, OptionalExtension, TransactionBehavior, params};
 
 /// Current `finnca-vault` schema version stored in `PRAGMA user_version`.
-pub const CURRENT_SCHEMA_VERSION: u32 = 6;
+pub const CURRENT_SCHEMA_VERSION: u32 = 7;
 
 const V1_SCHEMA_DDL: &str = r"
 CREATE TABLE IF NOT EXISTS vault_meta (
@@ -178,6 +178,9 @@ pub fn apply_migrations(conn: &mut Connection) -> Result<u32, FinncaError> {
     }
     if current_version < 6 {
         apply_v6_migration(&tx)?;
+    }
+    if current_version < 7 {
+        apply_v7_migration(&tx)?;
     }
 
     tx.execute_batch(&format!("PRAGMA user_version = {CURRENT_SCHEMA_VERSION};"))
@@ -595,6 +598,23 @@ const V6_SCHEMA_OBJECTS_DDL: &str = r"
         END;
         ";
 
+fn apply_v7_migration(tx: &rusqlite::Transaction<'_>) -> Result<(), FinncaError> {
+    tx.execute_batch(
+        "CREATE INDEX IF NOT EXISTS idx_postings_currency
+             ON postings(currency_code);
+         CREATE INDEX IF NOT EXISTS idx_entries_date_created
+             ON journal_entries(entry_date DESC, created_at DESC, id DESC);
+         CREATE INDEX IF NOT EXISTS idx_rules_target_account
+             ON automation_rules(target_account_id);
+         CREATE INDEX IF NOT EXISTS idx_fx_rates_source
+             ON fx_rates(source);
+         DROP INDEX IF EXISTS idx_postings_entry;",
+    )
+    .map_err(|err| FinncaError::StorageError {
+        message: format!("failed to apply v7 performance index migration: {err}"),
+    })
+}
+
 fn ensure_column_exists(
     tx: &rusqlite::Transaction<'_>,
     table: &str,
@@ -672,7 +692,7 @@ fn deduplicate_case_insensitive_tags(tx: &rusqlite::Transaction<'_>) -> Result<(
                 .map_err(|err| FinncaError::StorageError {
                     message: format!("failed to remove duplicate tag bindings: {err}"),
                 })?;
-            rewrite_rule_tag_references(tx, canon_id, &id)?;
+            crate::repositories::tags::rewrite_rule_tag_refs(tx, &id, Some(canon_id))?;
             tx.execute("DELETE FROM tags WHERE id = ?1", params![id])
                 .map_err(|err| FinncaError::StorageError {
                     message: format!("failed to remove duplicate tag row: {err}"),
@@ -689,67 +709,6 @@ fn deduplicate_case_insensitive_tags(tx: &rusqlite::Transaction<'_>) -> Result<(
             }
             canonical.insert(key, id);
         }
-    }
-
-    Ok(())
-}
-
-fn rewrite_rule_tag_references(
-    tx: &rusqlite::Transaction<'_>,
-    canonical_tag_id: &str,
-    removed_tag_id: &str,
-) -> Result<(), FinncaError> {
-    let rows = {
-        let mut stmt = tx
-            .prepare("SELECT id, tag_ids_json FROM automation_rules")
-            .map_err(|err| FinncaError::StorageError {
-                message: format!("failed to prepare rule tag rewrite: {err}"),
-            })?;
-        let mapped = stmt
-            .query_map([], |row| {
-                Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?))
-            })
-            .map_err(|err| FinncaError::StorageError {
-                message: format!("failed to query rule tag references: {err}"),
-            })?;
-        let mut collected = Vec::new();
-        for item in mapped {
-            collected.push(item.map_err(|err| FinncaError::StorageError {
-                message: format!("failed to decode rule tag references: {err}"),
-            })?);
-        }
-        collected
-    };
-
-    for (rule_id, raw_json) in rows {
-        let Ok(original) = serde_json::from_str::<Vec<String>>(&raw_json) else {
-            continue;
-        };
-        let mut rewritten: Vec<String> = Vec::with_capacity(original.len());
-        for tag_id in &original {
-            let mapped = if tag_id == removed_tag_id {
-                canonical_tag_id.to_string()
-            } else {
-                tag_id.clone()
-            };
-            if !rewritten.contains(&mapped) {
-                rewritten.push(mapped);
-            }
-        }
-        if rewritten == original {
-            continue;
-        }
-        let payload =
-            serde_json::to_string(&rewritten).map_err(|err| FinncaError::StorageError {
-                message: format!("failed to serialize rewritten rule tags: {err}"),
-            })?;
-        tx.execute(
-            "UPDATE automation_rules SET tag_ids_json = ?1 WHERE id = ?2",
-            params![payload, rule_id],
-        )
-        .map_err(|err| FinncaError::StorageError {
-            message: format!("failed to rewrite rule tag references: {err}"),
-        })?;
     }
 
     Ok(())

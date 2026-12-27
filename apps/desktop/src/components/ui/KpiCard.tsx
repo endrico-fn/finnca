@@ -19,7 +19,12 @@ export function KpiCard({
   className,
 }: KpiCardProps) {
   return (
-    <div className={cn("rounded-xs border border-hairline bg-surface px-3.5 py-2.5", className)}>
+    <div
+      className={cn(
+        "rounded-xs border border-hairline bg-surface px-[var(--space-cell-x)] py-[var(--space-cell-y)]",
+        className,
+      )}
+    >
       <div className="flex items-center justify-between gap-2">
         <span className="font-mono text-caption uppercase tracking-[0.07em] text-ink-muted">
           {label}

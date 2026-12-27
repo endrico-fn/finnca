@@ -1,6 +1,6 @@
 //! Append-only vault audit log persistence and queries.
 
-use chrono::Utc;
+use crate::time::utc_now_iso;
 use finnca_core::FinncaError;
 use rusqlite::{Connection, params};
 use serde::{Deserialize, Serialize};
@@ -101,7 +101,7 @@ pub fn record_audit_event(
             message: format!("failed to serialize audit after snapshot: {err}"),
         })?;
     let id = Uuid::now_v7().to_string();
-    let now_iso = Utc::now().to_rfc3339();
+    let now_iso = utc_now_iso();
     conn.execute(
         "INSERT INTO audit_log
             (id, action, entity_type, entity_id, summary, before_json, after_json, reason, correlation_id, created_at)

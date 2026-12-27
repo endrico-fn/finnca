@@ -1,9 +1,8 @@
 import { PanelLeftClose, PanelLeftOpen } from "lucide-react";
-import { LayoutGroup, motion } from "motion/react";
 import { useState } from "react";
-import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/components/ui";
+import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui";
 import { cn } from "@/lib/cn";
-import { SPRING_PANEL } from "@/lib/motion";
+import { modifierGlyph } from "@/lib/platform";
 import { useUiStore } from "@/stores/uiStore";
 import { SHELL_NAV_ITEMS, type ShellNavItem } from "./navigation";
 
@@ -34,18 +33,16 @@ function SidebarNavButton({ item, isActive, collapsed, onSelect }: SidebarNavBut
           aria-current={isActive ? "page" : undefined}
           onClick={onSelect}
           className={cn(
-            "group relative flex h-8 w-full items-center rounded-xs px-2.5 text-xs transition-colors duration-150 ease-[var(--ease-smooth)] cursor-pointer",
+            "group relative flex h-8 w-full items-center rounded-xs px-2.5 text-xs transition-colors duration-base ease-move cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-accent",
             isActive
               ? "bg-active font-medium text-ink"
               : "font-normal text-ink-secondary hover:bg-hover hover:text-ink",
           )}
         >
           {isActive && (
-            <motion.span
-              layoutId="sidebar-active-indicator"
-              transition={SPRING_PANEL}
+            <span
               aria-hidden="true"
-              className="absolute top-1.5 bottom-1.5 left-0 w-[2px] bg-accent"
+              className="absolute top-1.5 bottom-1.5 left-0 w-[2px] bg-accent transition-opacity duration-fast ease-move"
             />
           )}
 
@@ -53,7 +50,7 @@ function SidebarNavButton({ item, isActive, collapsed, onSelect }: SidebarNavBut
             aria-hidden="true"
             strokeWidth={1.5}
             className={cn(
-              "h-4 w-4 shrink-0 transition-colors duration-150 ease-[var(--ease-smooth)]",
+              "h-4 w-4 shrink-0 transition-colors duration-base ease-move",
               isActive ? "text-accent" : "text-ink-muted group-hover:text-ink-secondary",
             )}
           />
@@ -61,12 +58,12 @@ function SidebarNavButton({ item, isActive, collapsed, onSelect }: SidebarNavBut
           <span
             aria-hidden={collapsed}
             className={cn(
-              "ml-2.5 flex min-w-0 flex-1 items-center justify-between gap-2 overflow-hidden whitespace-nowrap transition-opacity duration-150 ease-[var(--ease-smooth)]",
+              "ml-2.5 flex min-w-0 flex-1 items-center justify-between gap-2 overflow-hidden whitespace-nowrap transition-opacity duration-base ease-move",
               collapsed ? "pointer-events-none opacity-0" : "opacity-100",
             )}
           >
             <span className="truncate">{item.label}</span>
-            <span className="shrink-0 font-mono text-caption tracking-wider text-ink-subtle tabular-nums">
+            <span className="shrink-0 font-mono text-caption tracking-wider text-ink-muted tabular-nums">
               G {item.chordKey}
             </span>
           </span>
@@ -100,86 +97,72 @@ export function Sidebar({ className }: SidebarProps) {
   const collapseLabel = sidebarCollapsed ? "Expand sidebar" : "Collapse sidebar";
 
   return (
-    <TooltipProvider>
-      <LayoutGroup id="finnca-sidebar-nav">
-        <aside
-          aria-label="Workspace sidebar"
-          className={cn(
-            "relative flex shrink-0 flex-col justify-between overflow-hidden border-r border-hairline bg-surface select-none transition-[width] duration-200 ease-[var(--ease-smooth)]",
-            sidebarCollapsed
-              ? "w-[var(--spacing-sidebar-collapsed)]"
-              : "w-[var(--spacing-sidebar)]",
-            className,
-          )}
+    <aside
+      aria-label="Workspace sidebar"
+      className={cn(
+        "relative flex shrink-0 flex-col justify-between overflow-hidden border-r border-hairline bg-surface select-none",
+        sidebarCollapsed ? "w-[var(--spacing-sidebar-collapsed)]" : "w-[var(--spacing-sidebar)]",
+        className,
+      )}
+    >
+      <nav aria-label="Primary navigation" className="flex flex-col gap-0.5 p-2">
+        {primaryItems.map((item) => (
+          <SidebarNavButton
+            key={item.route}
+            item={item}
+            isActive={activeRoute === item.route}
+            collapsed={sidebarCollapsed}
+            onSelect={() => handleSelectRoute(item.route)}
+          />
+        ))}
+      </nav>
+
+      <div className="flex flex-col gap-0.5 border-t border-hairline p-2">
+        {footerItems.map((item) => (
+          <SidebarNavButton
+            key={item.route}
+            item={item}
+            isActive={activeRoute === item.route}
+            collapsed={sidebarCollapsed}
+            onSelect={() => handleSelectRoute(item.route)}
+          />
+        ))}
+
+        <Tooltip
+          open={sidebarCollapsed && collapseTooltipOpen}
+          onOpenChange={(next) => setCollapseTooltipOpen(sidebarCollapsed ? next : false)}
         >
-          <nav aria-label="Primary navigation" className="flex flex-col gap-0.5 p-2">
-            {primaryItems.map((item) => (
-              <SidebarNavButton
-                key={item.route}
-                item={item}
-                isActive={activeRoute === item.route}
-                collapsed={sidebarCollapsed}
-                onSelect={() => handleSelectRoute(item.route)}
-              />
-            ))}
-          </nav>
-
-          <div className="flex flex-col gap-0.5 border-t border-hairline p-2">
-            {footerItems.map((item) => (
-              <SidebarNavButton
-                key={item.route}
-                item={item}
-                isActive={activeRoute === item.route}
-                collapsed={sidebarCollapsed}
-                onSelect={() => handleSelectRoute(item.route)}
-              />
-            ))}
-
-            <Tooltip
-              open={sidebarCollapsed && collapseTooltipOpen}
-              onOpenChange={(next) => setCollapseTooltipOpen(sidebarCollapsed ? next : false)}
+          <TooltipTrigger asChild>
+            <button
+              type="button"
+              aria-label={collapseLabel}
+              onClick={toggleSidebar}
+              className="flex h-8 w-full items-center overflow-hidden rounded-xs px-2.5 text-xs text-ink-muted transition-colors duration-base ease-move hover:bg-hover hover:text-ink cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-accent"
             >
-              <TooltipTrigger asChild>
-                <button
-                  type="button"
-                  aria-label={collapseLabel}
-                  onClick={toggleSidebar}
-                  className="flex h-8 w-full items-center overflow-hidden rounded-xs px-2.5 text-xs text-ink-muted transition-colors duration-150 ease-[var(--ease-smooth)] hover:bg-hover hover:text-ink cursor-pointer"
-                >
-                  {sidebarCollapsed ? (
-                    <PanelLeftOpen
-                      aria-hidden="true"
-                      strokeWidth={1.5}
-                      className="h-4 w-4 shrink-0"
-                    />
-                  ) : (
-                    <PanelLeftClose
-                      aria-hidden="true"
-                      strokeWidth={1.5}
-                      className="h-4 w-4 shrink-0"
-                    />
-                  )}
-                  <span
-                    aria-hidden={sidebarCollapsed}
-                    className={cn(
-                      "ml-2.5 flex min-w-0 flex-1 items-center justify-between gap-2 overflow-hidden whitespace-nowrap transition-opacity duration-150 ease-[var(--ease-smooth)]",
-                      sidebarCollapsed ? "pointer-events-none opacity-0" : "opacity-100",
-                    )}
-                  >
-                    <span className="truncate">Collapse Rail</span>
-                    <span className="shrink-0 font-mono text-caption tracking-wider text-ink-subtle tabular-nums">
-                      ^B
-                    </span>
-                  </span>
-                </button>
-              </TooltipTrigger>
-              <TooltipContent side="right" shortcut={["Ctrl", "B"]}>
-                {collapseLabel}
-              </TooltipContent>
-            </Tooltip>
-          </div>
-        </aside>
-      </LayoutGroup>
-    </TooltipProvider>
+              {sidebarCollapsed ? (
+                <PanelLeftOpen aria-hidden="true" strokeWidth={1.5} className="h-4 w-4 shrink-0" />
+              ) : (
+                <PanelLeftClose aria-hidden="true" strokeWidth={1.5} className="h-4 w-4 shrink-0" />
+              )}
+              <span
+                aria-hidden={sidebarCollapsed}
+                className={cn(
+                  "ml-2.5 flex min-w-0 flex-1 items-center justify-between gap-2 overflow-hidden whitespace-nowrap transition-opacity duration-base ease-move",
+                  sidebarCollapsed ? "pointer-events-none opacity-0" : "opacity-100",
+                )}
+              >
+                <span className="truncate">Collapse Rail</span>
+                <span className="shrink-0 font-mono text-caption tracking-wider text-ink-muted tabular-nums">
+                  {modifierGlyph()}B
+                </span>
+              </span>
+            </button>
+          </TooltipTrigger>
+          <TooltipContent side="right" shortcut={["Ctrl", "B"]}>
+            {collapseLabel}
+          </TooltipContent>
+        </Tooltip>
+      </div>
+    </aside>
   );
 }

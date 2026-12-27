@@ -14,10 +14,11 @@ import {
   PanelBody,
   PanelHeader,
 } from "@/components/ui";
+import { expectOk } from "@/lib/api";
 import { type BudgetProgressItem, type BudgetStatus, commands } from "@/lib/bindings";
 import { cn } from "@/lib/cn";
 import { formatDisplayDate, formatPercentageValue, getTodayIsoDate } from "@/lib/dates";
-import { formatFinncaError, formatMinorMoney } from "@/lib/format";
+import { formatMinorMoney } from "@/lib/format";
 import { queryClient } from "@/lib/queryClient";
 import { useUiStore } from "@/stores/uiStore";
 import { shiftBudgetPeriodDate } from "./planningCalendar";
@@ -64,10 +65,7 @@ export function BudgetsTabPanel({
 
   const deleteBudgetMutation = useMutation({
     mutationFn: async (budgetId: string) => {
-      const result = await commands.deleteBudget(budgetId);
-      if (result.status === "error") {
-        throw new Error(formatFinncaError(result.error));
-      }
+      expectOk(await commands.deleteBudget(budgetId));
     },
     onMutate: (budgetId) => setPendingDeleteBudgetId(budgetId),
     onSettled: () => setPendingDeleteBudgetId(null),
@@ -95,9 +93,10 @@ export function BudgetsTabPanel({
     let nearLimit = 0;
     let exceeded = 0;
     for (const budget of budgets) {
-      if (budget.isActive) {
-        active += 1;
+      if (!budget.isActive) {
+        continue;
       }
+      active += 1;
       if (budget.status === "OnTrack") {
         onTrack += 1;
       } else if (budget.status === "NearLimit") {
@@ -303,8 +302,11 @@ export function BudgetsTabPanel({
                     </div>
                     <div className="h-1.5 w-full overflow-hidden rounded-xs bg-canvas">
                       <div
-                        className={cn("h-full rounded-none transition-all", statusMeta.barClass)}
-                        style={{ width: `${privacyMode ? 40 : widthPct}%` }}
+                        className={cn(
+                          "h-full origin-left rounded-none transition-transform duration-slow ease-enter",
+                          statusMeta.barClass,
+                        )}
+                        style={{ transform: `scaleX(${(privacyMode ? 40 : widthPct) / 100})` }}
                       />
                     </div>
                   </div>

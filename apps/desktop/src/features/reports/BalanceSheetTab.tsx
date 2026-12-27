@@ -56,9 +56,10 @@ export function BalanceSheetTab({
   const totalEquityAllMinor = report
     ? report.totalLiabilitiesAndEquityMinor - report.totalLiabilitiesMinor
     : 0;
-  const debtToAsset = report
-    ? computeShareRatio(report.totalLiabilitiesMinor, report.totalAssetsMinor, privacyMode)
-    : null;
+  const debtToAsset =
+    report && report.totalAssetsMinor > 0
+      ? computeShareRatio(report.totalLiabilitiesMinor, report.totalAssetsMinor, privacyMode)
+      : null;
 
   return (
     <div className="flex min-h-0 flex-1 flex-col gap-[var(--space-section-gap)]">
@@ -94,8 +95,8 @@ export function BalanceSheetTab({
               )}
               valueClassName="text-warning"
               subtitle={
-                debtToAsset?.label !== "—"
-                  ? `Debt-to-Asset ${debtToAsset?.label}`
+                debtToAsset && debtToAsset.label !== "—"
+                  ? `Debt-to-Asset ${debtToAsset.label}`
                   : `${report.liabilityLines.length} obligations`
               }
             />
@@ -225,7 +226,11 @@ export function BalanceSheetTab({
                       ))}
                       {filteredEquityLines.length === 0 &&
                         normalizedSearch.length > 0 &&
-                        !"retained earnings translation".includes(normalizedSearch) && (
+                        !"retained earnings virtual".includes(normalizedSearch) &&
+                        !"current period net income".includes(normalizedSearch) &&
+                        !"currency translation adjustment unrealized fx".includes(
+                          normalizedSearch,
+                        ) && (
                           <tr>
                             <td colSpan={2} className="px-4 py-4 text-center text-ink-muted">
                               No equity lines match your filter.

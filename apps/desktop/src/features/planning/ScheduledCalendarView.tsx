@@ -16,6 +16,9 @@ import {
   Panel,
   PanelBody,
   PanelHeader,
+  Tooltip,
+  TooltipContent,
+  TooltipTrigger,
 } from "@/components/ui";
 import type { CurrencyDef, ScheduledEntryItem } from "@/lib/bindings";
 import { cn } from "@/lib/cn";
@@ -232,7 +235,7 @@ export function ScheduledCalendarView({
                   onClick={() => setSelectedDate(cell.date)}
                   aria-pressed={isSelected}
                   className={cn(
-                    "flex min-h-0 cursor-pointer flex-col items-stretch justify-between overflow-hidden p-1.5 text-left transition-colors",
+                    "flex min-h-0 cursor-pointer flex-col items-stretch justify-between overflow-hidden p-1.5 text-left transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-accent",
                     cell.inMonth
                       ? "bg-surface/40 hover:bg-hover/55"
                       : "bg-canvas/70 opacity-45 hover:opacity-75",
@@ -247,7 +250,7 @@ export function ScheduledCalendarView({
                           ? "bg-accent text-ink-inverse font-semibold"
                           : cell.inMonth
                             ? "text-ink-secondary"
-                            : "text-ink-subtle",
+                            : "text-ink-muted",
                       )}
                     >
                       {cell.dayOfMonth}
@@ -270,17 +273,22 @@ export function ScheduledCalendarView({
                               ? "border-positive-border bg-positive-subtle text-positive"
                               : "border-accent-border bg-accent-subtle text-accent";
                       return (
-                        <div
-                          key={`${occ.schedule.id}-${occ.occurrenceDate}`}
-                          className={cn(
-                            "truncate rounded-xs border px-1 py-0.5 font-mono text-micro leading-tight",
-                            toneClass,
-                            occ.isProjected && "opacity-75",
-                          )}
-                          title={`${occ.schedule.title} (${occ.isProjected ? "Projected" : "Due"})`}
-                        >
-                          {occ.schedule.title}
-                        </div>
+                        <Tooltip key={`${occ.schedule.id}-${occ.occurrenceDate}`}>
+                          <TooltipTrigger asChild>
+                            <div
+                              className={cn(
+                                "truncate rounded-xs border px-1 py-0.5 font-mono text-micro leading-tight",
+                                toneClass,
+                                occ.isProjected && "opacity-75",
+                              )}
+                            >
+                              {occ.schedule.title}
+                            </div>
+                          </TooltipTrigger>
+                          <TooltipContent>
+                            {`${occ.schedule.title} (${occ.isProjected ? "Projected" : "Due"})`}
+                          </TooltipContent>
+                        </Tooltip>
                       );
                     })}
                     {cell.occurrences.length > 2 && (

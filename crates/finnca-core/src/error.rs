@@ -6,7 +6,8 @@ use crate::accounting::QuickEntryKind;
 use crate::accounts::AccountType;
 
 /// Unified error type returned across Finnca core logic, vault operations, and IPC boundaries.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, specta::Type, thiserror::Error)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, thiserror::Error)]
+#[cfg_attr(feature = "specta", derive(specta::Type))]
 #[serde(tag = "code", content = "details")]
 pub enum FinncaError {
     /// Operation requires an unlocked vault session.
@@ -165,10 +166,12 @@ pub enum FinncaError {
 mod tests {
     use super::FinncaError;
 
+    #[cfg(feature = "specta")]
     fn assert_specta_type<T: specta::Type>() {}
 
     #[test]
     fn finnca_error_implements_specta_and_display() {
+        #[cfg(feature = "specta")]
         assert_specta_type::<FinncaError>();
 
         let locked = FinncaError::VaultLocked;

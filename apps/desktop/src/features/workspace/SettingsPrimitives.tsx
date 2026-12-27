@@ -57,7 +57,7 @@ export function SegmentedRadioGroup<T extends string>({
           <label
             key={option.value}
             className={cn(
-              "flex cursor-pointer flex-col items-start rounded-xs border px-2.5 py-2 text-left transition-colors duration-100",
+              "flex cursor-pointer flex-col items-start rounded-xs border px-2.5 py-2 text-left transition-colors duration-fast has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-accent",
               checked
                 ? "border-accent bg-accent-subtle text-ink"
                 : "border-hairline-strong bg-canvas text-ink-secondary hover:border-ink-subtle hover:bg-hover hover:text-ink",
@@ -88,9 +88,10 @@ export interface SettingsSaveBarProps {
   isDirty: boolean;
   isSaving: boolean;
   error: string | null;
+  dirtySummary?: string;
 }
 
-export function SettingsSaveBar({ isDirty, isSaving, error }: SettingsSaveBarProps) {
+export function SettingsSaveBar({ isDirty, isSaving, error, dirtySummary }: SettingsSaveBarProps) {
   return (
     <div className="space-y-[var(--space-field-gap)]">
       {error && (
@@ -101,7 +102,8 @@ export function SettingsSaveBar({ isDirty, isSaving, error }: SettingsSaveBarPro
 
       <div className="flex items-center justify-between gap-3 rounded-xs border border-hairline bg-surface px-[var(--space-cell-x)] py-[var(--space-cell-y)]">
         <span className="font-mono text-label text-ink-muted">
-          {isDirty ? "Unsaved configuration changes pending" : "All vault settings synced"}
+          {dirtySummary ??
+            (isDirty ? "Unsaved configuration changes pending" : "All vault settings synced")}
         </span>
         <Button
           type="submit"

@@ -1,8 +1,5 @@
-import { type FormEvent, useEffect, useMemo, useState } from "react";
 import {
-  AccountPathPicker,
   Button,
-  Combobox,
   DateInput,
   Dialog,
   DialogBody,
@@ -19,31 +16,17 @@ import {
   SelectItem,
   SelectTrigger,
   SelectValue,
-  Tabs,
-  TabsList,
-  TabsTrigger,
-  TagInput,
   ToggleSwitch,
 } from "@/components/ui";
-import { QUICK_ENTRY_KIND_ACCOUNT_TYPES } from "@/features/ledger/QuickInputBar";
-import { TAGS_QUERY_KEY } from "@/features/ledger/queryKeys";
-import { useAmountExpression } from "@/hooks/useAmountExpression";
-import {
-  type AccountListItem,
-  type CurrencyDef,
-  commands,
-  type QuickEntryKind,
-  type RecurrenceFrequency,
-  type ScheduledEntryItem,
-  type TagItem,
+import type {
+  AccountListItem,
+  CurrencyDef,
+  RecurrenceFrequency,
+  ScheduledEntryItem,
+  TagItem,
 } from "@/lib/bindings";
-import { cn } from "@/lib/cn";
-import { toCurrencyComboboxOptions } from "@/lib/currencies";
-import { getTodayIsoDate, isValidIsoDate } from "@/lib/dates";
-import { formatFinncaError } from "@/lib/format";
-import { queryClient } from "@/lib/queryClient";
-import { useUiStore } from "@/stores/uiStore";
-import { PLANNING_QUERY_KEY } from "./queryKeys";
+import { ScheduledTemplateSection } from "./ScheduledTemplateSection";
+import { useScheduledForm } from "./useScheduledForm";
 
 export interface ScheduledModalProps {
   open: boolean;
@@ -77,228 +60,28 @@ export function ScheduledModal({
   baseCurrency,
   onSaved,
 }: ScheduledModalProps) {
-  const pushToast = useUiStore((state) => state.pushToast);
-
-  const [title, setTitle] = useState("");
-  const [frequency, setFrequency] = useState<RecurrenceFrequency>("Monthly");
-  const [nextDueDate, setNextDueDate] = useState(getTodayIsoDate);
-  const [anchorDayText, setAnchorDayText] = useState("");
-  const [endDate, setEndDate] = useState("");
-  const [kind, setKind] = useState<QuickEntryKind>("Expense");
-  const [payee, setPayee] = useState("");
-  const [description, setDescription] = useState("");
-  const [fromAccountId, setFromAccountId] = useState("");
-  const [toAccountId, setToAccountId] = useState("");
-  const [amountExpression, setAmountExpression] = useState("");
-  const [currencyOverride, setCurrencyOverride] = useState<string | null>(null);
-  const [entryTags, setEntryTags] = useState<string[]>([]);
-  const [autoPost, setAutoPost] = useState(false);
-  const [isActive, setIsActive] = useState(true);
-  const [formError, setFormError] = useState<string | null>(null);
-  const [isSubmitting, setIsSubmitting] = useState(false);
-
-  const accountsById = useMemo(() => {
-    const map = new Map<string, AccountListItem>();
-    for (const account of accounts) {
-      map.set(account.id, account);
-    }
-    return map;
-  }, [accounts]);
-
-  const currencyByCode = useMemo(() => {
-    const map = new Map<string, CurrencyDef>();
-    for (const currency of currencies) {
-      map.set(currency.code, currency);
-    }
-    return map;
-  }, [currencies]);
-
-  const currencyOptions = useMemo(() => toCurrencyComboboxOptions(currencies), [currencies]);
-
-  useEffect(() => {
-    if (!open) {
-      return;
-    }
-    if (editingScheduled) {
-      setTitle(editingScheduled.title);
-      setFrequency(editingScheduled.frequency);
-      setNextDueDate(editingScheduled.nextDueDate);
-      setAnchorDayText(
-        editingScheduled.anchorDay !== null ? String(editingScheduled.anchorDay) : "",
-      );
-      setEndDate(editingScheduled.endDate ?? "");
-      setKind(editingScheduled.template.kind);
-      setPayee(editingScheduled.template.payee);
-      setDescription(editingScheduled.template.description);
-      setFromAccountId(editingScheduled.template.fromAccountId);
-      setToAccountId(editingScheduled.template.toAccountId);
-      setAmountExpression(editingScheduled.template.amountExpression);
-      setCurrencyOverride(editingScheduled.template.currencyCode ?? null);
-      setEntryTags(editingScheduled.template.tags);
-      setAutoPost(editingScheduled.autoPost);
-      setIsActive(editingScheduled.isActive);
-    } else {
-      setTitle("");
-      setFrequency("Monthly");
-      setNextDueDate(initialNextDueDate ?? getTodayIsoDate());
-      setAnchorDayText("");
-      setEndDate("");
-      setKind("Expense");
-      setPayee("");
-      setDescription("");
-      setFromAccountId("");
-      setToAccountId("");
-      setAmountExpression("");
-      setCurrencyOverride(null);
-      setEntryTags([]);
-      setAutoPost(false);
-      setIsActive(true);
-    }
-    setFormError(null);
-  }, [open, editingScheduled, initialNextDueDate]);
-
-  const fromAccount = fromAccountId ? accountsById.get(fromAccountId) : undefined;
-  const toAccount = toAccountId ? accountsById.get(toAccountId) : undefined;
-  const fromCurrencyCode = fromAccount?.currencyCode ?? null;
-  const toCurrencyCode = toAccount?.currencyCode ?? null;
-  const hasCurrencyMismatch =
-    fromCurrencyCode !== null && toCurrencyCode !== null && fromCurrencyCode !== toCurrencyCode;
-  const lockedCurrencyCode = hasCurrencyMismatch
-    ? fromCurrencyCode
-    : (fromCurrencyCode ?? toCurrencyCode);
-  const isCurrencyLocked = lockedCurrencyCode !== null;
-  const resolvedCurrencyCode = lockedCurrencyCode ?? currencyOverride ?? baseCurrency;
-  const currencyMismatchMessage = hasCurrencyMismatch
-    ? `Scheduled entries require matching account currencies (${fromCurrencyCode} ≠ ${toCurrencyCode}).`
-    : null;
-  const resolvedCurrency = currencyByCode.get(resolvedCurrencyCode);
-  const resolvedExponent = resolvedCurrency?.exponent ?? 2;
-  const resolvedSymbol = resolvedCurrency?.symbol ?? resolvedCurrencyCode;
-
-  const [evalPreview] = useAmountExpression(amountExpression, resolvedExponent, resolvedSymbol, {
-    enabled: open,
-    evaluatePlainDecimals: false,
+  const form = useScheduledForm({
+    open,
+    onOpenChange,
+    editingScheduled,
+    initialNextDueDate,
+    accounts,
+    currencies,
+    baseCurrency,
+    onSaved,
   });
-
-  const handleKindChange = (nextKindValue: string) => {
-    const nextKind = nextKindValue as QuickEntryKind;
-    setKind(nextKind);
-    setFormError(null);
-
-    const allowed = QUICK_ENTRY_KIND_ACCOUNT_TYPES[nextKind];
-    if (fromAccount && !allowed.from.includes(fromAccount.accountType)) {
-      setFromAccountId("");
-      setCurrencyOverride(null);
-    }
-    if (toAccount && !allowed.to.includes(toAccount.accountType)) {
-      setToAccountId("");
-      setCurrencyOverride(null);
-    }
-  };
-
-  const handleSubmit = async (event: FormEvent<HTMLFormElement>) => {
-    event.preventDefault();
-    const trimmedTitle = title.trim();
-    const trimmedDueDate = nextDueDate.trim();
-    const trimmedAmount = amountExpression.trim();
-
-    if (trimmedTitle.length === 0) {
-      setFormError("Schedule title is required.");
-      return;
-    }
-    if (!isValidIsoDate(trimmedDueDate)) {
-      setFormError("Next due date must be a valid YYYY-MM-DD calendar date.");
-      return;
-    }
-    if (!fromAccountId || !toAccountId) {
-      setFormError("Select both From and To accounts.");
-      return;
-    }
-    if (fromAccountId === toAccountId) {
-      setFormError("From and To accounts must be different.");
-      return;
-    }
-    if (currencyMismatchMessage) {
-      setFormError(currencyMismatchMessage);
-      return;
-    }
-    if (trimmedAmount.length === 0) {
-      setFormError("Enter a positive amount or arithmetic expression.");
-      return;
-    }
-    const trimmedEndDate = endDate.trim();
-    if (trimmedEndDate.length > 0) {
-      if (!isValidIsoDate(trimmedEndDate)) {
-        setFormError("End date must be a valid YYYY-MM-DD calendar date.");
-        return;
-      }
-      if (trimmedEndDate < trimmedDueDate) {
-        setFormError("End date cannot be earlier than the next due date.");
-        return;
-      }
-    }
-    const supportsAnchorDay =
-      frequency === "Monthly" || frequency === "Quarterly" || frequency === "Yearly";
-    let parsedAnchorDay: number | null = null;
-    if (supportsAnchorDay && anchorDayText.trim().length > 0) {
-      const parsed = Number(anchorDayText.trim());
-      if (!Number.isInteger(parsed) || parsed < 1 || parsed > 31) {
-        setFormError("Anchor day must be an integer between 1 and 31.");
-        return;
-      }
-      parsedAnchorDay = parsed;
-    }
-
-    setFormError(null);
-    setIsSubmitting(true);
-    try {
-      const result = await commands.upsertScheduled({
-        id: editingScheduled?.id ?? null,
-        title: trimmedTitle,
-        frequency,
-        nextDueDate: trimmedDueDate,
-        template: {
-          kind,
-          payee: payee.trim(),
-          description: description.trim(),
-          fromAccountId,
-          toAccountId,
-          amountExpression: trimmedAmount,
-          currencyCode: resolvedCurrencyCode,
-          tags: entryTags,
-        },
-        autoPost,
-        isActive,
-        anchorDay: parsedAnchorDay,
-        endDate: trimmedEndDate.length > 0 ? trimmedEndDate : null,
-      });
-
-      if (result.status === "error") {
-        setFormError(formatFinncaError(result.error));
-        return;
-      }
-
-      await Promise.all([
-        queryClient.invalidateQueries({ queryKey: PLANNING_QUERY_KEY }),
-        queryClient.invalidateQueries({ queryKey: TAGS_QUERY_KEY }),
-      ]);
-
-      pushToast({
-        tone: "positive",
-        title: editingScheduled ? "Schedule updated" : "Schedule created",
-        description: `${result.data.title} · Next due ${result.data.nextDueDate}`,
-      });
-
-      onSaved?.(result.data);
-      onOpenChange(false);
-    } catch (error) {
-      setFormError(error instanceof Error ? error.message : "Failed to save scheduled entry.");
-    } finally {
-      setIsSubmitting(false);
-    }
-  };
-
-  const kindTypes = QUICK_ENTRY_KIND_ACCOUNT_TYPES[kind];
+  const {
+    title,
+    frequency,
+    nextDueDate,
+    anchorDayText,
+    endDate,
+    isSubmitting,
+    formError,
+    supportsAnchorDay,
+    currencyMismatchMessage,
+    hasCurrencyMismatch,
+  } = form;
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
@@ -313,7 +96,7 @@ export function ScheduledModal({
         </DialogHeader>
 
         <form
-          onSubmit={(event) => void handleSubmit(event)}
+          onSubmit={(event) => void form.handleSubmit(event)}
           noValidate
           className="flex min-h-0 flex-1 flex-col"
         >
@@ -327,8 +110,8 @@ export function ScheduledModal({
                   id="scheduled-title"
                   value={title}
                   onChange={(event) => {
-                    setTitle(event.target.value);
-                    setFormError(null);
+                    form.setTitle(event.target.value);
+                    form.clearFormError();
                   }}
                   placeholder="Office Lease / Cloud Retainer"
                   disabled={isSubmitting}
@@ -341,7 +124,7 @@ export function ScheduledModal({
                 </FieldLabel>
                 <Select
                   value={frequency}
-                  onValueChange={(value) => setFrequency(value as RecurrenceFrequency)}
+                  onValueChange={(value) => form.setFrequency(value as RecurrenceFrequency)}
                   disabled={isSubmitting}
                 >
                   <SelectTrigger id="scheduled-frequency" aria-label="Recurrence Frequency">
@@ -365,8 +148,8 @@ export function ScheduledModal({
                   id="scheduled-next-due"
                   value={nextDueDate}
                   onValueChange={(next) => {
-                    setNextDueDate(next);
-                    setFormError(null);
+                    form.setNextDueDate(next);
+                    form.clearFormError();
                   }}
                   placeholder="YYYY-MM-DD"
                   disabled={isSubmitting}
@@ -381,8 +164,8 @@ export function ScheduledModal({
                   id="scheduled-end-date"
                   value={endDate}
                   onValueChange={(next) => {
-                    setEndDate(next);
-                    setFormError(null);
+                    form.setEndDate(next);
+                    form.clearFormError();
                   }}
                   placeholder="YYYY-MM-DD (never ends if blank)"
                   disabled={isSubmitting}
@@ -401,180 +184,35 @@ export function ScheduledModal({
                   mono
                   value={anchorDayText}
                   onChange={(event) => {
-                    setAnchorDayText(event.target.value);
-                    setFormError(null);
+                    form.setAnchorDayText(event.target.value);
+                    form.clearFormError();
                   }}
                   placeholder={
-                    frequency === "Monthly" || frequency === "Quarterly" || frequency === "Yearly"
+                    supportsAnchorDay
                       ? "e.g. 31 (auto-clamps Feb/Apr)"
                       : "Not applicable for Daily / Weekly"
                   }
-                  disabled={
-                    isSubmitting ||
-                    (frequency !== "Monthly" && frequency !== "Quarterly" && frequency !== "Yearly")
-                  }
+                  disabled={isSubmitting || !supportsAnchorDay}
                 />
               </div>
             </div>
 
-            <div className="space-y-3 rounded-xs border border-hairline bg-canvas/60 p-3">
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <span className="font-mono text-caption font-medium uppercase tracking-wider text-ink-muted">
-                  Entry Template
-                </span>
-                <Tabs value={kind} onValueChange={handleKindChange}>
-                  <TabsList variant="segmented" aria-label="Scheduled entry kind">
-                    <TabsTrigger value="Expense">Expense</TabsTrigger>
-                    <TabsTrigger value="Income">Income</TabsTrigger>
-                    <TabsTrigger value="Transfer">Transfer</TabsTrigger>
-                  </TabsList>
-                </Tabs>
-              </div>
-
-              <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-                <div className="space-y-1.5">
-                  <FieldLabel htmlFor="scheduled-from-account" required>
-                    From Account
-                  </FieldLabel>
-                  <AccountPathPicker
-                    id="scheduled-from-account"
-                    ariaLabel="Scheduled From Account"
-                    accounts={accounts}
-                    allowedTypes={kindTypes.from}
-                    excludeAccountIds={toAccountId ? [toAccountId] : undefined}
-                    value={fromAccountId}
-                    onValueChange={(nextId) => {
-                      const nextAcct = accountsById.get(nextId);
-                      setFromAccountId(nextId);
-                      if (nextAcct?.currencyCode) {
-                        setCurrencyOverride(null);
-                      }
-                      setFormError(null);
-                    }}
-                    placeholder="Select source account..."
-                    disabled={isSubmitting}
-                  />
-                </div>
-
-                <div className="space-y-1.5">
-                  <FieldLabel htmlFor="scheduled-to-account" required>
-                    To Account
-                  </FieldLabel>
-                  <AccountPathPicker
-                    id="scheduled-to-account"
-                    ariaLabel="Scheduled To Account"
-                    accounts={accounts}
-                    allowedTypes={kindTypes.to}
-                    excludeAccountIds={fromAccountId ? [fromAccountId] : undefined}
-                    value={toAccountId}
-                    onValueChange={(nextId) => {
-                      const nextAcct = accountsById.get(nextId);
-                      setToAccountId(nextId);
-                      if (nextAcct?.currencyCode) {
-                        setCurrencyOverride(null);
-                      }
-                      setFormError(null);
-                    }}
-                    placeholder="Select destination account..."
-                    disabled={isSubmitting}
-                  />
-                </div>
-              </div>
-
-              <FieldError>{currencyMismatchMessage}</FieldError>
-
-              <div className="grid grid-cols-1 gap-3 sm:grid-cols-12">
-                <div className="space-y-1.5 sm:col-span-4">
-                  <FieldLabel htmlFor="scheduled-payee">Payee</FieldLabel>
-                  <Input
-                    id="scheduled-payee"
-                    value={payee}
-                    onChange={(event) => setPayee(event.target.value)}
-                    placeholder="Counterparty"
-                    disabled={isSubmitting}
-                  />
-                </div>
-
-                <div className="space-y-1.5 sm:col-span-8">
-                  <FieldLabel htmlFor="scheduled-description">Description</FieldLabel>
-                  <Input
-                    id="scheduled-description"
-                    value={description}
-                    onChange={(event) => setDescription(event.target.value)}
-                    placeholder="Journal entry description"
-                    disabled={isSubmitting}
-                  />
-                </div>
-              </div>
-
-              <div className="grid grid-cols-1 gap-3 sm:grid-cols-12">
-                <div className="space-y-1.5 sm:col-span-5">
-                  <FieldLabel
-                    htmlFor="scheduled-amount-expression"
-                    required
-                    hint="Supports + - * /"
-                  >
-                    Amount
-                  </FieldLabel>
-                  <Input
-                    id="scheduled-amount-expression"
-                    mono
-                    value={amountExpression}
-                    onChange={(event) => {
-                      setAmountExpression(event.target.value);
-                      setFormError(null);
-                    }}
-                    placeholder="1250.00"
-                    disabled={isSubmitting}
-                  />
-                  {evalPreview && (
-                    <p
-                      className={cn(
-                        "font-mono text-caption",
-                        evalPreview.error ? "text-negative" : "text-accent",
-                      )}
-                    >
-                      {evalPreview.error ? evalPreview.error : `= ${evalPreview.formatted}`}
-                    </p>
-                  )}
-                </div>
-
-                <div className="space-y-1.5 sm:col-span-3">
-                  <FieldLabel htmlFor="scheduled-currency">Currency</FieldLabel>
-                  <Combobox
-                    id="scheduled-currency"
-                    ariaLabel="Scheduled Currency"
-                    options={currencyOptions}
-                    value={resolvedCurrencyCode}
-                    onValueChange={(value) => setCurrencyOverride(value)}
-                    disabled={isSubmitting || isCurrencyLocked}
-                  />
-                </div>
-
-                <div className="space-y-1.5 sm:col-span-4">
-                  <FieldLabel htmlFor="scheduled-tags">Tags</FieldLabel>
-                  <TagInput
-                    id="scheduled-tags"
-                    ariaLabel="Scheduled entry tags"
-                    value={entryTags}
-                    onChange={setEntryTags}
-                    suggestions={tagSuggestions}
-                    disabled={isSubmitting}
-                  />
-                </div>
-              </div>
-            </div>
+            <ScheduledTemplateSection
+              form={form}
+              accounts={accounts}
+              tagSuggestions={tagSuggestions}
+            />
 
             <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
               <div className="space-y-1.5">
-                <FieldLabel htmlFor="scheduled-auto-post" hint="Flagged for unlock prompt">
-                  Auto-Post Prompt
+                <FieldLabel htmlFor="scheduled-auto-post" hint="Posts due entries on unlock">
+                  Auto-Post When Due
                 </FieldLabel>
                 <ToggleSwitch
                   id="scheduled-auto-post"
-                  label="Auto-Post Prompt"
-                  checked={autoPost}
-                  onChange={setAutoPost}
+                  label="Auto-Post When Due"
+                  checked={form.autoPost}
+                  onChange={form.setAutoPost}
                   disabled={isSubmitting}
                 />
               </div>
@@ -584,8 +222,8 @@ export function ScheduledModal({
                 <ToggleSwitch
                   id="scheduled-active"
                   label="Schedule Active"
-                  checked={isActive}
-                  onChange={setIsActive}
+                  checked={form.isActive}
+                  onChange={form.setIsActive}
                   onLabel="Active"
                   offLabel="Paused"
                   disabled={isSubmitting}
@@ -593,7 +231,9 @@ export function ScheduledModal({
               </div>
             </div>
 
-            <FieldError>{formError !== currencyMismatchMessage ? formError : null}</FieldError>
+            <FieldError id="scheduled-form-error">
+              {formError !== currencyMismatchMessage ? formError : null}
+            </FieldError>
           </DialogBody>
 
           <DialogFooter>

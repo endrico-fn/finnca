@@ -4,10 +4,11 @@ import {
   Badge,
   Button,
   Panel,
+  SegmentedControl,
   Status,
-  Tabs,
-  TabsList,
-  TabsTrigger,
+  Tooltip,
+  TooltipContent,
+  TooltipTrigger,
 } from "@/components/ui";
 import type {
   CurrencyExposureItem_Serialize,
@@ -26,6 +27,7 @@ export interface OverviewActivityPanelProps {
   onTabChange: (tab: OverviewActivityTab) => void;
   recentEntries: readonly LedgerEntryRow[];
   recentLoading: boolean;
+  expensesLoading?: boolean;
   topExpensePaths: readonly PathBreakdownItem[];
   fxExposureItems: readonly CurrencyExposureItem_Serialize[];
   fxExposureLoading: boolean;
@@ -43,6 +45,7 @@ export function OverviewActivityPanel({
   onTabChange,
   recentEntries,
   recentLoading,
+  expensesLoading = false,
   topExpensePaths,
   fxExposureItems,
   fxExposureLoading,
@@ -63,22 +66,16 @@ export function OverviewActivityPanel({
   return (
     <Panel className="flex min-h-0 flex-1 flex-col overflow-hidden">
       <div className="flex shrink-0 items-center justify-between gap-2 border-b border-hairline px-3 py-2">
-        <Tabs
+        <SegmentedControl
+          ariaLabel="Activity view"
           value={activeTab}
-          onValueChange={(value) => onTabChange(value as OverviewActivityTab)}
-        >
-          <TabsList className="h-7 p-0.5">
-            <TabsTrigger value="recent" className="h-6 px-2.5 text-label">
-              Recent Entries
-            </TabsTrigger>
-            <TabsTrigger value="expenses" className="h-6 px-2.5 text-label">
-              Top Expenses
-            </TabsTrigger>
-            <TabsTrigger value="fx" className="h-6 px-2.5 text-label">
-              FX Exposure
-            </TabsTrigger>
-          </TabsList>
-        </Tabs>
+          onValueChange={onTabChange}
+          options={[
+            { value: "recent", label: "Recent Entries" },
+            { value: "expenses", label: "Top Expenses" },
+            { value: "fx", label: "FX Exposure" },
+          ]}
+        />
 
         <Button
           type="button"
@@ -134,15 +131,20 @@ export function OverviewActivityPanel({
                       {formatDisplayDate(entry.entryDate, dateFormat)}
                     </span>
 
-                    <span className="truncate text-xs font-medium text-ink" title={label}>
-                      {label}
-                    </span>
+                    <Tooltip>
+                      <TooltipTrigger asChild>
+                        <span className="truncate text-xs font-medium text-ink">{label}</span>
+                      </TooltipTrigger>
+                      <TooltipContent className="max-w-[320px] break-words">{label}</TooltipContent>
+                    </Tooltip>
 
                     <div className="flex min-w-0 items-center gap-1.5 text-label text-ink-muted">
                       {fromPath && <AccountPathDisplay path={fromPath} compact />}
                       {toPath && (
                         <>
-                          <span className="shrink-0 text-ink-subtle">→</span>
+                          <span aria-hidden="true" className="shrink-0 text-ink-subtle">
+                            →
+                          </span>
                           <AccountPathDisplay path={toPath} compact />
                         </>
                       )}
@@ -185,7 +187,11 @@ export function OverviewActivityPanel({
           ))}
 
         {activeTab === "expenses" &&
-          (topExpensePaths.length > 0 ? (
+          (expensesLoading && topExpensePaths.length === 0 ? (
+            <div className="flex h-full items-center justify-center font-mono text-label text-ink-muted">
+              Loading expense breakdown...
+            </div>
+          ) : topExpensePaths.length > 0 ? (
             <div className="grid grid-cols-1 gap-x-4 gap-y-1 p-1 md:grid-cols-2">
               {topExpensePaths.map((item) => {
                 const rawShare = Number(item.sharePct);
@@ -218,8 +224,8 @@ export function OverviewActivityPanel({
                     </div>
                     <div className="mt-1 h-1 w-full overflow-hidden rounded-xs bg-canvas">
                       <div
-                        className="h-full rounded-none bg-accent transition-all"
-                        style={{ width: `${privacyMode ? 40 : widthPct}%` }}
+                        className="h-full origin-left rounded-none bg-accent transition-transform duration-slow ease-enter"
+                        style={{ transform: `scaleX(${(privacyMode ? 40 : widthPct) / 100})` }}
                       />
                     </div>
                   </button>

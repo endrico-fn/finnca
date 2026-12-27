@@ -1,5 +1,5 @@
-import * as PopoverPrimitive from "@radix-ui/react-popover";
 import { Calendar, ChevronLeft, ChevronRight, X } from "lucide-react";
+import { Popover as PopoverPrimitive } from "radix-ui";
 import { type KeyboardEvent, type Ref, useEffect, useMemo, useRef, useState } from "react";
 import { cn } from "@/lib/cn";
 import { getTodayIsoDate, isValidIsoDate } from "@/lib/dates";
@@ -8,6 +8,7 @@ import { Input } from "./Input";
 export interface DateInputProps {
   id?: string;
   ariaLabel?: string;
+  ariaDescribedBy?: string;
   value: string;
   onValueChange: (value: string) => void;
   placeholder?: string;
@@ -78,6 +79,7 @@ function buildCalendarDays(
 export function DateInput({
   id,
   ariaLabel,
+  ariaDescribedBy,
   value,
   onValueChange,
   placeholder = "YYYY-MM-DD",
@@ -199,6 +201,7 @@ export function DateInput({
             mono
             inputSize={inputSize}
             aria-label={ariaLabel}
+            aria-describedby={ariaDescribedBy}
             value={value}
             onChange={(event) => onValueChange(event.target.value)}
             placeholder={placeholder}
@@ -212,7 +215,7 @@ export function DateInput({
                     type="button"
                     aria-label={ariaLabel ? `Clear ${ariaLabel}` : "Clear date"}
                     onClick={() => onValueChange("")}
-                    className="inline-flex h-4 w-4 cursor-pointer items-center justify-center rounded-xs text-ink-muted hover:text-ink"
+                    className="inline-flex h-6 w-6 cursor-pointer items-center justify-center rounded-xs text-ink-muted hover:bg-hover hover:text-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
                   >
                     <X aria-hidden="true" className="h-3 w-3" />
                   </button>
@@ -222,7 +225,7 @@ export function DateInput({
                     type="button"
                     disabled={disabled}
                     aria-label={ariaLabel ? `Open calendar for ${ariaLabel}` : "Open calendar"}
-                    className="inline-flex h-5 w-5 cursor-pointer items-center justify-center rounded-xs text-ink-muted transition-colors hover:bg-hover hover:text-accent disabled:cursor-not-allowed disabled:opacity-50"
+                    className="inline-flex h-6 w-6 cursor-pointer items-center justify-center rounded-xs text-ink-muted transition-colors hover:bg-hover hover:text-accent disabled:cursor-not-allowed disabled:opacity-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
                   >
                     <Calendar aria-hidden="true" className="h-3.5 w-3.5" />
                   </button>
@@ -239,12 +242,13 @@ export function DateInput({
           sideOffset={6}
           role="dialog"
           aria-label="Choose date"
+          onEscapeKeyDown={(event) => event.stopPropagation()}
           onOpenAutoFocus={(event) => {
             event.preventDefault();
             dayRefs.current.get(focusTargetIso)?.focus();
           }}
           className={cn(
-            "finnca-popover z-50 w-64 rounded-sm border border-hairline-strong bg-elevated p-2.5 text-ink shadow-xl outline-none",
+            "finnca-popover z-[var(--z-popover)] w-64 rounded-xs border border-hairline-strong bg-elevated p-2.5 text-ink shadow-popover outline-none",
           )}
         >
           <div className="mb-2 flex items-center justify-between gap-1">
@@ -320,7 +324,7 @@ export function DateInput({
                               ? "bg-accent font-semibold text-ink-inverse"
                               : cell.inMonth
                                 ? "text-ink hover:bg-hover"
-                                : "text-ink-subtle hover:bg-hover/60",
+                                : "text-ink-muted hover:bg-hover/60",
                             isToday && !isSelected && "border border-accent/60 text-accent",
                           )}
                         >

@@ -62,10 +62,17 @@ export function useAmountExpression(
             return;
           }
           if (result.status === "ok") {
-            setEvalPreview({
-              formatted: formatMinorMoney(result.data.amountMinor, exponent, symbol),
-              error: null,
-            });
+            if (result.data.amountMinor <= 0) {
+              setEvalPreview({
+                formatted: "",
+                error: "Amount must be greater than zero.",
+              });
+            } else {
+              setEvalPreview({
+                formatted: formatMinorMoney(result.data.amountMinor, exponent, symbol),
+                error: null,
+              });
+            }
           } else {
             setEvalPreview({
               formatted: "",

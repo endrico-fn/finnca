@@ -25,6 +25,7 @@ import {
 } from "@/components/ui";
 import { ACCOUNTS_QUERY_KEY } from "@/features/accounts/queryKeys";
 import { LEDGER_QUERY_KEY } from "@/features/ledger/queryKeys";
+import { expectOk, FinncaIpcError } from "@/lib/api";
 import { type CurrencyDef, commands, type ScheduledEntryItem } from "@/lib/bindings";
 import { cn } from "@/lib/cn";
 import { formatDisplayDate } from "@/lib/dates";
@@ -95,13 +96,8 @@ export function ScheduledTabPanel({
   const [pendingSkipScheduledId, setPendingSkipScheduledId] = useState<string | null>(null);
 
   const postScheduledMutation = useMutation({
-    mutationFn: async (scheduledId: string) => {
-      const result = await commands.postScheduledNow(scheduledId, null);
-      if (result.status === "error") {
-        throw new Error(formatFinncaError(result.error));
-      }
-      return result.data;
-    },
+    mutationFn: async (scheduledId: string) =>
+      expectOk(await commands.postScheduledNow(scheduledId, null)),
     onMutate: (scheduledId) => setPendingPostScheduledId(scheduledId),
     onSettled: () => setPendingPostScheduledId(null),
     onSuccess: async (entry) => {
@@ -129,22 +125,40 @@ export function ScheduledTabPanel({
   const postAllDueMutation = useMutation({
     mutationFn: async (items: readonly ScheduledEntryItem[]) => {
       let postedCount = 0;
+      let failedError: string | null = null;
       for (const item of items) {
         const result = await commands.postScheduledNow(item.id, null);
         if (result.status === "error") {
-          throw new Error(formatFinncaError(result.error));
+          if (result.error.code === "VaultLocked") {
+            throw new FinncaIpcError(result.error);
+          }
+          failedError = formatFinncaError(result.error);
+          break;
         }
         postedCount += 1;
       }
-      return postedCount;
+      return { postedCount, total: items.length, failedError };
     },
-    onSuccess: async (postedCount) => {
-      await Promise.all([
-        queryClient.invalidateQueries({ queryKey: PLANNING_QUERY_KEY }),
-        queryClient.invalidateQueries({ queryKey: LEDGER_QUERY_KEY }),
-        queryClient.invalidateQueries({ queryKey: ACCOUNTS_QUERY_KEY }),
-        queryClient.invalidateQueries({ queryKey: REPORTS_QUERY_KEY }),
-      ]);
+    onSuccess: async ({ postedCount, total, failedError }) => {
+      if (postedCount > 0) {
+        await Promise.all([
+          queryClient.invalidateQueries({ queryKey: PLANNING_QUERY_KEY }),
+          queryClient.invalidateQueries({ queryKey: LEDGER_QUERY_KEY }),
+          queryClient.invalidateQueries({ queryKey: ACCOUNTS_QUERY_KEY }),
+          queryClient.invalidateQueries({ queryKey: REPORTS_QUERY_KEY }),
+        ]);
+      }
+      if (failedError) {
+        pushToast({
+          tone: "negative",
+          title:
+            postedCount > 0
+              ? `Posted ${postedCount} of ${total} due schedule(s)`
+              : "Batch scheduled post stopped",
+          description: failedError,
+        });
+        return;
+      }
       pushToast({
         tone: "positive",
         title: `Posted ${postedCount} due schedule(s)`,
@@ -161,13 +175,7 @@ export function ScheduledTabPanel({
   });
 
   const skipScheduledMutation = useMutation({
-    mutationFn: async (scheduledId: string) => {
-      const result = await commands.skipScheduled(scheduledId);
-      if (result.status === "error") {
-        throw new Error(formatFinncaError(result.error));
-      }
-      return result.data;
-    },
+    mutationFn: async (scheduledId: string) => expectOk(await commands.skipScheduled(scheduledId)),
     onMutate: (scheduledId) => setPendingSkipScheduledId(scheduledId),
     onSettled: () => setPendingSkipScheduledId(null),
     onSuccess: async (updated) => {
@@ -189,10 +197,7 @@ export function ScheduledTabPanel({
 
   const deleteScheduledMutation = useMutation({
     mutationFn: async (scheduledId: string) => {
-      const result = await commands.deleteScheduled(scheduledId);
-      if (result.status === "error") {
-        throw new Error(formatFinncaError(result.error));
-      }
+      expectOk(await commands.deleteScheduled(scheduledId));
     },
     onMutate: (scheduledId) => setPendingDeleteScheduledId(scheduledId),
     onSettled: () => setPendingDeleteScheduledId(null),
@@ -265,23 +270,27 @@ export function ScheduledTabPanel({
       )}
 
       {viewMode === "calendar" ? (
-        <ScheduledCalendarView
-          scheduledEntries={scheduledEntries}
-          dueScheduledQueue={dueScheduledQueue}
-          currencyByCode={currencyByCode}
-          resolvedBaseCurrency={resolvedBaseCurrency}
-          privacyMode={privacyMode}
-          pendingPostScheduledId={pendingPostScheduledId}
-          pendingSkipScheduledId={pendingSkipScheduledId}
-          isBatchPosting={postAllDueMutation.isPending}
-          onPostNow={(id) => postScheduledMutation.mutate(id)}
-          onSkip={(id) => skipScheduledMutation.mutate(id)}
-          onPostAllDue={() => postAllDueMutation.mutate(dueScheduledQueue)}
-          onEditSchedule={onEditSchedule}
-          onCreateScheduleOnDate={(isoDate) =>
-            onCreateScheduleOnDate ? onCreateScheduleOnDate(isoDate) : onCreateSchedule()
-          }
-        />
+        isLoading ? (
+          <LoadingState framed label="Loading scheduled calendar..." />
+        ) : (
+          <ScheduledCalendarView
+            scheduledEntries={scheduledEntries}
+            dueScheduledQueue={dueScheduledQueue}
+            currencyByCode={currencyByCode}
+            resolvedBaseCurrency={resolvedBaseCurrency}
+            privacyMode={privacyMode}
+            pendingPostScheduledId={pendingPostScheduledId}
+            pendingSkipScheduledId={pendingSkipScheduledId}
+            isBatchPosting={postAllDueMutation.isPending}
+            onPostNow={(id) => postScheduledMutation.mutate(id)}
+            onSkip={(id) => skipScheduledMutation.mutate(id)}
+            onPostAllDue={() => postAllDueMutation.mutate(dueScheduledQueue)}
+            onEditSchedule={onEditSchedule}
+            onCreateScheduleOnDate={(isoDate) =>
+              onCreateScheduleOnDate ? onCreateScheduleOnDate(isoDate) : onCreateSchedule()
+            }
+          />
+        )
       ) : (
         <>
           {dueScheduledQueue.length > 0 && (

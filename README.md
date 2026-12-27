@@ -62,7 +62,13 @@ Run Rust workspace formatting, lints, and tests:
 ```bash
 cargo fmt --all -- --check
 cargo clippy --workspace --all-targets -- -D warnings
-cargo test --workspace
+cargo test --workspace --all-targets
+```
+
+Check dependency advisories, bans, licenses, and sources (`deny.toml`):
+
+```bash
+cargo deny check
 ```
 
 Run the desktop application in development mode (starts Vite + Tauri desktop window):
@@ -85,6 +91,14 @@ pnpm --filter finnca-desktop typecheck
 pnpm --filter finnca-desktop test
 pnpm --filter finnca-desktop build
 ```
+
+## Diagnostics
+
+Desktop diagnostics are written to stdout and to a rotating `finnca.log` file (1 MB cap, 5 rotated files) in the OS application log directory:
+
+- **Linux:** `~/.local/share/com.finnca.desktop/logs/finnca.log`
+- **Windows:** `%LOCALAPPDATA%\com.finnca.desktop\logs\finnca.log`
+- **macOS:** `~/Library/Logs/com.finnca.desktop/finnca.log`
 
 ## Release Packaging
 

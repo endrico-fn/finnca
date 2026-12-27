@@ -759,9 +759,18 @@ describe("AutomationRulesPanel, PortabilityPanel, SettingsView & ScheduledDueNot
       </QueryClientProvider>,
     );
 
+    vi.spyOn(commands, "pickSaveFile").mockResolvedValue({
+      status: "ok",
+      data: "/tmp/q1.csv",
+    });
+
     await user.type(await screen.findByLabelText(/From Date/i), "2026-01-01");
     await user.type(screen.getByLabelText(/To Date/i), "2026-03-31");
-    await user.type(screen.getByLabelText(/Destination File Path/i), "/tmp/q1.csv");
+    const saveAsButtons = screen.getAllByRole("button", { name: /Save As\.\.\./i });
+    await user.click(saveAsButtons[0] as HTMLElement);
+    await waitFor(() => {
+      expect(screen.getByLabelText(/Destination File Path/i)).toHaveValue("/tmp/q1.csv");
+    });
     await user.click(screen.getByRole("button", { name: /^Export$/i }));
 
     await waitFor(() => {
@@ -771,6 +780,215 @@ describe("AutomationRulesPanel, PortabilityPanel, SettingsView & ScheduledDueNot
         "2026-01-01",
         "2026-03-31",
         expect.anything(),
+      );
+    });
+  });
+
+  it("imports_beancount_without_dummy_accounts_preserves_csv_autodetect_options_and_opens_restore_backup", async () => {
+    const user = userEvent.setup();
+    vi.spyOn(commands, "pickOpenFile").mockResolvedValue({
+      status: "ok",
+      data: "/tmp/journal.beancount",
+    });
+    const executeSpy = vi.spyOn(commands, "executeImport").mockResolvedValue({
+      status: "ok",
+      data: { imported: 2, skippedDuplicates: 0, warnings: [] },
+    });
+    const previewSpy = vi.spyOn(commands, "previewImport").mockResolvedValue({
+      status: "ok",
+      data: {
+        format: "Csv",
+        headers: ["Amount", "Memo", "Posted"],
+        totalRows: 1,
+        duplicateCount: 0,
+        warnings: [],
+        rows: [
+          {
+            rowIndex: 0,
+            entryDate: "2026-03-25",
+            payee: "Aldi",
+            description: "Groceries",
+            amountMinor: -123_456,
+            currencyCode: "USD",
+            suggestedAccountId: null,
+            suggestedAccountPath: null,
+            suggestedTags: [],
+            isDuplicate: false,
+            matchedRuleName: null,
+          },
+        ],
+      },
+    });
+
+    render(
+      <QueryClientProvider client={queryClient}>
+        <PortabilityPanel />
+      </QueryClientProvider>,
+    );
+
+    await waitFor(() => {
+      expect(commands.listAccounts).toHaveBeenCalled();
+    });
+
+    // CSV auto-detect must preserve dateFormat / decimalSeparator / delimiter without unchecking autoDetect.
+    await user.click(screen.getByRole("button", { name: /Browse\.\.\./i }));
+    await user.click(screen.getByRole("combobox", { name: "CSV date format" }));
+    await user.click(await screen.findByRole("option", { name: "EU / ID (DD/MM/YYYY)" }));
+    await user.click(screen.getByRole("combobox", { name: "CSV decimal separator" }));
+    await user.click(await screen.findByRole("option", { name: "Comma (1.234,56)" }));
+    await user.click(screen.getByRole("combobox", { name: "CSV delimiter" }));
+    await user.click(await screen.findByRole("option", { name: "Semicolon (;)" }));
+
+    expect(screen.getByLabelText("Auto-detect from CSV headers")).toBeChecked();
+
+    await user.click(screen.getByRole("button", { name: /Preview Import/i }));
+    await waitFor(() => {
+      expect(previewSpy).toHaveBeenCalledWith(
+        expect.objectContaining({
+          format: "Csv",
+          csvMapping: expect.objectContaining({
+            autoDetectColumns: true,
+            dateFormat: "DD/MM/YYYY",
+            decimalSeparator: ",",
+            delimiter: ";",
+            hasHeader: true,
+          }),
+        }),
+      );
+    });
+    expect((await screen.findAllByText("0: Amount")).length).toBeGreaterThanOrEqual(1);
+
+    // Detected CSV header dropdowns stay visible after selecting a column mapping.
+    await user.click(screen.getByRole("combobox", { name: "Amount Col" }));
+    await user.click(await screen.findByRole("option", { name: "0: Amount" }));
+    expect(screen.getAllByText("0: Amount").length).toBeGreaterThanOrEqual(2);
+    expect(screen.getByLabelText("Auto-detect from CSV headers")).not.toBeChecked();
+
+    // Unchecking Has Header disables Auto-detect and falls back to explicit column inputs.
+    await user.click(screen.getByLabelText("Has Header"));
+    expect(screen.getByLabelText("Auto-detect from CSV headers")).toBeDisabled();
+    expect(screen.getByLabelText("Auto-detect from CSV headers")).not.toBeChecked();
+
+    // Switch to Beancount: dummy account pickers disappear and Run Import succeeds without them.
+    await user.click(screen.getByRole("button", { name: "Beancount" }));
+    expect(screen.queryByLabelText("Source Account")).not.toBeInTheDocument();
+    expect(screen.getByText(/Beancount journals are self-contained/i)).toBeInTheDocument();
+
+    await user.click(screen.getByRole("button", { name: /Run Import/i }));
+    await waitFor(() => {
+      expect(executeSpy).toHaveBeenCalledWith(
+        expect.objectContaining({
+          format: "Beancount",
+          sourceAccountId: "",
+          fallbackExpenseAccountId: "",
+          fallbackIncomeAccountId: "",
+        }),
+        expect.anything(),
+      );
+    });
+
+    // Restore / Open Backup button launches Vault Manager directly in "import" view.
+    await user.click(screen.getByRole("button", { name: /Restore \/ Open Backup/i }));
+    expect(useUiStore.getState().vaultManagerOpen).toBe(true);
+    expect(useUiStore.getState().vaultManagerView).toBe("import");
+  });
+
+  it("validates_automation_rule_regex_live_and_tests_sample_text_dry_run", async () => {
+    const user = userEvent.setup();
+    render(
+      <QueryClientProvider client={queryClient}>
+        <AutomationRulesPanel />
+      </QueryClientProvider>,
+    );
+
+    await screen.findByText("Cloud Vendors");
+    await user.click(screen.getByRole("button", { name: /New Rule/i }));
+    const dialog = await screen.findByRole("dialog");
+
+    const patternInput = within(dialog).getByLabelText(/Match Pattern/i);
+    await user.type(patternInput, "[[unclosed");
+    expect(await within(dialog).findByText("Invalid Regex")).toBeInTheDocument();
+
+    // Lookarounds are rejected client-side to match Rust's linear-time regex crate.
+    await user.clear(patternInput);
+    await user.type(patternInput, "amazon(?=aws)");
+    expect(await within(dialog).findByText("Invalid Regex")).toBeInTheDocument();
+    expect(within(dialog).getByText(/Look-around assertions/i)).toBeInTheDocument();
+
+    // Leading Rust inline case flag (?i) is accepted and works in the dry-run tester.
+    await user.clear(patternInput);
+    await user.type(patternInput, "(?i)hetzner|digitalocean");
+    expect(within(dialog).queryByText("Invalid Regex")).not.toBeInTheDocument();
+    const sampleInput = within(dialog).getByLabelText("Dry-run sample text");
+    await user.type(sampleInput, "HETZNER CLOUD GMBH");
+    expect(within(dialog).getByTestId("rule-pattern-test-result")).toHaveTextContent("Match");
+
+    await user.clear(sampleInput);
+    await user.type(sampleInput, "Local Bakery");
+    expect(within(dialog).getByTestId("rule-pattern-test-result")).toHaveTextContent("No match");
+  });
+
+  it("surfaces_per_tab_unsaved_indicators_cross_tab_summary_and_active_tab_reset", async () => {
+    const user = userEvent.setup();
+    const updateSettingsSpy = vi
+      .spyOn(commands, "updateSettings")
+      .mockImplementation(async (payload) => ({
+        status: "ok",
+        data: {
+          ...payload,
+          lockBeforeDate: payload.lockBeforeDate ?? null,
+          defaultEntryMode: payload.defaultEntryMode ?? "Quick",
+          density: payload.density ?? "Compact",
+          animationLevel: payload.animationLevel ?? "Full",
+          privacyModeDefault: payload.privacyModeDefault ?? false,
+        },
+      }));
+
+    render(
+      <QueryClientProvider client={queryClient}>
+        <SettingsView />
+      </QueryClientProvider>,
+    );
+
+    await screen.findByLabelText("Closed-Period Cutoff Date");
+    await user.click(screen.getByText("Strict Audit"));
+
+    // Switch to Security tab and toggle Lock on Window Minimize.
+    await user.click(screen.getByRole("tab", { name: /Security & Vault/i }));
+    const minimizeToggle = await screen.findByRole("switch", {
+      name: /Lock on Window Minimize/i,
+    });
+    await user.click(minimizeToggle);
+
+    // Cross-tab dirty summary warns that both tabs have unsaved changes.
+    expect(
+      screen.getByText(/Unsaved changes in General & Accounting, Security & Vault/i),
+    ).toBeInTheDocument();
+
+    // Saving Security commits ONLY Security fields and preserves General's draft.
+    await user.click(screen.getByRole("button", { name: "Save Settings" }));
+    await waitFor(() => {
+      expect(updateSettingsSpy).toHaveBeenCalledWith(
+        expect.objectContaining({
+          lockOnMinimize: true,
+          accountingPolicy: "FlexiblePersonal",
+        }),
+      );
+    });
+    expect(screen.getByText(/Unsaved changes in General & Accounting$/i)).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Save Settings" })).toBeDisabled();
+
+    // Switching back to General still shows its unsaved draft and saves it cleanly.
+    await user.click(screen.getByRole("tab", { name: /General & Accounting/i }));
+    const generalSaveBtn = screen.getByRole("button", { name: "Save Settings" });
+    expect(generalSaveBtn).toBeEnabled();
+    await user.click(generalSaveBtn);
+    await waitFor(() => {
+      expect(updateSettingsSpy).toHaveBeenLastCalledWith(
+        expect.objectContaining({
+          lockOnMinimize: true,
+          accountingPolicy: "StrictAudit",
+        }),
       );
     });
   });

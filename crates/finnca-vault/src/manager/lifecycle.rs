@@ -81,36 +81,26 @@ impl VaultManager {
     /// - [`FinncaError::InvalidPassword`] if passwords fail length (`>= 8`) or confirmation checks,
     /// - [`FinncaError::CurrencyNotFound`] if `base_currency` is not in the ISO-4217 catalog,
     /// - [`FinncaError::StorageError`] on file-system, migration, or `SQLCipher` errors.
+    #[allow(clippy::needless_pass_by_value)]
     pub fn create_vault(
         &mut self,
         input: CreateVaultInput,
     ) -> Result<VaultSessionInfo, FinncaError> {
-        let CreateVaultInput {
-            name,
-            password,
-            confirm_password,
-            base_currency,
-            template,
-            custom_dir,
-        } = input;
-        let password = Zeroizing::new(password);
-        let confirm_password = Zeroizing::new(confirm_password);
-
-        let vault_name = validate_vault_name(&name)?;
+        let vault_name = validate_vault_name(&input.name)?;
         if self.registry.has_name(&vault_name) {
             return Err(FinncaError::VaultAlreadyExists { name: vault_name });
         }
 
-        validate_new_password(&password, &confirm_password)?;
+        validate_new_password(&input.password, &input.confirm_password)?;
 
-        let normalized_currency = find_iso4217(&base_currency)
+        let normalized_currency = find_iso4217(&input.base_currency)
             .map(|def| def.code)
             .ok_or_else(|| FinncaError::CurrencyNotFound {
-                code: base_currency.trim().to_ascii_uppercase(),
+                code: input.base_currency.trim().to_ascii_uppercase(),
             })?;
 
-        let target_dir = resolve_target_dir(&self.paths, custom_dir.as_deref())?;
-        if custom_dir.is_some() {
+        let target_dir = resolve_target_dir(&self.paths, input.custom_dir.as_deref())?;
+        if input.custom_dir.is_some() {
             ensure_dir_all_preserving_existing(&target_dir)?;
         } else {
             ensure_private_dir_all(&target_dir)?;
@@ -122,12 +112,13 @@ impl VaultManager {
         let file_path = target_dir.join(file_name);
 
         let mut cleanup = VaultFileCleanupGuard::disarmed(&file_path);
-        let mut vault_conn = VaultConnection::create_new(&file_path, &password, self.kdf_params)?;
+        let mut vault_conn =
+            VaultConnection::create_new(&file_path, &input.password, self.kdf_params)?;
         cleanup.arm();
         apply_migrations(vault_conn.conn_mut())?;
 
-        let now_iso = Utc::now().to_rfc3339();
-        let specs = starter_accounts(template, &normalized_currency);
+        let now_iso = utc_now_iso();
+        let specs = starter_accounts(input.template, &normalized_currency);
         let settings = VaultSettings::default_for_currency(&normalized_currency);
 
         {
@@ -210,7 +201,7 @@ impl VaultManager {
         let account_count = query_account_count(vault_conn.conn())?;
 
         let vault_id = Uuid::now_v7().to_string();
-        let now_iso = Utc::now().to_rfc3339();
+        let now_iso = utc_now_iso();
         let file_path_str = file_path.to_string_lossy().into_owned();
 
         self.registry.add_and_activate(
@@ -280,7 +271,7 @@ impl VaultManager {
         let settings = load_settings(vault_conn.conn())?;
         let account_count = query_account_count(vault_conn.conn())?;
 
-        let now_iso = Utc::now().to_rfc3339();
+        let now_iso = utc_now_iso();
         let updated_summary = self.registry.set_active(vault_id, Some(&now_iso))?;
 
         self.active_vault = Some(ActiveVault {
@@ -436,11 +427,12 @@ impl VaultManager {
         remove_vault_files(&tmp_path)?;
 
         let mut tmp_cleanup = VaultFileCleanupGuard::disarmed(&tmp_path);
-        {
+        let (new_header, new_key) = {
             let active = self.active_vault.as_ref().ok_or(FinncaError::VaultLocked)?;
-            active
-                .conn
-                .export_rekeyed(&tmp_path, new_password, self.kdf_params)?;
+            let exported =
+                active
+                    .conn
+                    .export_rekeyed_with_key(&tmp_path, new_password, self.kdf_params)?;
             tmp_cleanup.arm();
             active
                 .conn
@@ -451,7 +443,8 @@ impl VaultManager {
                         "failed to checkpoint active vault WAL before rekey swap: {err}"
                     ),
                 })?;
-        }
+            exported
+        };
         remove_sidecar_files(&tmp_path)?;
 
         self.lock_vault();
@@ -474,7 +467,7 @@ impl VaultManager {
         tmp_cleanup.disarm();
         remove_sidecar_files(&vault_path)?;
 
-        let reopened = VaultConnection::open_existing(&vault_path, new_password)?;
+        let reopened = VaultConnection::open_existing_with_key(&vault_path, new_header, &new_key)?;
         repositories::audit::record_audit_log(
             reopened.conn(),
             "vault.rekey",

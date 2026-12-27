@@ -1,9 +1,8 @@
 import { useQuery } from "@tanstack/react-query";
 import { ArrowLeft, FolderOpen, ShieldCheck } from "lucide-react";
-import { motion } from "motion/react";
 import { type FormEvent, useMemo, useState } from "react";
-import { Button, Combobox, FieldError, FieldLabel, Input } from "@/components/ui";
-import { commands, type VaultSummary_Serialize } from "@/lib/bindings";
+import { Button, Combobox, FieldError, FieldLabel, Input, SegmentedControl } from "@/components/ui";
+import { commands, type StarterTemplate, type VaultSummary_Serialize } from "@/lib/bindings";
 import { cn } from "@/lib/cn";
 import {
   currenciesCatalogQueryKey,
@@ -11,7 +10,6 @@ import {
   toCurrencyComboboxOptions,
 } from "@/lib/currencies";
 import { formatFinncaError } from "@/lib/format";
-import { DURATION_BASE, EASE_OUT_EXPO } from "@/lib/motion";
 import { queryClient } from "@/lib/queryClient";
 import { useSessionStore } from "@/stores/sessionStore";
 import { useUiStore } from "@/stores/uiStore";
@@ -43,6 +41,7 @@ export function RegisterVault({ onOpenExistingVault, className }: RegisterVaultP
   const [password, setPassword] = useState("");
   const [confirmPassword, setConfirmPassword] = useState("");
   const [baseCurrency, setBaseCurrency] = useState("");
+  const [template, setTemplate] = useState<StarterTemplate>("StandardUniversal");
   const [customDir, setCustomDir] = useState("");
   const [showCustomDir, setShowCustomDir] = useState(false);
   const [submitted, setSubmitted] = useState(false);
@@ -102,7 +101,7 @@ export function RegisterVault({ onOpenExistingVault, className }: RegisterVaultP
         password,
         confirmPassword,
         baseCurrency,
-        template: "StandardUniversal",
+        template,
         customDir: trimmedCustomDir.length > 0 ? trimmedCustomDir : null,
       });
 
@@ -176,14 +175,10 @@ export function RegisterVault({ onOpenExistingVault, className }: RegisterVaultP
       asideFooter={asideFooter}
       className={className}
     >
-      <motion.div
-        initial={false}
-        animate={{ opacity: 1, y: 0 }}
-        transition={{ duration: DURATION_BASE, ease: EASE_OUT_EXPO }}
-      >
+      <div className="finnca-enter-fade">
         <div className="mb-5 border-b border-hairline pb-4">
           <p className="font-mono text-caption font-medium uppercase tracking-[0.14em] text-accent">
-            {"STEP 01 // NEW VAULT"}
+            NEW VAULT
           </p>
           <h1 className="mt-1 text-lg font-semibold tracking-tight text-ink">
             Create Encrypted Vault
@@ -207,9 +202,10 @@ export function RegisterVault({ onOpenExistingVault, className }: RegisterVaultP
                   onChange={(event) => setName(event.target.value)}
                   placeholder="e.g. Personal or Studio"
                   invalid={Boolean(nameError)}
+                  aria-describedby={nameError ? "register-vault-name-error" : undefined}
                   disabled={isSubmitting}
                 />
-                <FieldError>{nameError}</FieldError>
+                <FieldError id="register-vault-name-error">{nameError}</FieldError>
               </div>
 
               <div className="space-y-1.5">
@@ -217,7 +213,11 @@ export function RegisterVault({ onOpenExistingVault, className }: RegisterVaultP
                   htmlFor="register-base-currency"
                   required
                   hint={
-                    currenciesQuery.isLoading ? "Loading..." : `${currencyOptions.length} ISO-4217`
+                    currenciesQuery.isLoading
+                      ? "Loading..."
+                      : currenciesQuery.isError
+                        ? "Unavailable"
+                        : `${currencyOptions.length} ISO-4217`
                   }
                 >
                   Primary Currency
@@ -237,6 +237,7 @@ export function RegisterVault({ onOpenExistingVault, className }: RegisterVaultP
                   emptyMessage="No currencies match your filter"
                   disabled={isSubmitting || currenciesQuery.isLoading || currenciesQuery.isError}
                   invalid={Boolean(currencyError)}
+                  ariaDescribedBy={currencyError ? "register-base-currency-error" : undefined}
                 />
                 {quickCurrencyCodes.length > 0 && (
                   <div className="flex flex-wrap items-center gap-1 pt-0.5">
@@ -245,9 +246,10 @@ export function RegisterVault({ onOpenExistingVault, className }: RegisterVaultP
                         key={code}
                         type="button"
                         disabled={isSubmitting}
+                        aria-pressed={baseCurrency === code}
                         onClick={() => setBaseCurrency(code)}
                         className={cn(
-                          "cursor-pointer rounded-xs border px-1.5 py-0.5 font-mono text-caption transition-colors",
+                          "inline-flex min-h-6 cursor-pointer items-center rounded-xs border px-2 font-mono text-caption transition-colors duration-fast focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent disabled:cursor-not-allowed disabled:opacity-45",
                           baseCurrency === code
                             ? "border-accent-border bg-accent-subtle text-accent"
                             : "border-hairline bg-surface text-ink-muted hover:border-hairline-strong hover:text-ink",
@@ -258,7 +260,7 @@ export function RegisterVault({ onOpenExistingVault, className }: RegisterVaultP
                     ))}
                   </div>
                 )}
-                <FieldError>{currencyError}</FieldError>
+                <FieldError id="register-base-currency-error">{currencyError}</FieldError>
               </div>
             </div>
 
@@ -292,13 +294,15 @@ export function RegisterVault({ onOpenExistingVault, className }: RegisterVaultP
                 </FieldLabel>
                 <PasswordInput
                   id="register-master-password"
+                  autoComplete="new-password"
                   value={password}
                   onChange={(event) => setPassword(event.target.value)}
                   placeholder="Create strong passphrase"
                   invalid={Boolean(passwordError)}
+                  aria-describedby={passwordError ? "register-master-password-error" : undefined}
                   disabled={isSubmitting}
                 />
-                <FieldError>{passwordError}</FieldError>
+                <FieldError id="register-master-password-error">{passwordError}</FieldError>
               </div>
 
               <div className="space-y-1.5">
@@ -307,17 +311,32 @@ export function RegisterVault({ onOpenExistingVault, className }: RegisterVaultP
                 </FieldLabel>
                 <PasswordInput
                   id="register-confirm-password"
+                  autoComplete="new-password"
                   value={confirmPassword}
                   onChange={(event) => setConfirmPassword(event.target.value)}
                   placeholder="Re-enter passphrase"
                   invalid={Boolean(confirmError)}
+                  aria-describedby={confirmError ? "register-confirm-password-error" : undefined}
                   disabled={isSubmitting}
                 />
-                <FieldError>{confirmError}</FieldError>
+                <FieldError id="register-confirm-password-error">{confirmError}</FieldError>
               </div>
             </div>
 
             <PasswordStrengthMeter password={password} />
+          </div>
+
+          <div className="space-y-1.5">
+            <FieldLabel hint="Starter chart of accounts">Account Template</FieldLabel>
+            <SegmentedControl
+              ariaLabel="Starter account template"
+              value={template}
+              onValueChange={setTemplate}
+              options={[
+                { value: "StandardUniversal", label: "Standard Accounts" },
+                { value: "EmptyLedger", label: "Empty Ledger" },
+              ]}
+            />
           </div>
 
           <div className="space-y-1.5">
@@ -331,14 +350,60 @@ export function RegisterVault({ onOpenExistingVault, className }: RegisterVaultP
                 : "+ Custom vault storage directory (optional)"}
             </button>
             {showCustomDir && (
-              <Input
-                id="register-vault-custom-dir"
-                mono
-                value={customDir}
-                onChange={(event) => setCustomDir(event.target.value)}
-                placeholder="/path/to/vault-directory"
-                disabled={isSubmitting}
-              />
+              <div className="flex items-center gap-2">
+                <Input
+                  id="register-vault-custom-dir"
+                  mono
+                  readOnly
+                  value={customDir}
+                  onClick={() => {
+                    if (isSubmitting) {
+                      return;
+                    }
+                    void commands
+                      .pickFolder("Select Vault Storage Directory")
+                      .then((res) => {
+                        if (res.status === "ok" && res.data) {
+                          setCustomDir(res.data);
+                        }
+                      })
+                      .catch(() => {});
+                  }}
+                  placeholder="Click Browse... to select a storage folder"
+                  disabled={isSubmitting}
+                  containerClassName="flex-1"
+                  className="cursor-pointer"
+                />
+                <Button
+                  type="button"
+                  variant="secondary"
+                  size="sm"
+                  disabled={isSubmitting}
+                  onClick={() => {
+                    void commands
+                      .pickFolder("Select Vault Storage Directory")
+                      .then((res) => {
+                        if (res.status === "ok" && res.data) {
+                          setCustomDir(res.data);
+                        }
+                      })
+                      .catch(() => {});
+                  }}
+                >
+                  Browse...
+                </Button>
+                {customDir.length > 0 && (
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="sm"
+                    disabled={isSubmitting}
+                    onClick={() => setCustomDir("")}
+                  >
+                    Clear
+                  </Button>
+                )}
+              </div>
             )}
           </div>
 
@@ -361,7 +426,7 @@ export function RegisterVault({ onOpenExistingVault, className }: RegisterVaultP
             Create Encrypted Vault
           </Button>
         </form>
-      </motion.div>
+      </div>
     </AuthSplitLayout>
   );
 }

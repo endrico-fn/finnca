@@ -9,9 +9,7 @@ import {
   FieldError,
   FieldLabel,
   Input,
-  Tabs,
-  TabsList,
-  TabsTrigger,
+  SegmentedControl,
   TagInput,
 } from "@/components/ui";
 import type {
@@ -22,6 +20,7 @@ import type {
   TagItem,
 } from "@/lib/bindings";
 import { toCurrencyComboboxOptions } from "@/lib/currencies";
+import { formatShortcutChord } from "@/lib/platform";
 import { PayeeAutocompleteInput } from "./PayeeAutocompleteInput";
 import { QuickFxFields } from "./QuickFxFields";
 import { QUICK_ENTRY_KIND_ACCOUNT_TYPES, useQuickEntryForm } from "./useQuickEntryForm";
@@ -83,13 +82,16 @@ export function QuickInputBar({
   const kindTypes = QUICK_ENTRY_KIND_ACCOUNT_TYPES[form.kind];
 
   const kindTabs = (
-    <Tabs value={form.kind} onValueChange={form.handleKindChange}>
-      <TabsList variant="segmented" aria-label="Quick entry kind">
-        <TabsTrigger value="Expense">Expense</TabsTrigger>
-        <TabsTrigger value="Income">Income</TabsTrigger>
-        <TabsTrigger value="Transfer">Transfer</TabsTrigger>
-      </TabsList>
-    </Tabs>
+    <SegmentedControl
+      ariaLabel="Quick entry kind"
+      value={form.kind}
+      onValueChange={form.handleKindChange}
+      options={[
+        { value: "Expense", label: "Expense" },
+        { value: "Income", label: "Income" },
+        { value: "Transfer", label: "Transfer" },
+      ]}
+    />
   );
 
   const dateField = (
@@ -224,10 +226,21 @@ export function QuickInputBar({
           form.setFormError(null);
         }}
         placeholder="e.g. 45000 + 12500"
+        aria-describedby={
+          [
+            form.evalPreview?.error ? "quick-entry-amount-error" : null,
+            form.formError ? "quick-entry-form-error" : null,
+          ]
+            .filter(Boolean)
+            .join(" ") || undefined
+        }
+        invalid={Boolean(form.evalPreview?.error || form.formError)}
         disabled={form.isSubmitting}
       />
       {form.evalPreview?.error && (
-        <p className="text-label text-negative">{form.evalPreview.error}</p>
+        <p id="quick-entry-amount-error" className="text-label text-negative">
+          {form.evalPreview.error}
+        </p>
       )}
     </div>
   );
@@ -290,7 +303,7 @@ export function QuickInputBar({
         disabled={form.isSubmitting}
         loading={form.submittingMode === "post"}
       >
-        Post (Ctrl+Enter)
+        Post ({formatShortcutChord(["Ctrl", "Enter"])})
       </Button>
     </>
   );
@@ -358,7 +371,7 @@ export function QuickInputBar({
 
       {tagsField}
 
-      <FieldError>{form.formError}</FieldError>
+      <FieldError id="quick-entry-form-error">{form.formError}</FieldError>
 
       <div className="flex items-center justify-end gap-2 border-t border-hairline pt-3">
         {actionButtons}

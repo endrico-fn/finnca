@@ -1,28 +1,24 @@
-import { createColumnHelper, tableFeatures, useTable } from "@tanstack/react-table";
+import { useTable } from "@tanstack/react-table";
 import {
   measureElement as defaultMeasureElement,
   observeElementRect as defaultObserveElementRect,
   useVirtualizer,
 } from "@tanstack/react-virtual";
-import { BookOpen, Check, Lock, Tags } from "lucide-react";
-import { type KeyboardEvent, useMemo, useRef, useState } from "react";
+import { BookOpen } from "lucide-react";
+import { type KeyboardEvent, useEffect, useMemo, useRef } from "react";
 import {
-  AccountPathDisplay,
   AlertBanner,
-  Badge,
-  type BadgeTone,
   Button,
   EmptyState,
   LoadingState,
   Panel,
   TablePagination,
-  TagInput,
 } from "@/components/ui";
-import type { JournalStatus, LedgerEntryRow, TagItem } from "@/lib/bindings";
+import type { LedgerEntryRow, TagItem } from "@/lib/bindings";
 import { cn } from "@/lib/cn";
-import { formatDisplayDate } from "@/lib/dates";
-import { formatMinorMoney } from "@/lib/format";
 import { useUiStore } from "@/stores/uiStore";
+import { LedgerBulkActionBar } from "./LedgerBulkActionBar";
+import { ledgerTableFeatures, useLedgerTableColumns } from "./ledgerTableColumns";
 
 export interface LedgerTableProps {
   items: readonly LedgerEntryRow[];
@@ -53,18 +49,6 @@ const GRID_COLUMNS =
   "36px 104px minmax(180px, 1.8fr) minmax(210px, 2.2fr) minmax(110px, 1fr) 152px 132px";
 const FALLBACK_VIEWPORT_RECT = { width: 960, height: 520 };
 
-const STATUS_META: Record<JournalStatus, { label: string; tone: BadgeTone; muted?: boolean }> = {
-  Draft: { label: "Draft", tone: "warning" },
-  Posted: { label: "Posted", tone: "neutral" },
-  Reversed: { label: "Reversed", tone: "neutral", muted: true },
-};
-
-const ledgerTableFeatures = tableFeatures({
-  columnMeta: {} as { align?: "left" | "right" | "center" },
-});
-
-const columnHelper = createColumnHelper<typeof ledgerTableFeatures, LedgerEntryRow>();
-
 export function LedgerTable({
   items,
   totalCount,
@@ -93,9 +77,6 @@ export function LedgerTable({
   const dateFormat = useUiStore((state) => state.dateFormat);
   const density = useUiStore((state) => state.density);
   const scrollContainerRef = useRef<HTMLDivElement>(null);
-  const [bulkTagOpen, setBulkTagOpen] = useState(false);
-  const [bulkTags, setBulkTags] = useState<string[]>([]);
-  const [replaceBulkTags, setReplaceBulkTags] = useState(false);
 
   const selectedSet = useMemo(() => new Set(selectedEntryIds), [selectedEntryIds]);
   const selectedDraftCount = useMemo(
@@ -104,212 +85,14 @@ export function LedgerTable({
   );
   const allPageSelected = items.length > 0 && items.every((entry) => selectedSet.has(entry.id));
 
-  const columns = useMemo(
-    () =>
-      columnHelper.columns([
-        columnHelper.display({
-          id: "select",
-          meta: { align: "center" },
-          header: () => (
-            <input
-              type="checkbox"
-              aria-label="Select all entries on page"
-              checked={allPageSelected}
-              onChange={(event) => onToggleSelectAllPage(event.target.checked)}
-              className="h-3.5 w-3.5 rounded-xs border-hairline-strong bg-canvas accent-accent cursor-pointer"
-            />
-          ),
-          cell: (info) => {
-            const row = info.row.original;
-            const isChecked = selectedSet.has(row.id);
-            return (
-              <div className="flex items-center justify-center">
-                <input
-                  type="checkbox"
-                  aria-label={`Select entry ${row.description || row.payee || row.entryDate}`}
-                  checked={isChecked}
-                  onClick={(event) => event.stopPropagation()}
-                  onKeyDown={(event) => event.stopPropagation()}
-                  onChange={() => onToggleSelectRow(row.id)}
-                  className="h-3.5 w-3.5 rounded-xs border-hairline-strong bg-canvas accent-accent cursor-pointer"
-                />
-              </div>
-            );
-          },
-        }),
-        columnHelper.accessor((row) => row.entryDate, {
-          id: "entryDate",
-          header: "Date",
-          cell: (info) => (
-            <span className="font-mono text-xs text-ink-secondary tabular-nums">
-              {formatDisplayDate(info.getValue(), dateFormat)}
-            </span>
-          ),
-        }),
-        columnHelper.accessor((row) => row.description, {
-          id: "description",
-          header: "Description / Payee",
-          cell: (info) => {
-            const row = info.row.original;
-            const primaryLabel = row.description.trim() || row.payee.trim() || "Untitled entry";
-            const showPayeeSubline =
-              row.payee.trim().length > 0 && row.payee.trim() !== primaryLabel;
-
-            return (
-              <div className="min-w-0">
-                <div className="flex min-w-0 items-center gap-1.5">
-                  <span
-                    className={cn(
-                      "truncate text-xs font-medium text-ink",
-                      row.status === "Reversed" && "opacity-70",
-                    )}
-                  >
-                    {primaryLabel}
-                  </span>
-                  {row.entryMode === "Split" && (
-                    <Badge tone="neutral" mono size="xs" className="shrink-0">
-                      SPLIT
-                    </Badge>
-                  )}
-                </div>
-                {showPayeeSubline && (
-                  <p className="mt-0.5 truncate text-label text-ink-muted">{row.payee}</p>
-                )}
-              </div>
-            );
-          },
-        }),
-        columnHelper.accessor((row) => row.accountPaths.join(" "), {
-          id: "accountPaths",
-          header: "Account Path(s)",
-          cell: (info) => {
-            const row = info.row.original;
-            const visiblePaths = row.accountPaths.slice(0, 2);
-            const remainingCount = Math.max(0, row.accountPaths.length - visiblePaths.length);
-
-            return (
-              <div className="flex min-w-0 flex-wrap items-center gap-1">
-                {visiblePaths.map((path) => (
-                  <span
-                    key={path}
-                    className="inline-flex max-w-full items-center rounded-xs border border-hairline bg-canvas px-1.5 py-0.5"
-                  >
-                    <AccountPathDisplay path={path} compact className="max-w-[180px]" />
-                  </span>
-                ))}
-                {remainingCount > 0 && (
-                  <Badge tone="neutral" mono size="xs">
-                    +{remainingCount}
-                  </Badge>
-                )}
-                {row.isMultiCurrency && (
-                  <Badge tone="info" mono size="xs">
-                    FX
-                  </Badge>
-                )}
-              </div>
-            );
-          },
-        }),
-        columnHelper.accessor((row) => row.tags.map((tag) => tag.name).join(","), {
-          id: "tags",
-          header: "Tags",
-          cell: (info) => {
-            const tags = info.row.original.tags;
-            if (tags.length === 0) {
-              return <span className="font-mono text-label text-ink-subtle">—</span>;
-            }
-            return (
-              <div className="flex flex-wrap items-center gap-1">
-                {tags.slice(0, 2).map((tag) => (
-                  <Badge key={tag.id} tone="neutral" mono size="xs">
-                    #{tag.name}
-                  </Badge>
-                ))}
-                {tags.length > 2 && (
-                  <Badge tone="neutral" mono size="xs">
-                    +{tags.length - 2}
-                  </Badge>
-                )}
-              </div>
-            );
-          },
-        }),
-        columnHelper.accessor((row) => row.status, {
-          id: "status",
-          header: "Status",
-          cell: (info) => {
-            const row = info.row.original;
-            const statusMeta = STATUS_META[row.status];
-
-            return (
-              <div className="flex flex-wrap items-center gap-1">
-                <Badge
-                  tone={statusMeta.tone}
-                  size="xs"
-                  className={statusMeta.muted ? "opacity-60" : undefined}
-                >
-                  {statusMeta.label}
-                </Badge>
-                {row.hasReconciledPostings ? (
-                  <Badge tone="positive" size="xs">
-                    <Lock aria-hidden="true" className="h-2.5 w-2.5" />
-                    <Check aria-hidden="true" className="h-2.5 w-2.5" />
-                    <span>Reconciled</span>
-                  </Badge>
-                ) : row.hasClearedPostings ? (
-                  <Badge tone="accent" size="xs">
-                    Cleared
-                  </Badge>
-                ) : null}
-              </div>
-            );
-          },
-        }),
-        columnHelper.accessor((row) => row.primaryAmountMinor, {
-          id: "amount",
-          header: "Amount",
-          meta: { align: "right" },
-          cell: (info) => {
-            const row = info.row.original;
-            const formatted = formatMinorMoney(
-              row.primaryAmountMinor,
-              row.primaryExponent,
-              row.primarySymbol,
-              { showSign: true, privacyBlur: privacyMode },
-            );
-
-            return (
-              <div className="text-right">
-                <span
-                  className={cn(
-                    "font-mono text-xs font-medium tabular-nums",
-                    privacyMode
-                      ? "text-ink-muted"
-                      : row.primaryAmountMinor > 0
-                        ? "text-positive"
-                        : row.primaryAmountMinor < 0
-                          ? "text-negative"
-                          : "text-ink",
-                    !privacyMode && row.status === "Reversed" && "line-through opacity-70",
-                  )}
-                >
-                  {formatted}
-                </span>
-              </div>
-            );
-          },
-        }),
-      ]),
-    [
-      allPageSelected,
-      dateFormat,
-      onToggleSelectAllPage,
-      onToggleSelectRow,
-      privacyMode,
-      selectedSet,
-    ],
-  );
+  const columns = useLedgerTableColumns({
+    allPageSelected,
+    dateFormat,
+    onToggleSelectAllPage,
+    onToggleSelectRow,
+    privacyMode,
+    selectedSet,
+  });
 
   const table = useTable({
     features: ledgerTableFeatures,
@@ -351,6 +134,16 @@ export function LedgerTable({
   });
 
   const virtualItems = rowVirtualizer.getVirtualItems();
+
+  useEffect(() => {
+    void density;
+    rowVirtualizer.measure();
+  }, [density, rowVirtualizer]);
+
+  useEffect(() => {
+    void offset;
+    scrollContainerRef.current?.scrollTo?.({ top: 0 });
+  }, [offset]);
 
   const handleRowKeyDown = (
     event: KeyboardEvent<HTMLTableRowElement>,
@@ -427,6 +220,7 @@ export function LedgerTable({
       ) : (
         <div ref={scrollContainerRef} className="min-h-[240px] flex-1 overflow-auto">
           <table className="grid w-full min-w-[900px] border-collapse text-left">
+            <caption className="sr-only">Journal entries</caption>
             <thead className="sticky top-0 z-10 grid border-b border-hairline bg-elevated">
               {table.getHeaderGroups().map((headerGroup) => (
                 <tr
@@ -471,13 +265,14 @@ export function LedgerTable({
                     data-index={virtualRow.index}
                     ref={rowVirtualizer.measureElement}
                     tabIndex={0}
-                    aria-selected={isActive || isSelected}
+                    aria-current={isActive ? "true" : undefined}
+                    data-selected={isSelected || undefined}
                     onClick={() => onSelectEntry(row.original.id)}
                     onKeyDown={(event) =>
                       handleRowKeyDown(event, virtualRow.index, row.original.id)
                     }
                     className={cn(
-                      "absolute top-0 left-0 grid w-full items-center border-b border-hairline transition-colors duration-75 cursor-pointer",
+                      "absolute top-0 left-0 grid w-full items-center border-b border-hairline transition-colors duration-micro cursor-pointer",
                       "focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-inset focus-visible:ring-accent",
                       isActive
                         ? "bg-active"
@@ -513,120 +308,16 @@ export function LedgerTable({
         </div>
       )}
 
-      {selectedEntryIds.length > 0 && (
-        <section
-          aria-label="Bulk ledger actions"
-          className="flex shrink-0 flex-col gap-2 border-t border-accent-border bg-elevated px-3.5 py-2"
-        >
-          <div className="flex flex-wrap items-center justify-between gap-3">
-            <div className="flex items-center gap-2">
-              <Badge tone="accent" mono size="xs">
-                {selectedEntryIds.length} selected
-              </Badge>
-              <span className="text-label text-ink-muted">
-                Bulk-post drafts, apply tags, or update statement clearing state
-              </span>
-            </div>
-
-            <div className="flex flex-wrap items-center gap-1.5">
-              {selectedDraftCount > 0 && onBulkPostDrafts && (
-                <Button
-                  type="button"
-                  variant="primary"
-                  size="xs"
-                  loading={isBulkMutating}
-                  onClick={() => void onBulkPostDrafts()}
-                >
-                  Post Drafts ({selectedDraftCount})
-                </Button>
-              )}
-              {onBulkTagEntries && (
-                <Button
-                  type="button"
-                  variant={bulkTagOpen ? "primary" : "secondary"}
-                  size="xs"
-                  leftIcon={<Tags className="h-3 w-3" />}
-                  disabled={isBulkMutating}
-                  onClick={() => setBulkTagOpen((prev) => !prev)}
-                >
-                  Tag Selected
-                </Button>
-              )}
-              <Button
-                type="button"
-                variant="secondary"
-                size="xs"
-                loading={isBulkMutating}
-                onClick={() => void onBulkReconcile("Cleared")}
-              >
-                Mark Cleared
-              </Button>
-              <Button
-                type="button"
-                variant="secondary"
-                size="xs"
-                loading={isBulkMutating}
-                onClick={() => void onBulkReconcile("Uncleared")}
-              >
-                Mark Uncleared
-              </Button>
-              <Button
-                type="button"
-                variant="ghost"
-                size="xs"
-                disabled={isBulkMutating}
-                onClick={() => {
-                  setBulkTagOpen(false);
-                  setBulkTags([]);
-                  onClearSelection();
-                }}
-              >
-                Clear Selection
-              </Button>
-            </div>
-          </div>
-
-          {bulkTagOpen && onBulkTagEntries && (
-            <div className="flex flex-wrap items-center gap-2 border-t border-hairline pt-2">
-              <div className="min-w-[220px] flex-1">
-                <TagInput
-                  id="bulk-ledger-tags"
-                  ariaLabel="Bulk entry tags"
-                  value={bulkTags}
-                  onChange={setBulkTags}
-                  suggestions={tagSuggestions}
-                  placeholder="Add #tags to apply..."
-                  disabled={isBulkMutating}
-                />
-              </div>
-              <label className="inline-flex cursor-pointer items-center gap-1.5 text-label text-ink-secondary">
-                <input
-                  type="checkbox"
-                  checked={replaceBulkTags}
-                  onChange={(event) => setReplaceBulkTags(event.target.checked)}
-                  disabled={isBulkMutating}
-                  className="h-3.5 w-3.5 rounded-xs border-hairline-strong bg-surface accent-accent"
-                />
-                <span>Replace existing</span>
-              </label>
-              <Button
-                type="button"
-                variant="primary"
-                size="xs"
-                disabled={bulkTags.length === 0 && !replaceBulkTags}
-                loading={isBulkMutating}
-                onClick={async () => {
-                  await onBulkTagEntries(bulkTags, replaceBulkTags);
-                  setBulkTags([]);
-                  setBulkTagOpen(false);
-                }}
-              >
-                Apply Tags
-              </Button>
-            </div>
-          )}
-        </section>
-      )}
+      <LedgerBulkActionBar
+        selectedCount={selectedEntryIds.length}
+        selectedDraftCount={selectedDraftCount}
+        isBulkMutating={isBulkMutating}
+        tagSuggestions={tagSuggestions}
+        onClearSelection={onClearSelection}
+        onBulkReconcile={onBulkReconcile}
+        onBulkPostDrafts={onBulkPostDrafts}
+        onBulkTagEntries={onBulkTagEntries}
+      />
 
       <TablePagination
         totalCount={totalCount}

@@ -11,7 +11,7 @@ pub mod reports;
 pub mod rules;
 pub mod tags;
 
-use chrono::{Months, NaiveDate, Utc};
+use crate::time::{today_local_iso, utc_now_iso};
 use finnca_core::{
     AccountPath, AccountType, CashFlowActivity, FinncaError, FxGraph, FxRatePoint,
     FxRatePreference, FxRateType, validate_custom_exponent, validate_iso_date,
@@ -156,7 +156,7 @@ pub(crate) fn ensure_opening_balances_account_for_currency(
 
     let parsed = AccountPath::parse(OPENING_BALANCES_PATH)?;
     let new_id = Uuid::now_v7().to_string();
-    let now_iso = Utc::now().to_rfc3339();
+    let now_iso = utc_now_iso();
 
     tx.execute(
         "INSERT INTO accounts
@@ -198,7 +198,7 @@ pub fn ensure_trading_fx_account(
     }
 
     let new_id = Uuid::now_v7().to_string();
-    let now_iso = Utc::now().to_rfc3339();
+    let now_iso = utc_now_iso();
     let description = format!("System FX trading clearing account for {}", meta.code);
 
     tx.execute(
@@ -393,38 +393,20 @@ pub(crate) fn escape_like_pattern(raw: &str) -> String {
     out
 }
 
+/// Returns inclusive-start and exclusive-end B-tree range bounds (`"{p}:"`, `"{p};"`) matching
+/// every descendant `canonical_path` under `canonical_path` without `LIKE ... ESCAPE`.
+pub(crate) fn canonical_subtree_bounds(canonical_path: &str) -> (String, String) {
+    (format!("{canonical_path}:"), format!("{canonical_path};"))
+}
+
 pub(crate) fn resolve_as_of_date(as_of_date: Option<&str>) -> Result<String, FinncaError> {
     match normalize_optional(as_of_date) {
         Some(raw) => {
             validate_iso_date(raw)?;
             Ok(raw.to_string())
         }
-        None => Ok(chrono::Local::now().format("%Y-%m-%d").to_string()),
+        None => Ok(today_local_iso()),
     }
-}
-
-pub(crate) fn parse_naive_date(iso: &str) -> Result<NaiveDate, FinncaError> {
-    NaiveDate::parse_from_str(iso, "%Y-%m-%d").map_err(|err| FinncaError::StorageError {
-        message: format!("invalid ISO date '{iso}': {err}"),
-    })
-}
-
-pub(crate) fn last_day_of_month(year: i32, month: u32) -> Result<NaiveDate, FinncaError> {
-    let first =
-        NaiveDate::from_ymd_opt(year, month, 1).ok_or_else(|| FinncaError::StorageError {
-            message: format!("invalid year/month {year:04}-{month:02}"),
-        })?;
-    let next_month =
-        first
-            .checked_add_months(Months::new(1))
-            .ok_or_else(|| FinncaError::StorageError {
-                message: format!("month overflow after {year:04}-{month:02}"),
-            })?;
-    next_month
-        .pred_opt()
-        .ok_or_else(|| FinncaError::StorageError {
-            message: format!("date underflow in {year:04}-{month:02}"),
-        })
 }
 
 pub(crate) fn checked_add_i64(acc: i64, val: i64, context: &str) -> Result<i64, FinncaError> {
@@ -460,7 +442,7 @@ pub struct VaultTelemetry {
     pub drift_currencies: Vec<String>,
     /// Number of non-system, non-archived user accounts.
     pub account_count: u32,
-    /// Number of active scheduled entries due on or before today UTC.
+    /// Number of active scheduled entries due on or before today (local date).
     pub due_scheduled_count: u32,
     /// Total journal entries in the vault.
     pub entry_count: u32,
@@ -472,7 +454,23 @@ pub struct VaultTelemetry {
 ///
 /// Returns [`FinncaError::StorageError`] if `SQLite` queries fail.
 pub fn get_vault_telemetry(conn: &Connection) -> Result<VaultTelemetry, FinncaError> {
-    let (books_balanced, drift_currencies) = ledger::check_books_balanced(conn)?;
+    get_vault_telemetry_with_balance(conn, None)
+}
+
+/// Computes compact vault status telemetry, optionally reusing a precomputed `(books_balanced, drift_currencies)`
+/// result so repeated statusline polls avoid full-ledger balance scans while the vault is unchanged.
+///
+/// # Errors
+///
+/// Returns [`FinncaError::StorageError`] if `SQLite` queries fail.
+pub fn get_vault_telemetry_with_balance(
+    conn: &Connection,
+    precomputed_balance: Option<(bool, Vec<String>)>,
+) -> Result<VaultTelemetry, FinncaError> {
+    let (books_balanced, drift_currencies) = match precomputed_balance {
+        Some(cached) => cached,
+        None => ledger::check_books_balanced(conn)?,
+    };
     let acct_i64: i64 = conn
         .query_row(
             "SELECT COUNT(*) FROM accounts WHERE is_system = 0 AND is_archived = 0",
@@ -485,7 +483,7 @@ pub fn get_vault_telemetry(conn: &Connection) -> Result<VaultTelemetry, FinncaEr
         .query_row("SELECT COUNT(*) FROM journal_entries", [], |row| row.get(0))
         .map_err(|err| map_sqlite_error("failed to count journal entries", &err))?;
     let entry_count = parse_count_u32("journal entry count", entry_i64)?;
-    let today = Utc::now().format("%Y-%m-%d").to_string();
+    let today = today_local_iso();
     let due_scheduled_count = planning::count_due_scheduled(conn, &today)?;
 
     Ok(VaultTelemetry {
@@ -516,6 +514,33 @@ fn find_account_id_by_canonical(
     .map_err(|err| map_sqlite_error("failed to look up account by canonical path", &err))
 }
 
+pub(crate) fn ensure_account_eligible(
+    path: &str,
+    is_system: bool,
+    is_placeholder: bool,
+    is_archived: bool,
+    disallowed_context: &str,
+) -> Result<(), FinncaError> {
+    if is_system {
+        return Err(FinncaError::InvalidAccountPath {
+            path: path.to_string(),
+            reason: format!("system accounts cannot be {disallowed_context}"),
+        });
+    }
+    if is_placeholder {
+        return Err(FinncaError::InvalidAccountPath {
+            path: path.to_string(),
+            reason: format!("placeholder group accounts cannot be {disallowed_context}"),
+        });
+    }
+    if is_archived {
+        return Err(FinncaError::AccountArchived {
+            path: path.to_string(),
+        });
+    }
+    Ok(())
+}
+
 pub(crate) fn parse_exponent_i64(code: &str, exponent_i64: i64) -> Result<u8, FinncaError> {
     let exponent = u8::try_from(exponent_i64).map_err(|err| FinncaError::StorageError {
         message: format!("currency '{code}' has invalid exponent {exponent_i64}: {err}"),
@@ -525,12 +550,20 @@ pub(crate) fn parse_exponent_i64(code: &str, exponent_i64: i64) -> Result<u8, Fi
 }
 
 pub(crate) fn load_active_fx_graph(conn: &Connection) -> Result<FxGraph, FinncaError> {
-    let rates = load_active_fx_rate_points(conn)?;
+    load_active_fx_graph_for_entry(conn, None)
+}
+
+pub(crate) fn load_active_fx_graph_for_entry(
+    conn: &Connection,
+    include_draft_entry_id: Option<&str>,
+) -> Result<FxGraph, FinncaError> {
+    let rates = load_active_fx_rate_points_for_entry(conn, include_draft_entry_id)?;
     Ok(FxGraph::new(&rates))
 }
 
-pub(crate) fn load_active_fx_rate_points(
+fn load_active_fx_rate_points_for_entry(
     conn: &Connection,
+    include_draft_entry_id: Option<&str>,
 ) -> Result<Vec<FxRatePoint>, FinncaError> {
     let mut stmt = conn
         .prepare(
@@ -541,7 +574,8 @@ pub(crate) fn load_active_fx_rate_points(
                  OR EXISTS (
                      SELECT 1 FROM postings p
                      JOIN journal_entries je ON je.id = p.entry_id
-                     WHERE p.fx_rate_id = fx_rates.id AND je.status != 'Draft'
+                     WHERE p.fx_rate_id = fx_rates.id
+                       AND (je.status != 'Draft' OR (?1 IS NOT NULL AND je.id = ?1))
                  )
              )
              ORDER BY observed_at DESC, id DESC",
@@ -549,7 +583,7 @@ pub(crate) fn load_active_fx_rate_points(
         .map_err(|err| map_sqlite_error("failed to prepare active FX rate query", &err))?;
 
     let rows = stmt
-        .query_map([], |row| {
+        .query_map(params![include_draft_entry_id], |row| {
             Ok((
                 row.get::<_, String>(0)?,
                 row.get::<_, String>(1)?,

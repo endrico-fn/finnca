@@ -1,5 +1,5 @@
 import { Channel } from "@tauri-apps/api/core";
-import { Download, FolderOpen, Lock, ShieldCheck } from "lucide-react";
+import { Download, FolderOpen, Lock, RotateCcw, ShieldCheck } from "lucide-react";
 import { useState } from "react";
 import {
   AlertBanner,
@@ -11,10 +11,8 @@ import {
   Panel,
   PanelBody,
   PanelHeader,
+  SegmentedControl,
   Status,
-  Tabs,
-  TabsList,
-  TabsTrigger,
 } from "@/components/ui";
 import {
   type BackupSummary,
@@ -79,8 +77,8 @@ function ExportProgressBar({
         className="h-1.5 w-full overflow-hidden rounded-xs bg-surface"
       >
         <div
-          className="h-full rounded-none bg-accent transition-all"
-          style={{ width: `${percent}%` }}
+          className="h-full origin-left rounded-none bg-accent transition-transform duration-slow ease-enter"
+          style={{ transform: `scaleX(${Math.min(100, Math.max(0, percent)) / 100})` }}
         />
       </div>
     </div>
@@ -90,6 +88,7 @@ function ExportProgressBar({
 export function PortabilityExportSection() {
   const session = useSessionStore((state) => state.session);
   const pushToast = useUiStore((state) => state.pushToast);
+  const setVaultManagerOpen = useUiStore((state) => state.setVaultManagerOpen);
 
   const [exportFormat, setExportFormat] = useState<ExportFormat>("Csv");
   const [exportDateFrom, setExportDateFrom] = useState("");
@@ -125,14 +124,14 @@ export function PortabilityExportSection() {
         setExportSummary(null);
       }
     } catch {
-      setExportError("Native save dialog unavailable. Enter the destination path manually.");
+      setExportError("Native save dialog unavailable. Please retry choosing an export path.");
     }
   };
 
   const handleExportLedger = async () => {
     const trimmedPath = exportOutputPath.trim();
     if (trimmedPath.length === 0) {
-      setExportError("Specify an export output file path.");
+      setExportError("Select an export destination using Save As...");
       return;
     }
 
@@ -213,14 +212,14 @@ export function PortabilityExportSection() {
         setBackupSummary(null);
       }
     } catch {
-      setBackupError("Native save dialog unavailable. Enter the backup file path manually.");
+      setBackupError("Native save dialog unavailable. Please retry choosing a backup path.");
     }
   };
 
   const handleExportBackup = async () => {
     const trimmedPath = backupDestPath.trim();
     if (trimmedPath.length === 0) {
-      setBackupError("Specify a destination path for the encrypted .finnca backup.");
+      setBackupError("Select a backup destination using Save As...");
       return;
     }
 
@@ -270,22 +269,19 @@ export function PortabilityExportSection() {
         <PanelBody className="space-y-[var(--space-section-gap)]">
           <div className="space-y-1.5">
             <FieldLabel required>Export Format</FieldLabel>
-            <Tabs
+            <SegmentedControl
+              ariaLabel="Export ledger format"
               value={exportFormat}
               onValueChange={(value) => {
-                setExportFormat(value as ExportFormat);
+                setExportFormat(value);
                 setExportSummary(null);
                 setExportError(null);
               }}
-            >
-              <TabsList variant="segmented" aria-label="Export ledger format">
-                {EXPORT_FORMATS.map((fmt) => (
-                  <TabsTrigger key={fmt} value={fmt}>
-                    {EXPORT_FORMAT_META[fmt].label}
-                  </TabsTrigger>
-                ))}
-              </TabsList>
-            </Tabs>
+              options={EXPORT_FORMATS.map((fmt) => ({
+                value: fmt,
+                label: EXPORT_FORMAT_META[fmt].label,
+              }))}
+            />
           </div>
 
           <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
@@ -334,13 +330,18 @@ export function PortabilityExportSection() {
               <Input
                 id="export-output-path"
                 mono
+                readOnly
                 value={exportOutputPath}
-                onChange={(event) => {
-                  setExportOutputPath(event.target.value);
-                  setExportError(null);
+                onClick={() => {
+                  if (!isExporting) {
+                    void handleBrowseExportPath();
+                  }
                 }}
-                placeholder={`/path/to/finnca-ledger.${exportFormat.toLowerCase()}`}
+                placeholder={`Click Save As... to choose a .${exportFormat.toLowerCase()} destination`}
+                invalid={Boolean(exportError)}
+                aria-describedby={exportError ? "export-error" : undefined}
                 containerClassName="flex-1"
+                className="cursor-pointer"
                 disabled={isExporting}
               />
               <Button
@@ -367,7 +368,7 @@ export function PortabilityExportSection() {
             </AlertBanner>
           )}
 
-          <FieldError>{exportError}</FieldError>
+          <FieldError id="export-error">{exportError}</FieldError>
 
           <Button
             type="button"
@@ -402,13 +403,18 @@ export function PortabilityExportSection() {
               <Input
                 id="backup-dest-path"
                 mono
+                readOnly
                 value={backupDestPath}
-                onChange={(event) => {
-                  setBackupDestPath(event.target.value);
-                  setBackupError(null);
+                onClick={() => {
+                  if (!isBackingUp) {
+                    void handleBrowseBackupPath();
+                  }
                 }}
-                placeholder="/path/to/finnca-backup.finnca"
+                placeholder="Click Save As... to choose a .finnca backup destination"
+                invalid={Boolean(backupError)}
+                aria-describedby={backupError ? "backup-error" : undefined}
                 containerClassName="flex-1"
+                className="cursor-pointer"
                 disabled={isBackingUp}
               />
               <Button
@@ -445,7 +451,7 @@ export function PortabilityExportSection() {
             </div>
           )}
 
-          <FieldError>{backupError}</FieldError>
+          <FieldError id="backup-error">{backupError}</FieldError>
 
           <Button
             type="button"
@@ -458,6 +464,27 @@ export function PortabilityExportSection() {
           >
             Export Encrypted Backup (.finnca)
           </Button>
+
+          <div className="border-t border-hairline pt-3">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="space-y-0.5">
+                <p className="text-label font-medium text-ink">Restore Encrypted Backup</p>
+                <p className="text-caption text-ink-muted">
+                  Register and open an existing .finnca vault backup via Vault Manager.
+                </p>
+              </div>
+              <Button
+                type="button"
+                variant="ghost"
+                size="xs"
+                leftIcon={<RotateCcw className="h-3.5 w-3.5" />}
+                onClick={() => setVaultManagerOpen(true, "import")}
+                disabled={isBackingUp}
+              >
+                Restore / Open Backup
+              </Button>
+            </div>
+          </div>
         </PanelBody>
       </Panel>
     </div>

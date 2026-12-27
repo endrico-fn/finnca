@@ -12,7 +12,7 @@
 
   --color-ink: #eef1f4;
   --color-ink-secondary: #a6b0bc;
-  --color-ink-muted: #727c88;
+  --color-ink-muted: #7f8996;
   --color-ink-subtle: #4b535e;
   --color-ink-inverse: #07130f;
 
@@ -54,9 +54,9 @@
 
   --radius-none: 0px;
   --radius-xs: 2px;
-  --radius-sm: 2px;
-  --radius-md: 2px;
-  --radius-lg: 2px;
+  --radius-sm: 4px;
+  --radius-md: 6px;
+  --radius-lg: 8px;
 
   --shadow-popover: 0 8px 24px rgba(0, 0, 0, 0.55);
   --shadow-modal: 0 16px 40px rgba(0, 0, 0, 0.72);
@@ -66,12 +66,31 @@
   --spacing-sidebar: 216px;
   --spacing-sidebar-collapsed: 52px;
 
-  --ease-snappy: cubic-bezier(0.16, 1, 0.3, 1);
-  --ease-smooth: cubic-bezier(0.22, 1, 0.36, 1);
+  --ease-enter: cubic-bezier(0.16, 1, 0.3, 1);
+  --ease-move: cubic-bezier(0.22, 1, 0.36, 1);
   --ease-exit: cubic-bezier(0.4, 0, 1, 1);
+
+  --transition-duration-micro: 90ms;
+  --transition-duration-fast: 120ms;
+  --transition-duration-base: 160ms;
+  --transition-duration-slow: 200ms;
 }
 
 :root {
+  /* Motion contract: one tiered scale for CSS transitions and keyframes. */
+  --duration-micro: var(--transition-duration-micro);
+  --duration-fast: var(--transition-duration-fast);
+  --duration-base: var(--transition-duration-base);
+  --duration-slow: var(--transition-duration-slow);
+
+  /* Layered z-index hierarchy preventing portal collisions (modals never cover toasts). */
+  --z-sticky: 10;
+  --z-drawer: 30;
+  --z-modal: 40;
+  --z-popover: 50;
+  --z-tooltip: 60;
+  --z-toast: 70;
+
   --space-page-x: 16px;
   --space-page-y: 12px;
   --space-section-gap: 12px;

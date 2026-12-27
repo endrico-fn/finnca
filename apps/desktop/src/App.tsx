@@ -1,5 +1,4 @@
 import { QueryClientProvider } from "@tanstack/react-query";
-import { MotionConfig } from "motion/react";
 import { useEffect } from "react";
 import { AppShell, ErrorBoundary } from "@/components/shell";
 import { ToastViewport, TooltipProvider } from "@/components/ui";
@@ -11,11 +10,9 @@ import { useSessionBridge } from "@/hooks/useSessionBridge";
 import { commands } from "@/lib/bindings";
 import { queryClient } from "@/lib/queryClient";
 import { useSessionStore } from "@/stores/sessionStore";
-import { useUiStore } from "@/stores/uiStore";
 
 function FinncaApplication() {
   const status = useSessionStore((state) => state.status);
-  const animationLevel = useUiStore((state) => state.animationLevel);
 
   useSessionBridge();
 
@@ -47,21 +44,19 @@ function FinncaApplication() {
   }, []);
 
   return (
-    <MotionConfig reducedMotion={animationLevel === "Reduced" ? "always" : "user"}>
-      <TooltipProvider>
-        <ErrorBoundary>
-          {status !== "unlocked" ? (
-            <VaultGate hideToastViewport hideVaultManager />
-          ) : (
-            <AppShell hideToastViewport lockedContent={<UnlockVault />}>
-              <WorkspaceRouter />
-            </AppShell>
-          )}
-        </ErrorBoundary>
-        <VaultManagerModal />
-        <ToastViewport />
-      </TooltipProvider>
-    </MotionConfig>
+    <TooltipProvider>
+      <ErrorBoundary>
+        {status !== "unlocked" ? (
+          <VaultGate hideToastViewport hideVaultManager />
+        ) : (
+          <AppShell hideToastViewport lockedContent={<UnlockVault />}>
+            <WorkspaceRouter />
+          </AppShell>
+        )}
+      </ErrorBoundary>
+      <VaultManagerModal />
+      <ToastViewport />
+    </TooltipProvider>
   );
 }
 

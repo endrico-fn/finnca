@@ -1,6 +1,6 @@
 //! Vault lifecycle, authentication, rekeying, integrity, and session heartbeat commands.
 
-use std::path::PathBuf;
+use std::path::Path;
 
 use finnca_core::FinncaError;
 use finnca_vault::{CreateVaultInput, IntegrityReport, VaultSessionInfo, VaultSummary};
@@ -30,8 +30,17 @@ pub async fn list_vaults(state: State<'_, AppState>) -> Result<Vec<VaultSummary>
 pub async fn create_vault(
     app: AppHandle,
     state: State<'_, AppState>,
-    input: CreateVaultInput,
+    mut input: CreateVaultInput,
 ) -> Result<VaultSessionInfo, FinncaError> {
+    if let Some(raw_dir) = input
+        .custom_dir
+        .as_deref()
+        .map(str::trim)
+        .filter(|dir| !dir.is_empty())
+    {
+        let verified_dir = state.verify_dir_path(Path::new(raw_dir))?;
+        input.custom_dir = Some(verified_dir.to_string_lossy().into_owned());
+    }
     state
         .activate_session(app, move |manager| manager.create_vault(input))
         .await
@@ -51,10 +60,11 @@ pub async fn register_existing_vault(
     file_path: String,
     password: String,
 ) -> Result<VaultSessionInfo, FinncaError> {
+    let password = Zeroizing::new(password);
+    let verified_path = state.verify_read_path(Path::new(file_path.trim()))?;
     state
         .activate_session(app, move |manager| {
-            let password = Zeroizing::new(password);
-            manager.register_existing_vault(name, PathBuf::from(file_path), &password)
+            manager.register_existing_vault(name, verified_path, &password)
         })
         .await
 }
@@ -72,9 +82,9 @@ pub async fn unlock_vault(
     vault_id: String,
     password: String,
 ) -> Result<VaultSessionInfo, FinncaError> {
+    let password = Zeroizing::new(password);
     state
         .activate_session(app, move |manager| {
-            let password = Zeroizing::new(password);
             manager.unlock_vault(&vault_id, &password)
         })
         .await
@@ -138,9 +148,9 @@ pub async fn delete_vault(
     password: String,
     confirm_name: String,
 ) -> Result<(), FinncaError> {
+    let password = Zeroizing::new(password);
     let deleted_active = state
         .run_vault(move |manager| {
-            let password = Zeroizing::new(password);
             let was_active_unlocked = manager.active_vault_id() == Some(vault_id.as_str());
             manager.delete_vault(&vault_id, &password, &confirm_name)?;
             Ok(was_active_unlocked)
@@ -172,11 +182,11 @@ pub async fn rekey_vault(
     new_password: String,
     confirm_new_password: String,
 ) -> Result<(), FinncaError> {
+    let current_password = Zeroizing::new(current_password);
+    let new_password = Zeroizing::new(new_password);
+    let confirm_new_password = Zeroizing::new(confirm_new_password);
     state
         .run_vault(move |manager| {
-            let current_password = Zeroizing::new(current_password);
-            let new_password = Zeroizing::new(new_password);
-            let confirm_new_password = Zeroizing::new(confirm_new_password);
             manager.rekey_active_vault(&current_password, &new_password, &confirm_new_password)
         })
         .await?;

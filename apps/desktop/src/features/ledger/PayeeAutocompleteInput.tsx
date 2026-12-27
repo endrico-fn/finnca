@@ -1,8 +1,10 @@
 import { useQuery } from "@tanstack/react-query";
-import { type KeyboardEvent, useEffect, useId, useMemo, useRef, useState } from "react";
+import { Popover as PopoverPrimitive } from "radix-ui";
+import { type KeyboardEvent, useId, useMemo, useState } from "react";
 import { Input, type InputProps } from "@/components/ui/Input";
 import { findNextNavIndex } from "@/components/ui/listNav";
 import { useDebouncedValue } from "@/hooks/useDebouncedValue";
+import { FinncaIpcError } from "@/lib/api";
 import { commands } from "@/lib/bindings";
 import { payeesQueryKey } from "@/lib/queryKeys";
 import { useSessionStore } from "@/stores/sessionStore";
@@ -23,7 +25,6 @@ export function PayeeAutocompleteInput({
   ...props
 }: PayeeAutocompleteInputProps) {
   const session = useSessionStore((state) => state.session);
-  const containerRef = useRef<HTMLDivElement>(null);
   const listboxId = useId();
   const [open, setOpen] = useState(false);
   const [highlightedIndex, setHighlightedIndex] = useState(-1);
@@ -39,6 +40,9 @@ export function PayeeAutocompleteInput({
         12,
       );
       if (result.status === "error") {
+        if (result.error.code === "VaultLocked") {
+          throw new FinncaIpcError(result.error);
+        }
         return [];
       }
       return result.data;
@@ -56,18 +60,11 @@ export function PayeeAutocompleteInput({
     );
   }, [payeesQuery.data, value]);
 
-  useEffect(() => {
-    if (!open) {
-      return;
-    }
-    const handlePointerDown = (event: MouseEvent) => {
-      if (containerRef.current && !containerRef.current.contains(event.target as Node)) {
-        setOpen(false);
-      }
-    };
-    window.addEventListener("mousedown", handlePointerDown);
-    return () => window.removeEventListener("mousedown", handlePointerDown);
-  }, [open]);
+  const showMenu = open && !disabled && suggestions.length > 0;
+  const activeOptionId =
+    showMenu && highlightedIndex >= 0 && highlightedIndex < suggestions.length
+      ? `${listboxId}-option-${highlightedIndex}`
+      : undefined;
 
   const handleSelectSuggestion = (payeeName: string) => {
     onValueChange(payeeName);
@@ -76,7 +73,7 @@ export function PayeeAutocompleteInput({
   };
 
   const handleInputKeyDown = (event: KeyboardEvent<HTMLInputElement>) => {
-    if (open && suggestions.length > 0) {
+    if (showMenu) {
       if (event.key === "ArrowDown" || event.key === "ArrowUp") {
         event.preventDefault();
         setHighlightedIndex((prev) =>
@@ -84,82 +81,96 @@ export function PayeeAutocompleteInput({
         );
         return;
       }
-      if (event.key === "Enter" && highlightedIndex >= 0 && highlightedIndex < suggestions.length) {
-        event.preventDefault();
+      if (event.key === "Enter" && highlightedIndex >= 0) {
         const chosen = suggestions[highlightedIndex];
         if (chosen) {
+          event.preventDefault();
           handleSelectSuggestion(chosen);
           return;
         }
       }
       if (event.key === "Escape") {
         event.preventDefault();
+        event.stopPropagation();
         setOpen(false);
         return;
+      }
+      if (event.key === "Tab") {
+        setOpen(false);
       }
     }
     onKeyDown?.(event);
   };
 
-  const showMenu = open && !disabled && suggestions.length > 0;
-
   return (
-    <div ref={containerRef} className="relative">
-      <Input
-        {...props}
-        value={value}
-        disabled={disabled}
-        placeholder={placeholder}
-        role="combobox"
-        aria-expanded={showMenu}
-        aria-controls={listboxId}
-        aria-autocomplete="list"
-        onFocus={(event) => {
-          setOpen(true);
-          onFocus?.(event);
-        }}
-        onBlur={(event) => {
-          onBlur?.(event);
-        }}
-        onChange={(event) => {
-          onValueChange(event.target.value);
-          setOpen(true);
-          setHighlightedIndex(-1);
-        }}
-        onKeyDown={handleInputKeyDown}
-      />
-
-      {showMenu && (
-        <div
-          id={listboxId}
-          role="listbox"
-          className="finnca-popover absolute top-full right-0 left-0 z-50 mt-1 max-h-48 overflow-y-auto rounded-xs border border-hairline-strong bg-elevated p-1 shadow-popover"
-        >
-          {suggestions.map((suggestion, index) => {
-            const active = index === highlightedIndex;
-            return (
-              <button
-                key={suggestion}
-                type="button"
-                role="option"
-                aria-selected={active}
-                onMouseDown={(event) => {
-                  event.preventDefault();
-                  handleSelectSuggestion(suggestion);
-                }}
-                onMouseEnter={() => setHighlightedIndex(index)}
-                className={
-                  active
-                    ? "flex w-full cursor-pointer items-center rounded-xs bg-hover px-2 py-1 text-left text-xs text-ink"
-                    : "flex w-full cursor-pointer items-center rounded-xs px-2 py-1 text-left text-xs text-ink-secondary hover:bg-hover hover:text-ink"
-                }
-              >
-                <span className="truncate">{suggestion}</span>
-              </button>
-            );
-          })}
+    <PopoverPrimitive.Root open={showMenu} onOpenChange={setOpen}>
+      <PopoverPrimitive.Anchor asChild>
+        <div className="relative">
+          <Input
+            {...props}
+            value={value}
+            disabled={disabled}
+            placeholder={placeholder}
+            role="combobox"
+            aria-expanded={showMenu}
+            aria-controls={listboxId}
+            aria-autocomplete="list"
+            aria-activedescendant={activeOptionId}
+            onFocus={(event) => {
+              setOpen(true);
+              onFocus?.(event);
+            }}
+            onBlur={(event) => {
+              setOpen(false);
+              setHighlightedIndex(-1);
+              onBlur?.(event);
+            }}
+            onChange={(event) => {
+              onValueChange(event.target.value);
+              setOpen(true);
+              setHighlightedIndex(-1);
+            }}
+            onKeyDown={handleInputKeyDown}
+          />
         </div>
-      )}
-    </div>
+      </PopoverPrimitive.Anchor>
+
+      <PopoverPrimitive.Portal>
+        <PopoverPrimitive.Content
+          align="start"
+          sideOffset={4}
+          onEscapeKeyDown={(event) => event.stopPropagation()}
+          onOpenAutoFocus={(event) => event.preventDefault()}
+          onCloseAutoFocus={(event) => event.preventDefault()}
+          className="finnca-popover z-[var(--z-popover)] max-h-48 w-[var(--radix-popover-trigger-width)] overflow-y-auto rounded-xs border border-hairline-strong bg-elevated p-1 shadow-popover focus:outline-none"
+        >
+          <div id={listboxId} role="listbox" aria-label="Payee suggestions">
+            {suggestions.map((suggestion, index) => {
+              const active = index === highlightedIndex;
+              return (
+                <button
+                  key={suggestion}
+                  id={`${listboxId}-option-${index}`}
+                  type="button"
+                  role="option"
+                  tabIndex={-1}
+                  aria-selected={active}
+                  onMouseDown={(event) => event.preventDefault()}
+                  onMouseEnter={() => setHighlightedIndex(index)}
+                  onClick={() => handleSelectSuggestion(suggestion)}
+                  className={
+                    active
+                      ? "flex w-full cursor-pointer items-center rounded-xs bg-hover px-2 py-1 text-left text-xs text-ink"
+                      : "flex w-full cursor-pointer items-center rounded-xs px-2 py-1 text-left text-xs text-ink-secondary hover:bg-hover hover:text-ink"
+                  }
+                >
+                  <span className="truncate">{suggestion}</span>
+                </button>
+              );
+            })}
+          </div>
+        </PopoverPrimitive.Content>
+      </PopoverPrimitive.Portal>
+    </PopoverPrimitive.Root>
   );
 }

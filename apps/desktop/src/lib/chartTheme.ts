@@ -30,7 +30,7 @@ const FALLBACK_CHART_THEME: FinncaChartTheme = {
   hairlineStrong: "#2e353e",
   ink: "#eef1f4",
   inkSecondary: "#a6b0bc",
-  inkMuted: "#727c88",
+  inkMuted: "#7f8996",
   inkSubtle: "#4b535e",
   accent: "#4ed9ac",
   positive: "#4ed9ac",

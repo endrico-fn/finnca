@@ -1,5 +1,5 @@
-import * as PopoverPrimitive from "@radix-ui/react-popover";
 import { Check, ChevronsUpDown, Search, X } from "lucide-react";
+import { Popover as PopoverPrimitive } from "radix-ui";
 import { type KeyboardEvent, useId, useMemo, useRef, useState } from "react";
 import type { AccountListItem, AccountType } from "@/lib/bindings";
 import { cn } from "@/lib/cn";
@@ -24,6 +24,7 @@ export interface AccountPathPickerProps {
   invalid?: boolean;
   id?: string;
   ariaLabel?: string;
+  ariaDescribedBy?: string;
   className?: string;
   contentClassName?: string;
 }
@@ -73,6 +74,7 @@ export function AccountPathPicker({
   invalid = false,
   id,
   ariaLabel,
+  ariaDescribedBy,
   className,
   contentClassName,
 }: AccountPathPickerProps) {
@@ -182,13 +184,14 @@ export function AccountPathPicker({
           aria-haspopup="listbox"
           aria-controls={open ? listboxId : undefined}
           aria-label={ariaLabel}
+          aria-describedby={ariaDescribedBy}
           aria-invalid={invalid || undefined}
           disabled={disabled}
           className={cn(
-            "flex h-8 w-full items-center justify-between gap-2 rounded-xs border bg-canvas px-2.5 text-left text-body transition-colors duration-100 cursor-pointer",
+            "flex h-8 w-full items-center justify-between gap-2 rounded-xs border bg-canvas px-2.5 text-left text-body transition-colors duration-fast cursor-pointer",
             invalid
-              ? "border-negative focus-visible:border-negative"
-              : "border-hairline-strong hover:border-ink-subtle focus-visible:border-accent",
+              ? "border-negative focus-visible:border-negative focus-visible:ring-2 focus-visible:ring-negative/35"
+              : "border-hairline-strong hover:border-ink-subtle focus-visible:border-accent focus-visible:ring-2 focus-visible:ring-accent/35",
             "focus-visible:outline-none disabled:cursor-not-allowed disabled:opacity-50",
             className,
           )}
@@ -201,7 +204,7 @@ export function AccountPathPicker({
               <AccountPathDisplay path={selectedAccount.path} compact className="min-w-0 flex-1" />
             </span>
           ) : (
-            <span className="truncate text-ink-subtle">{placeholder}</span>
+            <span className="truncate text-ink-muted">{placeholder}</span>
           )}
           <ChevronsUpDown aria-hidden="true" className="h-3.5 w-3.5 shrink-0 text-ink-muted" />
         </button>
@@ -211,6 +214,7 @@ export function AccountPathPicker({
         <PopoverPrimitive.Content
           align="start"
           sideOffset={4}
+          onEscapeKeyDown={(event) => event.stopPropagation()}
           onOpenAutoFocus={(event) => {
             event.preventDefault();
             searchInputRef.current?.focus();
@@ -220,7 +224,7 @@ export function AccountPathPicker({
             }
           }}
           className={cn(
-            "finnca-popover z-50 w-[var(--radix-popover-trigger-width)] min-w-[300px] origin-[var(--radix-popover-content-transform-origin)] rounded-xs border border-hairline-strong bg-elevated text-ink shadow-popover focus:outline-none",
+            "finnca-popover z-[var(--z-popover)] w-[var(--radix-popover-trigger-width)] min-w-[300px] origin-[var(--radix-popover-content-transform-origin)] rounded-xs border border-hairline-strong bg-elevated text-ink shadow-popover focus:outline-none",
             contentClassName,
           )}
         >
@@ -239,7 +243,7 @@ export function AccountPathPicker({
               onKeyDown={handleSearchKeyDown}
               placeholder={searchPlaceholder}
               aria-label="Filter accounts"
-              className="w-full min-w-0 bg-transparent font-mono text-xs text-ink placeholder:text-ink-subtle focus:outline-none"
+              className="w-full min-w-0 rounded-xs bg-transparent font-mono text-xs text-ink placeholder:text-ink-muted focus:outline-none focus-visible:ring-2 focus-visible:ring-accent/35"
             />
             {query.length > 0 && (
               <button
@@ -249,7 +253,7 @@ export function AccountPathPicker({
                   updateQuery("");
                   searchInputRef.current?.focus();
                 }}
-                className="inline-flex h-4 w-4 shrink-0 items-center justify-center rounded-xs text-ink-muted hover:text-ink cursor-pointer"
+                className="inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-xs text-ink-muted hover:bg-hover hover:text-ink cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
               >
                 <X aria-hidden="true" className="h-3 w-3" />
               </button>
@@ -285,7 +289,7 @@ export function AccountPathPicker({
                     onMouseEnter={() => setHighlightedIndex(index)}
                     onClick={() => selectAccount(account)}
                     className={cn(
-                      "flex w-full items-center justify-between gap-2 rounded-xs px-2 py-1.5 text-left text-xs transition-colors duration-75 cursor-pointer",
+                      "flex w-full items-center justify-between gap-2 rounded-xs px-2 py-1.5 text-left text-xs transition-colors duration-micro cursor-pointer",
                       isHighlighted ? "bg-hover text-ink" : "text-ink-secondary",
                     )}
                   >

@@ -7,11 +7,12 @@ use rust_decimal::{Decimal, RoundingStrategy};
 use serde::{Deserialize, Serialize};
 
 use crate::accounting::{FxRateType, validate_iso_date};
-use crate::currency::{MAX_CUSTOM_EXPONENT, parse_decimal_to_minor};
+use crate::currency::MAX_CUSTOM_EXPONENT;
 use crate::error::FinncaError;
 
 /// Observed exchange rate snapshot fed into the pure FX graph conversion resolver.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, specta::Type)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "specta", derive(specta::Type))]
 #[serde(rename_all = "camelCase")]
 pub struct FxRatePoint {
     /// Source currency code (`from_currency`).
@@ -37,6 +38,15 @@ pub enum FxRatePreference {
     Closing,
     /// Prefer period-average rates (Income Statement & Cash Flow flow items).
     Average,
+}
+
+#[derive(Debug, Clone, Copy)]
+struct TwoHopCandidate<'a> {
+    freshness: (&'a str, &'a str),
+    score: u8,
+    is_pivot: bool,
+    h1: RateHop,
+    h2: RateHop,
 }
 
 #[derive(Debug, Clone, Copy)]
@@ -143,12 +153,12 @@ impl FxGraph {
             return (from_exp == to_exp).then_some(amount_minor);
         }
 
-        let (first, second) = self.resolve_hops(&from, &to, as_of_date, pivot_ccy, pref)?;
+        let hops = self.resolve_hops(&from, &to, as_of_date, pivot_ccy, pref)?;
         let from_major = Decimal::new(amount_minor, u32::from(from_exp));
-        let converted_major = apply_path_to_decimal(from_major, first, second)?;
+        let converted_major = apply_hops_to_decimal(from_major, &hops)?;
         let rounded = converted_major
             .round_dp_with_strategy(u32::from(to_exp), RoundingStrategy::MidpointAwayFromZero);
-        parse_decimal_to_minor(&rounded.to_string(), to_exp).ok()
+        decimal_to_minor_direct(rounded, to_exp)
     }
 
     /// Resolves the effective `Decimal` rate (`1 from_ccy = rate to_ccy`) strictly on or before `as_of_date`.
@@ -169,8 +179,8 @@ impl FxGraph {
         if from == to {
             return Some(Decimal::ONE);
         }
-        let (first, second) = self.resolve_hops(&from, &to, as_of_date, pivot_ccy, pref)?;
-        apply_path_to_decimal(Decimal::ONE, first, second).map(|d| d.normalize())
+        let hops = self.resolve_hops(&from, &to, as_of_date, pivot_ccy, pref)?;
+        apply_hops_to_decimal(Decimal::ONE, &hops).map(|d| d.normalize())
     }
 
     fn resolve_hops(
@@ -180,7 +190,7 @@ impl FxGraph {
         as_of_date: &str,
         pivot_ccy: &str,
         pref: FxRatePreference,
-    ) -> Option<(RateHop, Option<RateHop>)> {
+    ) -> Option<Vec<RateHop>> {
         let as_of = as_of_date.trim();
         if validate_iso_date(as_of).is_err() || self.pairs.is_empty() {
             return None;
@@ -253,26 +263,18 @@ impl FxGraph {
         cutoff: &str,
         pref: FxRatePreference,
         allow_executed: bool,
-    ) -> Option<(RateHop, Option<RateHop>)> {
+    ) -> Option<Vec<RateHop>> {
         if let Some((hop, _, _)) = self.find_best_hop(from, to, cutoff, pref, allow_executed) {
-            return Some((hop, None));
+            return Some(vec![hop]);
         }
 
-        if !pivot.is_empty()
-            && pivot != from
-            && pivot != to
-            && let (Some((h1, _, _)), Some((h2, _, _))) = (
-                self.find_best_hop(from, pivot, cutoff, pref, allow_executed),
-                self.find_best_hop(pivot, to, cutoff, pref, allow_executed),
-            )
-        {
-            return Some((h1, Some(h2)));
-        }
-
-        let mut best_triangulation: Option<((&str, &str), u8, RateHop, RateHop)> = None;
+        // Compare ALL 2-hop candidates (including pivot) by freshness first, then score,
+        // breaking ties in favor of the base pivot currency so stale pivot quotes cannot
+        // override fresher triangulation paths.
+        let mut best_two_hop: Option<TwoHopCandidate<'_>> = None;
         for mid in &self.currencies {
             let mid_str = mid.as_str();
-            if mid_str == from || mid_str == to || mid_str == pivot {
+            if mid_str == from || mid_str == to {
                 continue;
             }
             let (Some((h1, d1, s1)), Some((h2, d2, s2))) = (
@@ -283,20 +285,72 @@ impl FxGraph {
             };
             let freshness = if d1 <= d2 { (d1, d2) } else { (d2, d1) };
             let min_score = s1.min(s2);
-            let replace = match best_triangulation {
+            let is_pivot = !pivot.is_empty() && mid_str == pivot;
+            let replace = match &best_two_hop {
                 None => true,
-                Some((best_freshness, best_score, _, _)) => match freshness.cmp(&best_freshness) {
+                Some(best) => match freshness.cmp(&best.freshness) {
                     Ordering::Greater => true,
-                    Ordering::Equal => min_score > best_score,
+                    Ordering::Equal => match min_score.cmp(&best.score) {
+                        Ordering::Greater => true,
+                        Ordering::Equal => is_pivot && !best.is_pivot,
+                        Ordering::Less => false,
+                    },
                     Ordering::Less => false,
                 },
             };
             if replace {
-                best_triangulation = Some((freshness, min_score, h1, h2));
+                best_two_hop = Some(TwoHopCandidate {
+                    freshness,
+                    score: min_score,
+                    is_pivot,
+                    h1,
+                    h2,
+                });
+            }
+        }
+        if let Some(best) = best_two_hop {
+            return Some(vec![best.h1, best.h2]);
+        }
+
+        // 3-hop fallback (e.g. A -> B -> C -> D) selecting the freshest valid chain.
+        let mut best_three_hop: Option<(&str, u8, RateHop, RateHop, RateHop)> = None;
+        for mid1 in &self.currencies {
+            let m1 = mid1.as_str();
+            if m1 == from || m1 == to {
+                continue;
+            }
+            let Some((h1, d1, s1)) = self.find_best_hop(from, m1, cutoff, pref, allow_executed)
+            else {
+                continue;
+            };
+            for mid2 in &self.currencies {
+                let m2 = mid2.as_str();
+                if m2 == from || m2 == to || m2 == m1 {
+                    continue;
+                }
+                let (Some((h2, d2, s2)), Some((h3, d3, s3))) = (
+                    self.find_best_hop(m1, m2, cutoff, pref, allow_executed),
+                    self.find_best_hop(m2, to, cutoff, pref, allow_executed),
+                ) else {
+                    continue;
+                };
+                let min_date = d1.min(d2).min(d3);
+                let min_score = s1.min(s2).min(s3);
+                let replace = match best_three_hop {
+                    None => true,
+                    Some((best_date, best_score, _, _, _)) => match min_date.cmp(best_date) {
+                        Ordering::Greater => true,
+                        Ordering::Equal => min_score > best_score,
+                        Ordering::Less => false,
+                    },
+                };
+                if replace {
+                    best_three_hop = Some((min_date, min_score, h1, h2, h3));
+                }
             }
         }
 
-        best_triangulation.map(|(_, _, h1, h2)| (h1, Some(h2)))
+        best_three_hop.map(|(_, _, h1, h2, h3)| vec![h1, h2, h3])
     }
 }
 
@@ -489,6 +543,35 @@ pub fn path_group_prefix(path: &str, max_depth: usize) -> String {
         .join(":")
 }
 
+fn apply_hops_to_decimal(from_major: Decimal, hops: &[RateHop]) -> Option<Decimal> {
+    match hops {
+        [first] => apply_path_to_decimal(from_major, *first, None),
+        [first, second] => apply_path_to_decimal(from_major, *first, Some(*second)),
+        _ => {
+            let mut acc = from_major;
+            for hop in hops {
+                acc = match *hop {
+                    RateHop::Direct(rate) => acc.checked_mul(rate)?,
+                    RateHop::Inverse(rate) => acc.checked_div(rate)?,
+                };
+            }
+            Some(acc)
+        }
+    }
+}
+
+fn decimal_to_minor_direct(rounded: Decimal, exponent: u8) -> Option<i64> {
+    let target_scale = u32::from(exponent);
+    let current_scale = rounded.scale();
+    if current_scale > target_scale {
+        return None;
+    }
+    let scale_diff = target_scale - current_scale;
+    let multiplier = 10_i128.checked_pow(scale_diff)?;
+    let minor_i128 = rounded.mantissa().checked_mul(multiplier)?;
+    i64::try_from(minor_i128).ok()
+}
+
 fn apply_path_to_decimal(
     from_major: Decimal,
     first: RateHop,
@@ -525,6 +608,7 @@ mod tests {
         fiscal_year_start_date, path_group_prefix, resolve_fx_conversion, resolve_fx_rate_decimal,
     };
 
+    #[cfg(feature = "specta")]
     fn assert_specta_type<T: specta::Type>() {}
 
     fn rate(from: &str, to: &str, val: &str, observed_at: &str) -> FxRatePoint {
@@ -539,6 +623,7 @@ mod tests {
 
     #[test]
     fn fx_resolver_handles_direct_exact_inverse_triangulation_and_dates() {
+        #[cfg(feature = "specta")]
         assert_specta_type::<FxRatePoint>();
 
         let rates = vec![
@@ -779,5 +864,52 @@ mod tests {
         assert_eq!(path_group_prefix("Expenses:Food", 4), "Expenses:Food");
         assert_eq!(path_group_prefix("Expenses:Food", 1), "Expenses");
         assert_eq!(path_group_prefix("Expenses:Food", 0), "");
+    }
+
+    #[test]
+    fn fx_graph_prefers_fresher_triangulation_over_stale_pivot_and_supports_3_hops() {
+        let rates = vec![
+            // Stale 2021 pivot path: EUR -> USD -> JPY
+            rate("EUR", "USD", "1.20", "2021-01-01"),
+            rate("USD", "JPY", "100", "2021-01-01"),
+            // Fresh 2026 triangulation: EUR -> GBP -> JPY
+            rate("EUR", "GBP", "0.85", "2026-04-01"),
+            rate("GBP", "JPY", "200", "2026-04-01"),
+            // 3-hop chain: AUD -> NZD -> SGD -> IDR
+            rate("AUD", "NZD", "1.10", "2026-04-01"),
+            rate("NZD", "SGD", "0.80", "2026-04-01"),
+            rate("SGD", "IDR", "12000", "2026-04-01"),
+        ];
+        let graph = FxGraph::new(&rates);
+
+        // Fresh 2026 EUR -> GBP -> JPY (0.85 * 200 = 170) beats stale 2021 USD pivot (120)
+        assert_eq!(
+            graph.resolve_conversion(
+                100,
+                "EUR",
+                2,
+                "JPY",
+                0,
+                "2026-04-10",
+                "USD",
+                FxRatePreference::Spot
+            ),
+            Some(170)
+        );
+
+        // 3-hop AUD -> NZD -> SGD -> IDR: 1.00 * 1.10 * 0.80 * 12000 = 10560
+        assert_eq!(
+            graph.resolve_conversion(
+                100,
+                "AUD",
+                2,
+                "IDR",
+                0,
+                "2026-04-10",
+                "USD",
+                FxRatePreference::Spot
+            ),
+            Some(10_560)
+        );
     }
 }

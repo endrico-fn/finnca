@@ -1,5 +1,7 @@
 import { create } from "zustand";
 import type { LockReason, VaultSessionInfo, VaultSummary_Serialize } from "@/lib/bindings";
+import { applyDensityPreference, applyMotionPreference } from "@/lib/preferences";
+import { useUiStore } from "@/stores/uiStore";
 
 export type SessionStatus = "booting" | "register" | "locked" | "unlocked";
 
@@ -57,7 +59,16 @@ export const useSessionStore = create<SessionState>((set) => ({
     });
   },
 
-  setUnlocked: (session, vaults) =>
+  setUnlocked: (session, vaults) => {
+    if (session.settings) {
+      const uiState = useUiStore.getState();
+      uiState.setPrivacyMode(session.settings.privacyModeDefault);
+      uiState.setDateFormat(session.settings.dateFormat);
+      uiState.setDensity(session.settings.density);
+      uiState.setAnimationLevel(session.settings.animationLevel);
+      applyDensityPreference(session.settings.density);
+      applyMotionPreference(session.settings.animationLevel);
+    }
     set((state) => ({
       status: "unlocked",
       session,
@@ -66,7 +77,8 @@ export const useSessionStore = create<SessionState>((set) => ({
       warningSeconds: null,
       lockReason: null,
       lastActivityAt: Date.now(),
-    })),
+    }));
+  },
 
   setVaults: (vaults) =>
     set((state) => ({

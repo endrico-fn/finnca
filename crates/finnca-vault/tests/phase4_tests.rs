@@ -642,6 +642,7 @@ fn automation_rules_match_by_priority_and_apply_during_csv_import_with_dedup()
         delimiter: None,
         date_format: None,
         decimal_separator: None,
+        auto_detect_columns: false,
     };
 
     let preview1 = manager.preview_import(&PreviewImportInput {

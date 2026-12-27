@@ -1,13 +1,5 @@
 import { ArrowUpRight, Play } from "lucide-react";
-import {
-  AccountPathDisplay,
-  Badge,
-  Button,
-  Panel,
-  Tabs,
-  TabsList,
-  TabsTrigger,
-} from "@/components/ui";
+import { AccountPathDisplay, Badge, Button, Panel, SegmentedControl } from "@/components/ui";
 import { formatScheduledDisplayAmount } from "@/features/planning";
 import type {
   AccountLiquidityItem_Serialize,
@@ -26,9 +18,11 @@ export interface OverviewControlPanelProps {
   activeTab: OverviewControlTab;
   onTabChange: (tab: OverviewControlTab) => void;
   liquidityAccounts: readonly AccountLiquidityItem_Serialize[];
+  accountsLoading?: boolean;
   budgets: readonly BudgetProgressItem[];
   budgetsLoading: boolean;
   scheduledEntries: readonly ScheduledEntryItem[];
+  scheduledLoading?: boolean;
   scheduledError: string | null;
   onRetryScheduled: () => void;
   dueCount: number;
@@ -47,9 +41,11 @@ export function OverviewControlPanel({
   activeTab,
   onTabChange,
   liquidityAccounts,
+  accountsLoading = false,
   budgets,
   budgetsLoading,
   scheduledEntries,
+  scheduledLoading = false,
   scheduledError,
   onRetryScheduled,
   dueCount,
@@ -70,24 +66,28 @@ export function OverviewControlPanel({
   return (
     <Panel className="flex min-h-0 flex-1 flex-col overflow-hidden">
       <div className="flex shrink-0 items-center justify-between gap-2 border-b border-hairline px-3 py-2">
-        <Tabs value={activeTab} onValueChange={(value) => onTabChange(value as OverviewControlTab)}>
-          <TabsList className="h-7 p-0.5">
-            <TabsTrigger value="accounts" className="h-6 px-2 text-label">
-              Accounts
-            </TabsTrigger>
-            <TabsTrigger value="budgets" className="h-6 px-2 text-label">
-              Budgets
-            </TabsTrigger>
-            <TabsTrigger value="scheduled" className="h-6 gap-1.5 px-2 text-label">
-              <span>Scheduled</span>
-              {dueCount > 0 && (
-                <span className="inline-flex h-4 min-w-4 items-center justify-center rounded-xs bg-warning-subtle px-1 font-mono text-micro text-warning tabular-nums">
-                  {dueCount}
-                </span>
-              )}
-            </TabsTrigger>
-          </TabsList>
-        </Tabs>
+        <SegmentedControl
+          ariaLabel="Operations view"
+          value={activeTab}
+          onValueChange={onTabChange}
+          options={[
+            { value: "accounts", label: "Accounts" },
+            { value: "budgets", label: "Budgets" },
+            {
+              value: "scheduled",
+              label: (
+                <>
+                  <span>Scheduled</span>
+                  {dueCount > 0 && (
+                    <span className="inline-flex h-4 min-w-4 items-center justify-center rounded-xs bg-warning-subtle px-1 font-mono text-micro text-warning tabular-nums">
+                      {dueCount}
+                    </span>
+                  )}
+                </>
+              ),
+            },
+          ]}
+        />
 
         <Button
           type="button"
@@ -102,7 +102,11 @@ export function OverviewControlPanel({
 
       <div className="min-h-0 flex-1 overflow-y-auto px-2 py-1.5">
         {activeTab === "accounts" &&
-          (liquidityAccounts.length > 0 ? (
+          (accountsLoading && liquidityAccounts.length === 0 ? (
+            <div className="flex h-full items-center justify-center font-mono text-label text-ink-muted">
+              Loading account liquidity...
+            </div>
+          ) : liquidityAccounts.length > 0 ? (
             <div className="divide-y divide-hairline">
               {liquidityAccounts.map((acct) => {
                 const isForeign = acct.nativeCurrency !== baseCurrency;
@@ -208,8 +212,11 @@ export function OverviewControlPanel({
                     <div className="mt-1 flex items-center gap-2">
                       <div className="h-1 flex-1 overflow-hidden rounded-xs bg-canvas">
                         <div
-                          className={cn("h-full rounded-none transition-all", barColor)}
-                          style={{ width: `${privacyMode ? 40 : widthPct}%` }}
+                          className={cn(
+                            "h-full origin-left rounded-none transition-transform duration-slow ease-enter",
+                            barColor,
+                          )}
+                          style={{ transform: `scaleX(${(privacyMode ? 40 : widthPct) / 100})` }}
                         />
                       </div>
                       <span className="w-10 shrink-0 text-right font-mono text-caption text-ink-muted tabular-nums">
@@ -233,6 +240,10 @@ export function OverviewControlPanel({
               <Button size="xs" variant="secondary" onClick={onRetryScheduled}>
                 Retry
               </Button>
+            </div>
+          ) : scheduledLoading && scheduledEntries.length === 0 ? (
+            <div className="flex h-full items-center justify-center font-mono text-label text-ink-muted">
+              Loading scheduled entries...
             </div>
           ) : scheduledEntries.length > 0 ? (
             <div className="divide-y divide-hairline">

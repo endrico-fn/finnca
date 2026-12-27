@@ -73,39 +73,49 @@ export function ReconcileHistoryTable({
           </tr>
         </thead>
         <tbody className="divide-y divide-hairline">
-          {historyRecords.map((record) => (
-            <tr key={record.id}>
-              <td className="px-[var(--space-cell-x)] py-[var(--space-cell-y)] font-mono text-ink tabular-nums">
-                {record.statementDate}
-              </td>
-              <td className="px-[var(--space-cell-x)] py-[var(--space-cell-y)] text-right font-mono font-medium text-ink tabular-nums">
-                {formatMinorMoney(record.statementBalanceMinor, exponent, symbol, {
-                  privacyBlur: privacyMode,
-                })}
-              </td>
-              <td className="px-[var(--space-cell-x)] py-[var(--space-cell-y)] text-right font-mono text-ink-secondary tabular-nums">
-                {record.postingCount}
-              </td>
-              <td className="px-[var(--space-cell-x)] py-[var(--space-cell-y)] text-right font-mono text-label text-ink-muted tabular-nums">
-                {formatReconciledTimestamp(record.reconciledAt)}
-              </td>
-              {canUnreconcile && (
-                <td className="px-[var(--space-cell-x)] py-[var(--space-cell-y)] text-right">
-                  <Button
-                    type="button"
-                    size="xs"
-                    variant="ghost"
-                    className="hover:text-negative"
-                    loading={pendingUndoId === record.id}
-                    disabled={pendingUndoId !== null && pendingUndoId !== record.id}
-                    onClick={() => onUndoReconciliation?.(record)}
-                  >
-                    Unreconcile
-                  </Button>
+          {historyRecords.map((record, index) => {
+            const isLatest = index === 0;
+            return (
+              <tr key={record.id}>
+                <td className="px-[var(--space-cell-x)] py-[var(--space-cell-y)] font-mono text-ink tabular-nums">
+                  {record.statementDate}
                 </td>
-              )}
-            </tr>
-          ))}
+                <td className="px-[var(--space-cell-x)] py-[var(--space-cell-y)] text-right font-mono font-medium text-ink tabular-nums">
+                  {formatMinorMoney(record.statementBalanceMinor, exponent, symbol, {
+                    privacyBlur: privacyMode,
+                  })}
+                </td>
+                <td className="px-[var(--space-cell-x)] py-[var(--space-cell-y)] text-right font-mono text-ink-secondary tabular-nums">
+                  {record.postingCount}
+                </td>
+                <td className="px-[var(--space-cell-x)] py-[var(--space-cell-y)] text-right font-mono text-label text-ink-muted tabular-nums">
+                  {formatReconciledTimestamp(record.reconciledAt)}
+                </td>
+                {canUnreconcile && (
+                  <td className="px-[var(--space-cell-x)] py-[var(--space-cell-y)] text-right">
+                    <Button
+                      type="button"
+                      size="xs"
+                      variant="ghost"
+                      className="hover:text-negative"
+                      loading={pendingUndoId === record.id}
+                      disabled={
+                        !isLatest || (pendingUndoId !== null && pendingUndoId !== record.id)
+                      }
+                      title={
+                        isLatest
+                          ? "Undo this reconciliation"
+                          : "Reconciliations must be undone in reverse chronological order"
+                      }
+                      onClick={() => onUndoReconciliation?.(record)}
+                    >
+                      Unreconcile
+                    </Button>
+                  </td>
+                )}
+              </tr>
+            );
+          })}
         </tbody>
       </table>
     </div>

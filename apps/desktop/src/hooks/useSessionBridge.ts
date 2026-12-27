@@ -3,6 +3,7 @@ import {
   ACCOUNTS_QUERY_KEY,
   accountDetailQueryKey,
   accountRegisterQueryKey,
+  RECONCILIATION_QUERY_KEY,
 } from "@/features/accounts/queryKeys";
 import { LEDGER_QUERY_KEY } from "@/features/ledger/queryKeys";
 import { PLANNING_QUERY_KEY } from "@/features/planning/queryKeys";
@@ -75,6 +76,7 @@ function invalidateForLedgerMutation(payload: LedgerMutated): void {
 
   void queryClient.invalidateQueries({ queryKey: LEDGER_QUERY_KEY });
   void queryClient.invalidateQueries({ queryKey: ACCOUNTS_QUERY_KEY });
+  void queryClient.invalidateQueries({ queryKey: RECONCILIATION_QUERY_KEY });
   void queryClient.invalidateQueries({ queryKey: PLANNING_QUERY_KEY });
   void queryClient.invalidateQueries({ queryKey: TAGS_QUERY_KEY });
   void queryClient.invalidateQueries({ queryKey: PAYEES_QUERY_KEY });
@@ -239,17 +241,38 @@ export function useSessionBridge(): void {
         .catch(() => {});
     };
 
-    const recordActivity = () => sendHeartbeat(ACTIVITY_HEARTBEAT_THROTTLE_MS);
+    const recordActivity = () => {
+      // Do not dismiss the pre-lock warning banner on passive pointer movement/scroll
+      // so the user can move the cursor toward "Lock Now" without collapsing the banner.
+      if (useSessionStore.getState().warningSeconds !== null) {
+        return;
+      }
+      sendHeartbeat(ACTIVITY_HEARTBEAT_THROTTLE_MS);
+    };
+    const recordDirectInteraction = (event: Event) => {
+      if (useSessionStore.getState().warningSeconds !== null) {
+        if (
+          event.target instanceof Element &&
+          event.target.closest("[data-session-timeout-banner='true']")
+        ) {
+          return;
+        }
+      }
+      sendHeartbeat(ACTIVITY_HEARTBEAT_THROTTLE_MS);
+    };
     const verifyOnResume = () => {
       if (document.visibilityState === "hidden") {
+        return;
+      }
+      if (useSessionStore.getState().warningSeconds !== null) {
         return;
       }
       sendHeartbeat(RESUME_VERIFY_THROTTLE_MS);
     };
 
-    window.addEventListener("pointerdown", recordActivity, { passive: true });
+    window.addEventListener("pointerdown", recordDirectInteraction, { passive: true });
     window.addEventListener("pointermove", recordActivity, { passive: true });
-    window.addEventListener("keydown", recordActivity, { passive: true });
+    window.addEventListener("keydown", recordDirectInteraction, { passive: true });
     window.addEventListener("wheel", recordActivity, { passive: true });
     window.addEventListener("scroll", recordActivity, { passive: true, capture: true });
     window.addEventListener("focus", verifyOnResume, { passive: true });
@@ -257,9 +280,9 @@ export function useSessionBridge(): void {
 
     return () => {
       lastHeartbeatAtRef.current = null;
-      window.removeEventListener("pointerdown", recordActivity);
+      window.removeEventListener("pointerdown", recordDirectInteraction);
       window.removeEventListener("pointermove", recordActivity);
-      window.removeEventListener("keydown", recordActivity);
+      window.removeEventListener("keydown", recordDirectInteraction);
       window.removeEventListener("wheel", recordActivity);
       window.removeEventListener("scroll", recordActivity, { capture: true });
       window.removeEventListener("focus", verifyOnResume);

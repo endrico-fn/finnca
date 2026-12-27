@@ -13,8 +13,13 @@ impl VaultManager {
         &self,
         filter: &LedgerQueryFilter,
     ) -> Result<LedgerQueryPage, FinncaError> {
-        let conn = self.active_connection()?.conn();
-        repositories::ledger::query_entries(conn, filter)
+        let active = self.active_connection()?;
+        let books_balanced = active.cached_books_balanced()?;
+        repositories::ledger::query_entries_with_balance(
+            active.conn(),
+            filter,
+            Some(books_balanced),
+        )
     }
 
     /// Fetches full details for a single journal entry in the active vault.
@@ -221,7 +226,8 @@ impl VaultManager {
     ///
     /// Returns [`FinncaError::VaultLocked`] if locked, or propagates [`repositories::get_vault_telemetry`] errors.
     pub fn get_vault_telemetry(&self) -> Result<VaultTelemetry, FinncaError> {
-        let conn = self.active_connection()?.conn();
-        repositories::get_vault_telemetry(conn)
+        let active = self.active_connection()?;
+        let cached_balance = active.cached_books_balanced_with_drift()?;
+        repositories::get_vault_telemetry_with_balance(active.conn(), Some(cached_balance))
     }
 }

@@ -2,24 +2,28 @@
 
 use std::collections::BTreeSet;
 
-use chrono::{Datelike, Months, NaiveDate};
 use finnca_core::{
     AccountPath, AccountType, FinncaError, FxGraph, FxRatePreference, evaluate_expression,
     fiscal_year_start_date, parse_decimal_to_minor, validate_iso_date, validate_safe_js_minor,
 };
+use jiff::civil::Date;
 use rusqlite::{Connection, OptionalExtension, TransactionBehavior, params};
 use rust_decimal::{Decimal, RoundingStrategy};
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
 use crate::settings::{VaultSettings, load_settings};
+use crate::time::{
+    checked_add_months, checked_sub_months, date_from_ymd, days_between, last_day_of_month,
+    parse_date,
+};
 
 use super::super::audit::record_audit_event;
 
 use super::super::{
-    CurrencyMeta, account_type_from_str, checked_add_i64, checked_sub_i64, escape_like_pattern,
-    last_day_of_month, load_active_fx_graph, lookup_currency, map_sqlite_error, normalize_optional,
-    parse_exponent_i64, parse_naive_date, resolve_as_of_date,
+    CurrencyMeta, account_type_from_str, canonical_subtree_bounds, checked_add_i64,
+    checked_sub_i64, load_active_fx_graph, lookup_currency, map_sqlite_error, normalize_optional,
+    parse_exponent_i64, resolve_as_of_date,
 };
 
 /// Budget evaluation window cadence.
@@ -162,12 +166,20 @@ pub fn list_budgets(
     conn: &Connection,
     as_of_date: Option<&str>,
 ) -> Result<Vec<BudgetProgressItem>, FinncaError> {
+    evaluate_budgets(conn, None, as_of_date)
+}
+
+fn evaluate_budgets(
+    conn: &Connection,
+    filter_id: Option<&str>,
+    as_of_date: Option<&str>,
+) -> Result<Vec<BudgetProgressItem>, FinncaError> {
     let as_of_str = resolve_as_of_date(as_of_date)?;
-    let as_of_naive = parse_naive_date(&as_of_str)?;
+    let as_of_naive = parse_date(&as_of_str)?;
     let settings = load_settings(conn)?;
     let graph = load_active_fx_graph(conn)?;
     let earliest_ledger_date = query_earliest_non_draft_date(conn)?;
-    let rows = load_stored_budgets(conn)?;
+    let rows = load_stored_budgets(conn, filter_id)?;
 
     let mut items = Vec::with_capacity(rows.len());
     for row in rows {
@@ -184,7 +196,7 @@ pub fn list_budgets(
     Ok(items)
 }
 
-/// Creates or updates a prefix-based budget and returns its evaluated progress as of today UTC.
+/// Creates or updates a prefix-based budget and returns its evaluated progress as of today's local date.
 ///
 /// # Errors
 ///
@@ -225,9 +237,9 @@ pub fn upsert_budget(
         start_date.as_deref(),
     )?;
 
-    let all = list_budgets(conn, None)?;
-    all.into_iter()
-        .find(|item| item.id == budget_id)
+    evaluate_budgets(conn, Some(&budget_id), None)?
+        .into_iter()
+        .next()
         .ok_or_else(|| FinncaError::StorageError {
             message: format!("Saved budget '{budget_id}' missing after commit"),
         })
@@ -331,10 +343,11 @@ fn persist_budget(
             existing_id.to_string()
         } else {
             let new_id = Uuid::now_v7().to_string();
+            let now_iso = crate::time::utc_now_iso();
             tx.execute(
                 "INSERT INTO budgets
-                    (id, account_path_prefix, currency_code, limit_minor, period_type, rollover, is_active, start_date)
-                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)",
+                    (id, account_path_prefix, currency_code, limit_minor, period_type, rollover, is_active, start_date, created_at)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)",
                 params![
                     new_id,
                     prefix,
@@ -344,6 +357,7 @@ fn persist_budget(
                     i64::from(input.rollover),
                     i64::from(input.is_active),
                     start_date,
+                    now_iso,
                 ],
             )
             .map_err(|err| map_sqlite_error("failed to insert budget", &err))?;
@@ -470,7 +484,10 @@ fn validate_budget_prefix(raw: &str) -> Result<String, FinncaError> {
     Ok(parsed.as_str().to_string())
 }
 
-fn load_stored_budgets(conn: &Connection) -> Result<Vec<StoredBudgetRow>, FinncaError> {
+fn load_stored_budgets(
+    conn: &Connection,
+    filter_id: Option<&str>,
+) -> Result<Vec<StoredBudgetRow>, FinncaError> {
     let mut stmt = conn
         .prepare(
             "SELECT b.id, b.account_path_prefix, b.currency_code, c.symbol, c.exponent,
@@ -478,12 +495,13 @@ fn load_stored_budgets(conn: &Connection) -> Result<Vec<StoredBudgetRow>, Finnca
                     COALESCE(b.created_at, '')
              FROM budgets b
              JOIN currencies c ON c.code = b.currency_code
+             WHERE (?1 IS NULL OR b.id = ?1)
              ORDER BY b.is_active DESC, b.account_path_prefix ASC, b.currency_code ASC, b.id ASC",
         )
         .map_err(|err| map_sqlite_error("failed to prepare budgets query", &err))?;
 
     let rows = stmt
-        .query_map([], |row| {
+        .query_map(params![filter_id], |row| {
             Ok((
                 row.get::<_, String>(0)?,
                 row.get::<_, String>(1)?,
@@ -535,15 +553,15 @@ fn load_stored_budgets(conn: &Connection) -> Result<Vec<StoredBudgetRow>, Finnca
 }
 
 struct BudgetWindow {
-    current: (NaiveDate, NaiveDate),
-    prior: (NaiveDate, NaiveDate),
+    current: (Date, Date),
+    prior: (Date, Date),
     months_step: u32,
 }
 
 fn evaluate_budget_row(
     conn: &Connection,
     row: &StoredBudgetRow,
-    as_of: NaiveDate,
+    as_of: Date,
     settings: &VaultSettings,
     graph: &FxGraph,
     earliest_ledger_date: Option<&str>,
@@ -553,8 +571,8 @@ fn evaluate_budget_row(
         prior: (win_start, win_end),
         months_step,
     } = resolve_budget_window(as_of, row.period_type, settings.fiscal_year_start_month)?;
-    let curr_start_str = curr_start.format("%Y-%m-%d").to_string();
-    let curr_end_str = curr_end.format("%Y-%m-%d").to_string();
+    let curr_start_str = curr_start.to_string();
+    let curr_end_str = curr_end.to_string();
 
     let effective_start_str = match (&row.start_date, earliest_ledger_date) {
         (Some(s), Some(e)) => Some(if s.as_str() >= e { s.as_str() } else { e }),
@@ -570,17 +588,48 @@ fn evaluate_budget_row(
     };
 
     let mut missing_fx = BTreeSet::new();
+    // Explicit user `start_date` takes precedence; otherwise rollover never reaches
+    // back before the budget was created when evaluating a period at or after creation.
+    let as_of_str = as_of.to_string();
+    let created_floor = row
+        .created_at
+        .get(0..10)
+        .filter(|created| *created <= as_of_str.as_str());
+    let rollover_start = row.start_date.as_deref().or(created_floor);
+
+    let prior_windows = build_prior_rollover_windows(
+        row.rollover,
+        rollover_start.or(effective_start_str),
+        win_start,
+        win_end,
+        months_step,
+    );
+
+    // Fetch all postings for this budget prefix across `[earliest_window_start, curr_end]` in ONE
+    // B-tree range query instead of running up to 240 N+1 SQL queries per rollover budget.
     let active_curr_start = match effective_start_str {
         Some(eff) if eff > curr_start_str.as_str() => eff,
         _ => curr_start_str.as_str(),
     };
-    let spent_minor = if active_curr_start > curr_end_str.as_str() {
-        0
+    let fetch_start =
+        prior_windows
+            .first()
+            .map(|(s, _)| s.as_str())
+            .map_or(active_curr_start, |p_start| {
+                if p_start < active_curr_start {
+                    p_start
+                } else {
+                    active_curr_start
+                }
+            });
+
+    let converted_entries = if fetch_start > curr_end_str.as_str() {
+        Vec::new()
     } else {
-        sum_prefix_spend_in_window(
+        load_converted_prefix_spend_entries(
             conn,
             &row.account_path_prefix,
-            active_curr_start,
+            fetch_start,
             &curr_end_str,
             &budget_meta,
             &settings.base_currency,
@@ -589,31 +638,14 @@ fn evaluate_budget_row(
         )?
     };
 
-    // Rollover never reaches back before the budget existed when evaluating a
-    // period at or after its creation; retrospective evaluation keeps history.
-    let as_of_str = as_of.format("%Y-%m-%d").to_string();
-    let created_floor = row
-        .created_at
-        .get(0..10)
-        .filter(|created| *created <= as_of_str.as_str());
-    let rollover_start = match (row.start_date.as_deref(), created_floor) {
-        (Some(start), Some(created)) => Some(if start >= created { start } else { created }),
-        (Some(start), None) => Some(start),
-        (None, Some(created)) => Some(created),
-        (None, None) => None,
+    let spent_minor = if active_curr_start > curr_end_str.as_str() {
+        0
+    } else {
+        sum_entries_in_range(&converted_entries, active_curr_start, &curr_end_str)?
     };
-    let rollover_carry_minor = compute_cumulative_rollover_carry(
-        conn,
-        row,
-        &budget_meta,
-        &settings.base_currency,
-        graph,
-        rollover_start.or(effective_start_str),
-        win_start,
-        win_end,
-        months_step,
-        &mut missing_fx,
-    )?;
+
+    let rollover_carry_minor =
+        compute_rollover_carry_from_entries(row.limit_minor, &prior_windows, &converted_entries)?;
 
     let effective_limit_minor = checked_add_i64(
         row.limit_minor,
@@ -651,35 +683,29 @@ fn evaluate_budget_row(
     })
 }
 
-#[allow(clippy::too_many_arguments)]
-fn compute_cumulative_rollover_carry(
-    conn: &Connection,
-    row: &StoredBudgetRow,
-    budget_meta: &CurrencyMeta,
-    base_currency: &str,
-    graph: &FxGraph,
+fn build_prior_rollover_windows(
+    rollover: bool,
     effective_start_str: Option<&str>,
-    mut win_start: NaiveDate,
-    mut win_end: NaiveDate,
+    mut win_start: Date,
+    mut win_end: Date,
     months_step: u32,
-    missing_fx: &mut BTreeSet<String>,
-) -> Result<i64, FinncaError> {
+) -> Vec<(String, String)> {
     const MAX_ROLLOVER_PERIODS: usize = 240;
 
-    if !row.rollover {
-        return Ok(0);
+    if !rollover {
+        return Vec::new();
     }
     let Some(eff_start) = effective_start_str else {
-        return Ok(0);
+        return Vec::new();
     };
-    if eff_start > win_end.format("%Y-%m-%d").to_string().as_str() {
-        return Ok(0);
+    if eff_start > win_end.to_string().as_str() {
+        return Vec::new();
     }
 
     let mut prior_windows = Vec::new();
     for _ in 0..MAX_ROLLOVER_PERIODS {
-        let win_start_str = win_start.format("%Y-%m-%d").to_string();
-        let win_end_str = win_end.format("%Y-%m-%d").to_string();
+        let win_start_str = win_start.to_string();
+        let win_end_str = win_end.to_string();
         if win_end_str.as_str() < eff_start {
             break;
         }
@@ -689,87 +715,100 @@ fn compute_cumulative_rollover_carry(
             win_start_str
         };
         prior_windows.push((clamped_start, win_end_str));
-        let Some(prev_start) = win_start.checked_sub_months(Months::new(months_step)) else {
+        let Some(prev_start) = checked_sub_months(win_start, i64::from(months_step)) else {
             break;
         };
-        let Some(prev_end) = win_start.pred_opt() else {
+        let Some(prev_end) = win_start.yesterday().ok() else {
             break;
         };
         win_start = prev_start;
         win_end = prev_end;
     }
 
+    prior_windows.reverse();
+    prior_windows
+}
+
+fn compute_rollover_carry_from_entries(
+    limit_minor: i64,
+    prior_windows: &[(String, String)],
+    converted_entries: &[(String, i64)],
+) -> Result<i64, FinncaError> {
     let mut carry = 0_i64;
-    for (p_start, p_end) in prior_windows.into_iter().rev() {
-        let prior_spent = sum_prefix_spend_in_window(
-            conn,
-            &row.account_path_prefix,
-            &p_start,
-            &p_end,
-            budget_meta,
-            base_currency,
-            graph,
-            missing_fx,
-        )?;
-        let period_eff = checked_add_i64(row.limit_minor, carry, "budget cumulative rollover")?;
+    for (p_start, p_end) in prior_windows {
+        let prior_spent = sum_entries_in_range(converted_entries, p_start, p_end)?;
+        let period_eff = checked_add_i64(limit_minor, carry, "budget cumulative rollover")?;
         carry = checked_sub_i64(period_eff, prior_spent, "budget rollover carry")?.max(0);
     }
     Ok(carry)
 }
 
+fn sum_entries_in_range(
+    entries: &[(String, i64)],
+    date_from: &str,
+    date_to: &str,
+) -> Result<i64, FinncaError> {
+    let start_idx = entries.partition_point(|(d, _)| d.as_str() < date_from);
+    let end_idx = entries.partition_point(|(d, _)| d.as_str() <= date_to);
+    let mut total = 0_i64;
+    for (_, amount) in &entries[start_idx..end_idx] {
+        total = checked_add_i64(total, *amount, "budget spent sum")?;
+    }
+    Ok(total)
+}
+
 fn resolve_budget_window(
-    as_of: NaiveDate,
+    as_of: Date,
     period: BudgetPeriod,
     fiscal_year_start_month: u8,
 ) -> Result<BudgetWindow, FinncaError> {
     let (curr_start, curr_end, months_back) = match period {
         BudgetPeriod::Monthly => {
-            let start =
-                NaiveDate::from_ymd_opt(as_of.year(), as_of.month(), 1).ok_or_else(|| {
-                    FinncaError::StorageError {
-                        message: "failed to resolve monthly budget start".to_string(),
-                    }
-                })?;
+            let start = date_from_ymd(
+                as_of.year(),
+                as_of.month(),
+                1,
+                "failed to resolve monthly budget start",
+            )?;
             let end = last_day_of_month(as_of.year(), as_of.month())?;
             (start, end, 1_u32)
         }
         BudgetPeriod::Quarterly => {
             let q_start_month = ((as_of.month() - 1) / 3) * 3 + 1;
-            let start =
-                NaiveDate::from_ymd_opt(as_of.year(), q_start_month, 1).ok_or_else(|| {
-                    FinncaError::StorageError {
-                        message: "failed to resolve quarterly budget start".to_string(),
-                    }
-                })?;
+            let start = date_from_ymd(
+                as_of.year(),
+                q_start_month,
+                1,
+                "failed to resolve quarterly budget start",
+            )?;
             let end = last_day_of_month(as_of.year(), q_start_month + 2)?;
             (start, end, 3_u32)
         }
         BudgetPeriod::Yearly => {
-            let as_of_str = as_of.format("%Y-%m-%d").to_string();
+            let as_of_str = as_of.to_string();
             let fy_start_str = fiscal_year_start_date(&as_of_str, fiscal_year_start_month)?;
-            let start = parse_naive_date(&fy_start_str)?;
-            let next_start = start.checked_add_months(Months::new(12)).ok_or_else(|| {
-                FinncaError::StorageError {
+            let start = parse_date(&fy_start_str)?;
+            let next_start =
+                checked_add_months(start, 12).ok_or_else(|| FinncaError::StorageError {
                     message: "fiscal year end overflow".to_string(),
-                }
-            })?;
+                })?;
             let end = next_start
-                .pred_opt()
-                .ok_or_else(|| FinncaError::StorageError {
+                .yesterday()
+                .map_err(|_| FinncaError::StorageError {
                     message: "fiscal year end underflow".to_string(),
                 })?;
             (start, end, 12_u32)
         }
     };
 
-    let prior_start = curr_start
-        .checked_sub_months(Months::new(months_back))
-        .ok_or_else(|| FinncaError::StorageError {
+    let prior_start = checked_sub_months(curr_start, i64::from(months_back)).ok_or_else(|| {
+        FinncaError::StorageError {
             message: "budget prior period underflow".to_string(),
-        })?;
+        }
+    })?;
     let prior_end = curr_start
-        .pred_opt()
-        .ok_or_else(|| FinncaError::StorageError {
+        .yesterday()
+        .map_err(|_| FinncaError::StorageError {
             message: "budget prior period end underflow".to_string(),
         })?;
 
@@ -781,7 +820,7 @@ fn resolve_budget_window(
 }
 
 #[allow(clippy::too_many_arguments)]
-fn sum_prefix_spend_in_window(
+fn load_converted_prefix_spend_entries(
     conn: &Connection,
     prefix: &str,
     date_from: &str,
@@ -790,13 +829,14 @@ fn sum_prefix_spend_in_window(
     pivot_ccy: &str,
     graph: &FxGraph,
     missing_fx: &mut BTreeSet<String>,
-) -> Result<i64, FinncaError> {
+) -> Result<Vec<(String, i64)>, FinncaError> {
     let lower_prefix = prefix.to_lowercase();
-    let like_prefix = format!("{}:%", escape_like_pattern(&lower_prefix));
+    let (range_lo, range_hi) = canonical_subtree_bounds(&lower_prefix);
 
     let mut stmt = conn
         .prepare(
-            "SELECT je.entry_date, a.account_type, p.currency_code, c.exponent, p.amount_minor
+            "SELECT je.entry_date, a.account_type, p.currency_code, c.exponent, p.amount_minor,
+                    p.base_amount_minor, p.base_currency_code
              FROM postings p
              JOIN journal_entries je ON je.id = p.entry_id
              JOIN accounts a ON a.id = p.account_id
@@ -804,13 +844,14 @@ fn sum_prefix_spend_in_window(
              WHERE je.status != 'Draft'
                AND je.entry_date >= ?1
                AND je.entry_date <= ?2
-               AND (a.canonical_path = ?3 OR a.canonical_path LIKE ?4 ESCAPE '\\')",
+               AND (a.canonical_path = ?3 OR (a.canonical_path >= ?4 AND a.canonical_path < ?5))
+             ORDER BY je.entry_date ASC",
         )
         .map_err(|err| map_sqlite_error("failed to prepare budget spend query", &err))?;
 
     let rows = stmt
         .query_map(
-            params![date_from, date_to, lower_prefix, like_prefix],
+            params![date_from, date_to, lower_prefix, range_lo, range_hi],
             |row| {
                 Ok((
                     row.get::<_, String>(0)?,
@@ -818,30 +859,38 @@ fn sum_prefix_spend_in_window(
                     row.get::<_, String>(2)?,
                     row.get::<_, i64>(3)?,
                     row.get::<_, i64>(4)?,
+                    row.get::<_, Option<i64>>(5)?,
+                    row.get::<_, Option<String>>(6)?,
                 ))
             },
         )
         .map_err(|err| map_sqlite_error("failed to execute budget spend query", &err))?;
 
-    let mut total = 0_i64;
+    let mut entries = Vec::new();
     for row_res in rows {
-        let (entry_date, type_raw, ccy, exp_i64, amount_minor) =
+        let (entry_date, type_raw, ccy, exp_i64, amount_minor, base_amount_minor, base_ccy_code) =
             row_res.map_err(|err| map_sqlite_error("failed to read budget spend row", &err))?;
         let acct_type = account_type_from_str(&type_raw)?;
         let exp = parse_exponent_i64(&ccy, exp_i64)?;
-        let normalized_minor =
-            match acct_type {
-                AccountType::Income | AccountType::Equity => amount_minor
-                    .checked_neg()
-                    .ok_or_else(|| FinncaError::InvalidAmount {
-                        input: amount_minor.to_string(),
-                        reason: "budget activity negation overflowed i64".to_string(),
-                    })?,
-                _ => amount_minor,
-            };
+        let is_credit_normal = matches!(acct_type, AccountType::Income | AccountType::Equity);
+        let normalize_sign = |raw: i64| -> Result<i64, FinncaError> {
+            if is_credit_normal {
+                raw.checked_neg().ok_or_else(|| FinncaError::InvalidAmount {
+                    input: raw.to_string(),
+                    reason: "budget activity negation overflowed i64".to_string(),
+                })
+            } else {
+                Ok(raw)
+            }
+        };
         let contribution = if ccy == budget_meta.code {
-            Some(normalized_minor)
+            Some(normalize_sign(amount_minor)?)
+        } else if base_ccy_code.as_deref() == Some(budget_meta.code.as_str())
+            && let Some(snap_minor) = base_amount_minor
+        {
+            Some(normalize_sign(snap_minor)?)
         } else {
+            let normalized_minor = normalize_sign(amount_minor)?;
             let fx_amt = graph.resolve_conversion(
                 normalized_minor,
                 &ccy,
@@ -850,7 +899,7 @@ fn sum_prefix_spend_in_window(
                 budget_meta.exponent,
                 &entry_date,
                 pivot_ccy,
-                FxRatePreference::Average,
+                FxRatePreference::Spot,
             );
             if fx_amt.is_none() {
                 missing_fx.insert(ccy);
@@ -858,10 +907,10 @@ fn sum_prefix_spend_in_window(
             fx_amt
         };
         if let Some(delta) = contribution {
-            total = checked_add_i64(total, delta, "budget spent sum")?;
+            entries.push((entry_date, delta));
         }
     }
-    Ok(total)
+    Ok(entries)
 }
 
 fn query_earliest_non_draft_date(conn: &Connection) -> Result<Option<String>, FinncaError> {
@@ -877,9 +926,9 @@ fn query_earliest_non_draft_date(conn: &Connection) -> Result<Option<String>, Fi
 
 fn compute_daily_safe_spend(
     remaining_minor: i64,
-    as_of: NaiveDate,
-    period_start: NaiveDate,
-    period_end: NaiveDate,
+    as_of: Date,
+    period_start: Date,
+    period_end: Date,
 ) -> i64 {
     if remaining_minor <= 0 || as_of > period_end {
         return 0;
@@ -889,7 +938,7 @@ fn compute_daily_safe_spend(
     } else {
         as_of
     };
-    let days_remaining = (period_end - anchor).num_days() + 1;
+    let days_remaining = days_between(anchor, period_end) + 1;
     if days_remaining <= 0 {
         return 0;
     }

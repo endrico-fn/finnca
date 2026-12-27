@@ -9,6 +9,8 @@ import {
   minorToAxisDisplay,
   withAlpha,
 } from "@/lib/chartTheme";
+import { PRIVACY_MASK } from "@/lib/money";
+import { useUiStore } from "@/stores/uiStore";
 
 const echartsMocks = vi.hoisted(() => {
   const setOption = vi.fn();
@@ -63,7 +65,7 @@ describe("FinncaChart & chartTheme", () => {
     const { rerender } = render(
       <FinncaChart option={SAMPLE_OPTION} ariaLabel="Net worth chart" loading />,
     );
-    expect(screen.getByRole("img", { name: "Net worth chart" })).toHaveTextContent(
+    expect(screen.getByRole("status", { name: "Net worth chart" })).toHaveTextContent(
       "Loading chart telemetry...",
     );
 
@@ -75,7 +77,7 @@ describe("FinncaChart & chartTheme", () => {
         emptyMessage="No points"
       />,
     );
-    expect(screen.getByRole("img", { name: "Net worth chart" })).toHaveAttribute(
+    expect(screen.getByRole("status", { name: "Net worth chart" })).toHaveAttribute(
       "data-chart-empty",
       "true",
     );
@@ -161,5 +163,20 @@ describe("FinncaChart & chartTheme", () => {
 
     await user.click(screen.getByRole("button", { name: "Chart" }));
     expect(screen.queryByRole("table")).not.toBeInTheDocument();
+  });
+
+  it("masks numeric table cells when privacyMode is active", async () => {
+    const user = userEvent.setup();
+    useUiStore.getState().setPrivacyMode(true);
+    try {
+      render(<FinncaChart option={SAMPLE_OPTION} ariaLabel="Private net worth chart" />);
+      await user.click(screen.getByRole("button", { name: "Table" }));
+      expect(screen.getByRole("cell", { name: "2026-01" })).toBeInTheDocument();
+      expect(screen.queryByRole("cell", { name: "100" })).not.toBeInTheDocument();
+      expect(screen.queryByRole("cell", { name: "200" })).not.toBeInTheDocument();
+      expect(screen.getAllByRole("cell", { name: PRIVACY_MASK })).toHaveLength(2);
+    } finally {
+      useUiStore.getState().setPrivacyMode(false);
+    }
   });
 });

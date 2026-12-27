@@ -428,11 +428,11 @@ describe("ReportsPage Financial Statements & Visual Analytics", () => {
     await user.click(screen.getByRole("tab", { name: "Trial Balance" }));
     expect(await screen.findByText("All Currencies Balanced ✓")).toBeInTheDocument();
     expect(screen.getByText("SYSTEM")).toBeInTheDocument();
-    expect(screen.getByTitle("Trading:FX:USD")).toBeInTheDocument();
+    expect(screen.getByLabelText("Trading:FX:USD")).toBeInTheDocument();
 
     await user.type(screen.getByPlaceholderText("Filter account path or currency..."), "Mercury");
     await waitFor(() => {
-      expect(screen.getByTitle("Assets:Bank:Mercury")).toBeInTheDocument();
+      expect(screen.getByLabelText("Assets:Bank:Mercury")).toBeInTheDocument();
       expect(screen.queryByTitle("Trading:FX:USD")).not.toBeInTheDocument();
     });
 
@@ -599,7 +599,7 @@ describe("ReportsPage Financial Statements & Visual Analytics", () => {
       status: "ok",
       data: "/tmp/monthly-pnl.csv",
     });
-    const exportTextSpy = vi.spyOn(commands, "exportTextFile").mockResolvedValue({
+    const exportReportSpy = vi.spyOn(commands, "exportReportFile").mockResolvedValue({
       status: "ok",
       data: "/tmp/monthly-pnl.csv",
     });
@@ -627,8 +627,9 @@ describe("ReportsPage Financial Statements & Visual Analytics", () => {
     await user.click(screen.getByRole("button", { name: "Export CSV" }));
     await waitFor(() => {
       expect(pickSaveSpy).toHaveBeenCalled();
-      expect(exportTextSpy).toHaveBeenCalledWith(
+      expect(exportReportSpy).toHaveBeenCalledWith(
         "/tmp/monthly-pnl.csv",
+        "csv",
         expect.stringContaining("2026-01"),
       );
     });
@@ -637,5 +638,86 @@ describe("ReportsPage Financial Statements & Visual Analytics", () => {
     expect(await screen.findByText("Operating Net")).toBeInTheDocument();
     expect(screen.getByText("Beginning Cash")).toBeInTheDocument();
     expect(screen.getByText("Ending Cash")).toBeInTheDocument();
+  });
+
+  it("renders_monthly_matrix_income_expense_totals_and_guards_negative_asset_debt_ratio", async () => {
+    const user = userEvent.setup();
+    vi.spyOn(commands, "getMultiPeriodIncomeStatement").mockResolvedValue({
+      status: "ok",
+      data: {
+        dateFrom: "2026-01-01",
+        dateTo: "2026-02-28",
+        baseCurrency: "USD",
+        baseSymbol: "$",
+        baseExponent: 2,
+        months: ["2026-01", "2026-02"],
+        incomeRows: [
+          {
+            accountId: "inc-1",
+            groupPrefix: "Income:Salary",
+            path: "Income:Salary",
+            monthlyMinors: [400_000, 450_000],
+            totalMinor: 850_000,
+          },
+        ],
+        expenseRows: [
+          {
+            accountId: "exp-1",
+            groupPrefix: "Expenses:Rent",
+            path: "Expenses:Rent",
+            monthlyMinors: [150_000, 150_000],
+            totalMinor: 300_000,
+          },
+        ],
+        monthlyIncomeTotals: [400_000, 450_000],
+        monthlyExpenseTotals: [150_000, 150_000],
+        monthlyNetTotals: [250_000, 300_000],
+        missingFxCurrencies: [],
+      },
+    });
+    vi.spyOn(commands, "getBalanceSheet").mockResolvedValue({
+      status: "ok",
+      data: {
+        ...SAMPLE_BALANCE_SHEET,
+        totalAssetsMinor: -50_000,
+        totalLiabilitiesMinor: 25_000,
+        totalLiabilitiesAndEquityMinor: -50_000,
+      },
+    });
+
+    renderReportsPage();
+    await screen.findByText("+$7,000.00");
+
+    await user.click(screen.getByRole("button", { name: "Monthly Matrix" }));
+    const matrixTable = await screen.findByRole("table");
+    const footer = matrixTable.querySelector("tfoot");
+    expect(footer).not.toBeNull();
+    expect(within(footer as HTMLElement).getByText("Total Income")).toBeInTheDocument();
+    expect(within(footer as HTMLElement).getByText("Total Expenses")).toBeInTheDocument();
+    expect(within(footer as HTMLElement).getByText("Net Income")).toBeInTheDocument();
+    expect(within(footer as HTMLElement).getByText("$8,500.00")).toBeInTheDocument();
+    expect(within(footer as HTMLElement).getByText("$3,000.00")).toBeInTheDocument();
+
+    await user.click(screen.getByRole("tab", { name: "Balance Sheet" }));
+    expect((await screen.findAllByText("-$500.00")).length).toBeGreaterThanOrEqual(1);
+    expect(screen.queryByText(/Debt-to-Asset/i)).not.toBeInTheDocument();
+  });
+
+  it("avoids_rendering_undefined_expense_ratio_when_income_is_zero_or_negative", async () => {
+    vi.spyOn(commands, "getIncomeStatementFiltered").mockResolvedValue({
+      status: "ok",
+      data: {
+        ...SAMPLE_INCOME,
+        incomeLines: [],
+        totalIncomeMinor: 0,
+        totalExpenseMinor: 200_000,
+        netIncomeMinor: -200_000,
+      },
+    });
+
+    renderReportsPage();
+    expect(await screen.findByText("-$2,000.00")).toBeInTheDocument();
+    expect(screen.queryByText(/undefined/i)).not.toBeInTheDocument();
+    expect(screen.getByText("1 categories")).toBeInTheDocument();
   });
 });

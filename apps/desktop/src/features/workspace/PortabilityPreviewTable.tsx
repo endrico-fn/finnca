@@ -5,7 +5,7 @@ import { formatMinorMoney } from "@/lib/format";
 
 export interface PortabilityPreviewTableProps {
   previewResult: ImportPreviewResult_Serialize;
-  currencyByCode: Map<string, CurrencyDef>;
+  currencyByCode: ReadonlyMap<string, CurrencyDef>;
   privacyMode: boolean;
 }
 
@@ -109,7 +109,7 @@ export function PortabilityPreviewTable({
                           {row.matchedRuleName}
                         </Badge>
                       ) : (
-                        <span className="text-label text-ink-subtle">—</span>
+                        <span className="text-label text-ink-muted">—</span>
                       )}
                       {row.suggestedTags.map((tag) => (
                         <Badge key={tag} tone="info" mono size="xs">

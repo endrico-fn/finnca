@@ -11,6 +11,7 @@ import type { CsvColumnMapping_Serialize } from "@/lib/bindings";
 
 export type CsvDateFormatOption = "Auto" | "YYYY-MM-DD" | "MM/DD/YYYY" | "DD/MM/YYYY";
 export type CsvDecimalSeparatorOption = "Auto" | "." | ",";
+export type CsvDelimiterOption = "Auto" | "," | ";" | "\\t" | "|";
 
 export interface CsvMappingFormState {
   autoDetect: boolean;
@@ -20,6 +21,7 @@ export interface CsvMappingFormState {
   amountCol: string;
   currencyCol: string;
   hasHeader: boolean;
+  delimiter: CsvDelimiterOption;
   dateFormat: CsvDateFormatOption;
   decimalSeparator: CsvDecimalSeparatorOption;
 }
@@ -32,6 +34,7 @@ export const DEFAULT_CSV_MAPPING_STATE: CsvMappingFormState = {
   amountCol: "2",
   currencyCol: "",
   hasHeader: true,
+  delimiter: "Auto",
   dateFormat: "Auto",
   decimalSeparator: "Auto",
 };
@@ -64,9 +67,33 @@ export function resolveCsvColumnMapping(state: CsvMappingFormState): {
   mapping: CsvColumnMapping_Serialize | null;
   error: string | null;
 } {
+  const delimiter = state.delimiter === "Auto" ? null : state.delimiter;
+  const dateFormat = state.dateFormat === "Auto" ? null : state.dateFormat;
+  const decimalSeparator = state.decimalSeparator === "Auto" ? null : state.decimalSeparator;
+
   if (state.autoDetect) {
-    return { mapping: null, error: null };
+    const hasExplicitOptions =
+      !state.hasHeader || delimiter !== null || dateFormat !== null || decimalSeparator !== null;
+    if (!hasExplicitOptions) {
+      return { mapping: null, error: null };
+    }
+    return {
+      mapping: {
+        dateCol: 0,
+        descriptionCol: 1,
+        payeeCol: null,
+        amountCol: 2,
+        currencyCol: null,
+        hasHeader: state.hasHeader,
+        delimiter,
+        dateFormat,
+        decimalSeparator,
+        autoDetectColumns: true,
+      },
+      error: null,
+    };
   }
+
   const dateCol = parseRequiredCol(state.dateCol);
   const descriptionCol = parseRequiredCol(state.descriptionCol);
   const amountCol = parseRequiredCol(state.amountCol);
@@ -94,9 +121,10 @@ export function resolveCsvColumnMapping(state: CsvMappingFormState): {
       amountCol,
       currencyCol: currencyParsed.value,
       hasHeader: state.hasHeader,
-      delimiter: null,
-      dateFormat: state.dateFormat === "Auto" ? null : state.dateFormat,
-      decimalSeparator: state.decimalSeparator === "Auto" ? null : state.decimalSeparator,
+      delimiter,
+      dateFormat,
+      decimalSeparator,
+      autoDetectColumns: false,
     },
     error: null,
   };
@@ -105,11 +133,19 @@ export function resolveCsvColumnMapping(state: CsvMappingFormState): {
 export interface PortabilityCsvFieldsProps {
   value: CsvMappingFormState;
   disabled: boolean;
+  previewHeaders?: readonly string[];
   onChange: (next: CsvMappingFormState) => void;
 }
 
-export function PortabilityCsvFields({ value, disabled, onChange }: PortabilityCsvFieldsProps) {
-  const updateField = <K extends keyof CsvMappingFormState>(
+export function PortabilityCsvFields({
+  value,
+  disabled,
+  previewHeaders,
+  onChange,
+}: PortabilityCsvFieldsProps) {
+  const updateColumnField = <
+    K extends "dateCol" | "descriptionCol" | "payeeCol" | "amountCol" | "currencyCol",
+  >(
     key: K,
     fieldValue: CsvMappingFormState[K],
   ) => {
@@ -118,6 +154,87 @@ export function PortabilityCsvFields({ value, disabled, onChange }: PortabilityC
       autoDetect: false,
       [key]: fieldValue,
     });
+  };
+
+  const updateParseOption = <
+    K extends "hasHeader" | "delimiter" | "dateFormat" | "decimalSeparator",
+  >(
+    key: K,
+    fieldValue: CsvMappingFormState[K],
+  ) => {
+    onChange({
+      ...value,
+      [key]: fieldValue,
+      ...(key === "hasHeader" && fieldValue === false ? { autoDetect: false } : {}),
+    });
+  };
+
+  const headerOptions =
+    value.hasHeader && previewHeaders && previewHeaders.length > 0
+      ? previewHeaders.map((header, colIndex) => ({
+          index: String(colIndex),
+          label: `${colIndex}: ${header || "(empty)"}`,
+          id: `col-${colIndex}-${header}`,
+        }))
+      : null;
+
+  const renderColumnSelector = ({
+    id,
+    label,
+    fieldKey,
+    optional = false,
+  }: {
+    id: string;
+    label: string;
+    fieldKey: "dateCol" | "descriptionCol" | "payeeCol" | "amountCol" | "currencyCol";
+    optional?: boolean;
+  }) => {
+    const currentValue = value[fieldKey];
+    if (headerOptions) {
+      const selectValue =
+        optional && currentValue.trim().length === 0 ? "__none__" : currentValue.trim();
+      const hasMatchingOption =
+        selectValue === "__none__" || headerOptions.some((opt) => opt.index === selectValue);
+      return (
+        <div className="space-y-1">
+          <FieldLabel htmlFor={id}>{label}</FieldLabel>
+          <Select
+            value={
+              hasMatchingOption ? selectValue : optional ? "__none__" : headerOptions[0]?.index
+            }
+            onValueChange={(next) => updateColumnField(fieldKey, next === "__none__" ? "" : next)}
+            disabled={disabled}
+          >
+            <SelectTrigger id={id} aria-label={label}>
+              <SelectValue placeholder={optional ? "Optional" : "Select column"} />
+            </SelectTrigger>
+            <SelectContent>
+              {optional && <SelectItem value="__none__">None (optional)</SelectItem>}
+              {headerOptions.map((opt) => (
+                <SelectItem key={opt.id} value={opt.index}>
+                  {opt.label}
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
+        </div>
+      );
+    }
+
+    return (
+      <div className="space-y-1">
+        <FieldLabel htmlFor={id}>{label}</FieldLabel>
+        <Input
+          id={id}
+          inputSize="sm"
+          mono
+          value={currentValue}
+          onChange={(event) => updateColumnField(fieldKey, event.target.value)}
+          placeholder={optional ? "Optional" : undefined}
+          disabled={disabled}
+        />
+      </div>
+    );
   };
 
   return (
@@ -130,77 +247,49 @@ export function PortabilityCsvFields({ value, disabled, onChange }: PortabilityC
           <input
             id="csv-auto-detect"
             type="checkbox"
-            checked={value.autoDetect}
+            checked={value.hasHeader && value.autoDetect}
             onChange={(event) => onChange({ ...value, autoDetect: event.target.checked })}
-            disabled={disabled}
+            disabled={disabled || !value.hasHeader}
             className="h-3.5 w-3.5 rounded-xs border-hairline-strong bg-surface accent-accent"
           />
           <span>Auto-detect from CSV headers</span>
         </label>
       </div>
 
+      {headerOptions && (
+        <div className="flex flex-wrap items-center gap-1.5 rounded-xs border border-hairline bg-surface/60 px-2.5 py-1.5 font-mono text-caption text-ink-muted">
+          <span className="uppercase tracking-wider text-ink-subtle">Headers:</span>
+          {headerOptions.map((item) => (
+            <span
+              key={item.id}
+              className="rounded-xs border border-hairline bg-canvas px-1.5 py-0.5 text-ink-secondary"
+            >
+              {item.label}
+            </span>
+          ))}
+        </div>
+      )}
+
       <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-3 lg:grid-cols-6">
-        <div className="space-y-1">
-          <FieldLabel htmlFor="csv-date-col">Date Col</FieldLabel>
-          <Input
-            id="csv-date-col"
-            inputSize="sm"
-            mono
-            value={value.dateCol}
-            onChange={(event) => updateField("dateCol", event.target.value)}
-            disabled={disabled}
-          />
-        </div>
-
-        <div className="space-y-1">
-          <FieldLabel htmlFor="csv-desc-col">Description Col</FieldLabel>
-          <Input
-            id="csv-desc-col"
-            inputSize="sm"
-            mono
-            value={value.descriptionCol}
-            onChange={(event) => updateField("descriptionCol", event.target.value)}
-            disabled={disabled}
-          />
-        </div>
-
-        <div className="space-y-1">
-          <FieldLabel htmlFor="csv-payee-col">Payee Col</FieldLabel>
-          <Input
-            id="csv-payee-col"
-            inputSize="sm"
-            mono
-            value={value.payeeCol}
-            onChange={(event) => updateField("payeeCol", event.target.value)}
-            placeholder="Optional"
-            disabled={disabled}
-          />
-        </div>
-
-        <div className="space-y-1">
-          <FieldLabel htmlFor="csv-amount-col">Amount Col</FieldLabel>
-          <Input
-            id="csv-amount-col"
-            inputSize="sm"
-            mono
-            value={value.amountCol}
-            onChange={(event) => updateField("amountCol", event.target.value)}
-            disabled={disabled}
-          />
-        </div>
-
-        <div className="space-y-1">
-          <FieldLabel htmlFor="csv-currency-col">Currency Col</FieldLabel>
-          <Input
-            id="csv-currency-col"
-            inputSize="sm"
-            mono
-            value={value.currencyCol}
-            onChange={(event) => updateField("currencyCol", event.target.value)}
-            placeholder="Optional"
-            disabled={disabled}
-          />
-        </div>
+        {renderColumnSelector({ id: "csv-date-col", label: "Date Col", fieldKey: "dateCol" })}
+        {renderColumnSelector({
+          id: "csv-desc-col",
+          label: "Description Col",
+          fieldKey: "descriptionCol",
+        })}
+        {renderColumnSelector({
+          id: "csv-payee-col",
+          label: "Payee Col",
+          fieldKey: "payeeCol",
+          optional: true,
+        })}
+        {renderColumnSelector({ id: "csv-amount-col", label: "Amount Col", fieldKey: "amountCol" })}
+        {renderColumnSelector({
+          id: "csv-currency-col",
+          label: "Currency Col",
+          fieldKey: "currencyCol",
+          optional: true,
+        })}
 
         <div className="flex items-end pb-1.5">
           <label className="inline-flex cursor-pointer items-center gap-2 text-xs text-ink-secondary">
@@ -208,7 +297,7 @@ export function PortabilityCsvFields({ value, disabled, onChange }: PortabilityC
               id="csv-has-header"
               type="checkbox"
               checked={value.hasHeader}
-              onChange={(event) => updateField("hasHeader", event.target.checked)}
+              onChange={(event) => updateParseOption("hasHeader", event.target.checked)}
               disabled={disabled}
               className="h-3.5 w-3.5 rounded-xs border-hairline-strong bg-surface accent-accent"
             />
@@ -217,12 +306,32 @@ export function PortabilityCsvFields({ value, disabled, onChange }: PortabilityC
         </div>
       </div>
 
-      <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
+      <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-3">
+        <div className="space-y-1">
+          <FieldLabel htmlFor="csv-delimiter">Delimiter</FieldLabel>
+          <Select
+            value={value.delimiter}
+            onValueChange={(next) => updateParseOption("delimiter", next as CsvDelimiterOption)}
+            disabled={disabled}
+          >
+            <SelectTrigger id="csv-delimiter" aria-label="CSV delimiter">
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent>
+              <SelectItem value="Auto">Auto (comma / .tsv tab)</SelectItem>
+              <SelectItem value=",">Comma (,)</SelectItem>
+              <SelectItem value=";">Semicolon (;)</SelectItem>
+              <SelectItem value="\\t">Tab (\t)</SelectItem>
+              <SelectItem value="|">Pipe (|)</SelectItem>
+            </SelectContent>
+          </Select>
+        </div>
+
         <div className="space-y-1">
           <FieldLabel htmlFor="csv-date-format">Date Format</FieldLabel>
           <Select
             value={value.dateFormat}
-            onValueChange={(next) => updateField("dateFormat", next as CsvDateFormatOption)}
+            onValueChange={(next) => updateParseOption("dateFormat", next as CsvDateFormatOption)}
             disabled={disabled}
           >
             <SelectTrigger id="csv-date-format" aria-label="CSV date format">
@@ -242,7 +351,7 @@ export function PortabilityCsvFields({ value, disabled, onChange }: PortabilityC
           <Select
             value={value.decimalSeparator}
             onValueChange={(next) =>
-              updateField("decimalSeparator", next as CsvDecimalSeparatorOption)
+              updateParseOption("decimalSeparator", next as CsvDecimalSeparatorOption)
             }
             disabled={disabled}
           >

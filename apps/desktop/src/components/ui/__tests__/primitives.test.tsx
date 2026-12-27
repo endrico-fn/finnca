@@ -5,6 +5,7 @@ import {
   Badge,
   Button,
   Combobox,
+  DateInput,
   Dialog,
   DialogBody,
   DialogContent,
@@ -17,6 +18,7 @@ import {
   Panel,
   PanelBody,
   PanelHeader,
+  SegmentedControl,
   Status,
   Tabs,
   TabsContent,
@@ -105,6 +107,50 @@ describe("UI primitives and uiStore", () => {
     expect(screen.getByText("Quick form")).toBeVisible();
     await user.click(screen.getByRole("tab", { name: "Split Journal" }));
     expect(screen.getByText("Split grid")).toBeVisible();
+  });
+
+  it("renders SegmentedControl as a labeled fieldset with pressed buttons", async () => {
+    const user = userEvent.setup();
+    const onValueChange = vi.fn();
+
+    const { rerender } = render(
+      <SegmentedControl
+        ariaLabel="Overview view"
+        value="charts"
+        onValueChange={onValueChange}
+        options={[
+          { value: "charts", label: "Charts" },
+          { value: "budgets", label: "Budgets" },
+          { value: "disabled", label: "Disabled", disabled: true },
+        ]}
+      />,
+    );
+
+    const group = screen.getByRole("group", { name: "Overview view" });
+    expect(group.tagName).toBe("FIELDSET");
+    expect(screen.queryByRole("tab")).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Charts" })).toHaveAttribute("aria-pressed", "true");
+    expect(screen.getByRole("button", { name: "Budgets" })).toHaveAttribute(
+      "aria-pressed",
+      "false",
+    );
+    expect(screen.getByRole("button", { name: "Disabled" })).toBeDisabled();
+
+    await user.click(screen.getByRole("button", { name: "Budgets" }));
+    expect(onValueChange).toHaveBeenCalledWith("budgets");
+
+    rerender(
+      <SegmentedControl
+        ariaLabel="Overview view"
+        value="budgets"
+        onValueChange={onValueChange}
+        options={[
+          { value: "charts", label: "Charts" },
+          { value: "budgets", label: "Budgets" },
+        ]}
+      />,
+    );
+    expect(screen.getByRole("button", { name: "Budgets" })).toHaveAttribute("aria-pressed", "true");
   });
 
   it("filters and selects currency options in Combobox", async () => {
@@ -306,5 +352,45 @@ describe("UI primitives and uiStore", () => {
     expect(useUiStore.getState().commandPaletteOpen).toBe(false);
     expect(useUiStore.getState().ledgerAccountPrefixFilter).toBeNull();
     expect(useUiStore.getState().toasts).toHaveLength(0);
+  });
+
+  it("does not dismiss enclosing Dialog when Escape closes a Combobox or DateInput popover", async () => {
+    const user = userEvent.setup();
+    const onOpenChange = vi.fn();
+
+    render(
+      <Dialog open onOpenChange={onOpenChange}>
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>Nested Popovers</DialogTitle>
+            <DialogDescription>Verify Escape closes popover only</DialogDescription>
+          </DialogHeader>
+          <DialogBody className="space-y-3">
+            <Combobox
+              ariaLabel="Currency"
+              value="USD"
+              onValueChange={() => {}}
+              options={[
+                { value: "USD", label: "US Dollar", badge: "USD" },
+                { value: "IDR", label: "Indonesian Rupiah", badge: "IDR" },
+              ]}
+            />
+            <DateInput ariaLabel="Entry date" value="2026-03-15" onValueChange={() => {}} />
+          </DialogBody>
+        </DialogContent>
+      </Dialog>,
+    );
+
+    await user.click(screen.getByRole("button", { name: "Currency" }));
+    expect(screen.getByRole("listbox")).toBeInTheDocument();
+    await user.keyboard("{Escape}");
+    expect(screen.queryByRole("listbox")).not.toBeInTheDocument();
+    expect(onOpenChange).not.toHaveBeenCalled();
+
+    await user.click(screen.getByRole("button", { name: "Open calendar for Entry date" }));
+    expect(screen.getByRole("dialog", { name: "Choose date" })).toBeInTheDocument();
+    await user.keyboard("{Escape}");
+    expect(screen.queryByRole("dialog", { name: "Choose date" })).not.toBeInTheDocument();
+    expect(onOpenChange).not.toHaveBeenCalled();
   });
 });

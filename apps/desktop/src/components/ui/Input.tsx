@@ -9,7 +9,7 @@ import type {
 import { cn } from "@/lib/cn";
 
 const inputContainerVariants = cva(
-  "flex items-center gap-2 rounded-xs border bg-canvas transition-colors duration-100",
+  "flex items-center gap-2 rounded-xs border bg-canvas transition-colors duration-fast",
   {
     variants: {
       inputSize: {
@@ -17,8 +17,9 @@ const inputContainerVariants = cva(
         md: "h-8 px-2.5 text-body",
       },
       invalid: {
-        true: "border-negative focus-within:border-negative",
-        false: "border-hairline-strong focus-within:border-accent",
+        true: "border-negative focus-within:border-negative focus-within:ring-2 focus-within:ring-negative/35",
+        false:
+          "border-hairline-strong focus-within:border-accent focus-within:ring-2 focus-within:ring-accent/35",
       },
       disabled: {
         true: "cursor-not-allowed bg-surface opacity-50",
@@ -74,7 +75,7 @@ export function Input({
         disabled={disabled}
         aria-invalid={invalid || undefined}
         className={cn(
-          "w-full min-w-0 bg-transparent text-ink placeholder:text-ink-subtle focus:outline-none disabled:cursor-not-allowed",
+          "w-full min-w-0 bg-transparent text-ink placeholder:text-ink-muted focus:outline-none disabled:cursor-not-allowed",
           mono && "font-mono tabular-nums",
           className,
         )}

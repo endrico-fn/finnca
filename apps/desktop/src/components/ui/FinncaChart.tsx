@@ -25,6 +25,7 @@ import { CanvasRenderer } from "echarts/renderers";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { buildChartTable } from "@/lib/chartTable";
 import { cn } from "@/lib/cn";
+import { PRIVACY_MASK } from "@/lib/money";
 import { useUiStore } from "@/stores/uiStore";
 
 echarts.use([
@@ -88,6 +89,7 @@ export function FinncaChart({
   const containerRef = useRef<HTMLDivElement>(null);
   const chartRef = useRef<echarts.EChartsType | null>(null);
   const animationLevel = useUiStore((state) => state.animationLevel);
+  const privacyMode = useUiStore((state) => state.privacyMode);
   const [canvasSupported, setCanvasSupported] = useState<boolean>(() => isCanvas2dAvailable());
   const [showTable, setShowTable] = useState(false);
   const tableData = useMemo(() => buildChartTable(option), [option]);
@@ -164,7 +166,8 @@ export function FinncaChart({
   if (loading) {
     return (
       <div
-        role="img"
+        role="status"
+        aria-live="polite"
         aria-label={ariaLabel}
         data-testid={testId}
         style={{ height: heightStyle }}
@@ -181,7 +184,8 @@ export function FinncaChart({
   if (empty) {
     return (
       <div
-        role="img"
+        role="status"
+        aria-live="polite"
         aria-label={ariaLabel}
         data-testid={testId}
         data-chart-empty="true"
@@ -206,7 +210,7 @@ export function FinncaChart({
           type="button"
           aria-pressed={showTable}
           onClick={() => setShowTable((previous) => !previous)}
-          className="absolute right-1 top-1 z-10 cursor-pointer rounded-xs border border-hairline bg-surface/90 px-1.5 py-0.5 font-mono text-caption text-ink-muted hover:border-hairline-strong hover:text-ink"
+          className="absolute right-1 top-1 z-10 inline-flex h-6 min-w-8 cursor-pointer items-center justify-center rounded-xs border border-hairline bg-surface/90 px-2 font-mono text-label text-ink-secondary hover:border-hairline-strong hover:text-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
         >
           {showTable ? "Chart" : "Table"}
         </button>
@@ -245,13 +249,20 @@ export function FinncaChart({
             </thead>
             <tbody>
               {tableData.rows.map((row) => (
-                <tr key={row.join("|")} className="border-b border-hairline/60">
+                <tr
+                  key={row
+                    .map(
+                      (cell, cellIndex) => `${tableData.columns[cellIndex] ?? cellIndex}:${cell}`,
+                    )
+                    .join("|")}
+                  className="border-b border-hairline/60"
+                >
                   {row.map((cell, cellIndex) => (
                     <td
                       key={`${tableData.columns[cellIndex] ?? cellIndex}-${cell}`}
                       className="px-1.5 py-1 tabular-nums text-ink"
                     >
-                      {cell}
+                      {privacyMode && cellIndex > 0 ? PRIVACY_MASK : cell}
                     </td>
                   ))}
                 </tr>

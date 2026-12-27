@@ -128,14 +128,14 @@ export function StatementSectionTable({
         </td>
         {comparePrior && (
           <>
-            <td className="px-3 py-2 text-right font-mono text-ink-secondary tabular-nums">
+            <td className="px-[var(--space-cell-x)] py-[var(--space-cell-y)] text-right font-mono text-ink-secondary tabular-nums">
               {line.priorBaseMinor !== null
                 ? formatMinorMoney(line.priorBaseMinor, baseExponent, baseSymbol, {
                     privacyBlur: privacyMode,
                   })
                 : "—"}
             </td>
-            <td className="px-4 py-2 text-right">
+            <td className="px-[var(--space-cell-x)] py-[var(--space-cell-y)] text-right">
               {line.deltaPct ? (
                 <Badge
                   tone={
@@ -147,7 +147,7 @@ export function StatementSectionTable({
                   {formatPercentageValue(line.deltaPct, privacyMode)}
                 </Badge>
               ) : (
-                <span className="font-mono text-ink-subtle">—</span>
+                <span className="font-mono text-ink-muted">—</span>
               )}
             </td>
           </>
@@ -179,18 +179,31 @@ export function StatementSectionTable({
         <table className="w-full border-collapse text-left text-xs">
           <thead className="sticky top-0 z-10 bg-elevated">
             <tr className="border-b border-hairline font-mono text-caption uppercase tracking-wider text-ink-muted">
-              <th className="px-4 py-2 font-medium">Account Path</th>
+              <th className="px-[var(--space-cell-x)] py-[var(--space-cell-y)] font-medium">
+                Account Path
+              </th>
               <th
-                className={cn("px-3 py-2 text-right font-medium", showShareBar ? "w-36" : "w-20")}
+                className={cn(
+                  "px-[var(--space-cell-x)] py-[var(--space-cell-y)] text-right font-medium",
+                  showShareBar ? "w-36" : "w-20",
+                )}
               >
                 Share
               </th>
-              <th className="w-28 px-3 py-2 text-right font-medium">Native</th>
-              <th className="w-32 px-4 py-2 text-right font-medium">Base ({baseCurrency})</th>
+              <th className="w-28 px-[var(--space-cell-x)] py-[var(--space-cell-y)] text-right font-medium">
+                Native
+              </th>
+              <th className="w-32 px-[var(--space-cell-x)] py-[var(--space-cell-y)] text-right font-medium">
+                Base ({baseCurrency})
+              </th>
               {comparePrior && (
                 <>
-                  <th className="w-32 px-3 py-2 text-right font-medium">Prior ({baseCurrency})</th>
-                  <th className="w-24 px-4 py-2 text-right font-medium">Delta</th>
+                  <th className="w-32 px-[var(--space-cell-x)] py-[var(--space-cell-y)] text-right font-medium">
+                    Prior ({baseCurrency})
+                  </th>
+                  <th className="w-24 px-[var(--space-cell-x)] py-[var(--space-cell-y)] text-right font-medium">
+                    Delta
+                  </th>
                 </>
               )}
             </tr>
@@ -209,13 +222,24 @@ export function StatementSectionTable({
                     Math.abs(totalMinor),
                     privacyMode,
                   );
+                  const groupDeltaPct =
+                    group.priorBaseMinor !== null && group.priorBaseMinor !== 0
+                      ? (
+                          ((group.baseMinor - group.priorBaseMinor) /
+                            Math.abs(group.priorBaseMinor)) *
+                          100
+                        ).toFixed(1)
+                      : null;
                   return (
                     <Fragment key={group.groupPath}>
                       <tr
+                        tabIndex={0}
+                        aria-expanded={!isCollapsed}
+                        onKeyDown={activateOnEnterOrSpace(() => toggleGroup(group.groupPath))}
                         onClick={() => toggleGroup(group.groupPath)}
-                        className="cursor-pointer bg-elevated/35 transition-colors hover:bg-hover/60"
+                        className="cursor-pointer bg-elevated/35 transition-colors hover:bg-hover/60 focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-inset focus-visible:ring-accent"
                       >
-                        <td className="px-4 py-2">
+                        <td className="px-[var(--space-cell-x)] py-[var(--space-cell-y)]">
                           <div className="flex items-center gap-1.5">
                             {isCollapsed ? (
                               <ChevronRight className="h-3.5 w-3.5 shrink-0 text-ink-muted" />
@@ -228,27 +252,43 @@ export function StatementSectionTable({
                             </Badge>
                           </div>
                         </td>
-                        <td className="px-3 py-2 text-right font-mono text-label text-ink-muted tabular-nums">
+                        <td className="px-[var(--space-cell-x)] py-[var(--space-cell-y)] text-right font-mono text-label text-ink-muted tabular-nums">
                           {share.label}
                         </td>
-                        <td className="px-3 py-2 text-right font-mono text-label text-ink-subtle">
+                        <td className="px-[var(--space-cell-x)] py-[var(--space-cell-y)] text-right font-mono text-label text-ink-muted">
                           —
                         </td>
-                        <td className="px-4 py-2 text-right font-mono font-semibold text-ink tabular-nums">
+                        <td className="px-[var(--space-cell-x)] py-[var(--space-cell-y)] text-right font-mono font-semibold text-ink tabular-nums">
                           {formatMinorMoney(group.baseMinor, baseExponent, baseSymbol, {
                             privacyBlur: privacyMode,
                           })}
                         </td>
                         {comparePrior && (
                           <>
-                            <td className="px-3 py-2 text-right font-mono text-ink-secondary tabular-nums">
+                            <td className="px-[var(--space-cell-x)] py-[var(--space-cell-y)] text-right font-mono text-ink-secondary tabular-nums">
                               {group.priorBaseMinor !== null
                                 ? formatMinorMoney(group.priorBaseMinor, baseExponent, baseSymbol, {
                                     privacyBlur: privacyMode,
                                   })
                                 : "—"}
                             </td>
-                            <td className="px-4 py-2 text-right font-mono text-ink-subtle">—</td>
+                            <td className="px-[var(--space-cell-x)] py-[var(--space-cell-y)] text-right">
+                              {groupDeltaPct ? (
+                                <Badge
+                                  tone={
+                                    privacyMode
+                                      ? "neutral"
+                                      : getDeltaBadgeTone(groupDeltaPct, invertDeltaPolarity)
+                                  }
+                                  mono
+                                  size="xs"
+                                >
+                                  {formatPercentageValue(groupDeltaPct, privacyMode)}
+                                </Badge>
+                              ) : (
+                                <span className="font-mono text-ink-muted">—</span>
+                              )}
+                            </td>
                           </>
                         )}
                       </tr>

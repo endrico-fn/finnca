@@ -12,6 +12,7 @@ const RECONCILE_BADGE_MAP: Record<ReconcileState, { label: string; tone: BadgeTo
 
 export interface EntryPostingCardProps {
   posting: PostingDetail_Serialize;
+  entryStatus?: "Draft" | "Posted" | "Reversed";
   privacyMode: boolean;
   isBusy: boolean;
   isToggling: boolean;
@@ -20,6 +21,7 @@ export interface EntryPostingCardProps {
 
 export function EntryPostingCard({
   posting,
+  entryStatus,
   privacyMode,
   isBusy,
   isToggling,
@@ -74,7 +76,7 @@ export function EntryPostingCard({
           <span
             className={cn(
               "font-mono font-medium tabular-nums",
-              isDebit ? "text-positive" : "text-ink-subtle",
+              isDebit ? "text-positive" : "text-ink-muted",
             )}
           >
             {debitText}
@@ -87,7 +89,7 @@ export function EntryPostingCard({
           <span
             className={cn(
               "font-mono font-medium tabular-nums",
-              !isDebit ? "text-negative" : "text-ink-subtle",
+              !isDebit ? "text-negative" : "text-ink-muted",
             )}
           >
             {creditText}
@@ -105,6 +107,10 @@ export function EntryPostingCard({
           <Button type="button" variant="ghost" size="xs" disabled>
             <Lock aria-hidden="true" className="h-3 w-3" />
             <span>Locked</span>
+          </Button>
+        ) : entryStatus === "Draft" ? (
+          <Button type="button" variant="ghost" size="xs" disabled>
+            <span>Post draft first</span>
           </Button>
         ) : (
           <Button

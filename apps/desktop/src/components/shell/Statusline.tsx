@@ -1,10 +1,11 @@
-import { QueryClientContext, useQuery } from "@tanstack/react-query";
-import { useContext, useEffect, useState } from "react";
+import { useQuery } from "@tanstack/react-query";
+import { useEffect, useState } from "react";
 import { Badge } from "@/components/ui";
+import { FinncaIpcError } from "@/lib/api";
 import { commands } from "@/lib/bindings";
 import { cn } from "@/lib/cn";
 import { formatCountdown } from "@/lib/format";
-import { queryClient as sharedQueryClient } from "@/lib/queryClient";
+import { modifierGlyph } from "@/lib/platform";
 import { vaultTelemetryQueryKey } from "@/lib/queryKeys";
 import { useSessionStore } from "@/stores/sessionStore";
 import { useUiStore } from "@/stores/uiStore";
@@ -38,26 +39,29 @@ export function Statusline({ booksBalanced, className }: StatuslineProps) {
     };
   }, [status, timeoutSeconds, warningSeconds]);
 
-  const contextQueryClient = useContext(QueryClientContext);
-  const activeQueryClient = contextQueryClient ?? sharedQueryClient;
-
-  const telemetryQuery = useQuery(
-    {
-      queryKey: vaultTelemetryQueryKey(session?.vaultId),
-      enabled: status === "unlocked" && Boolean(session?.vaultId),
-      staleTime: 10_000,
-      queryFn: async () => {
-        try {
-          const result = await commands.getVaultTelemetry();
-          if (result?.status === "ok") {
-            return result.data;
-          }
-        } catch {}
+  const telemetryQuery = useQuery({
+    queryKey: vaultTelemetryQueryKey(session?.vaultId),
+    enabled: status === "unlocked" && Boolean(session?.vaultId),
+    staleTime: 10_000,
+    queryFn: async () => {
+      let result: Awaited<ReturnType<typeof commands.getVaultTelemetry>> | undefined;
+      try {
+        result = await commands.getVaultTelemetry();
+      } catch {
         return null;
-      },
+      }
+      if (!result) {
+        return null;
+      }
+      if (result.status === "error") {
+        if (result.error.code === "VaultLocked") {
+          throw new FinncaIpcError(result.error);
+        }
+        return null;
+      }
+      return result.data;
     },
-    activeQueryClient,
-  );
+  });
 
   const liveAccountCount = telemetryQuery.data?.accountCount ?? session?.accountCount ?? 0;
   const liveBooksBalanced = telemetryQuery.data?.booksBalanced ?? null;
@@ -136,9 +140,9 @@ export function Statusline({ booksBalanced, className }: StatuslineProps) {
         <button
           type="button"
           onClick={() => setCommandPaletteOpen(true)}
-          className="flex h-full items-center px-2.5 text-ink-muted transition-colors duration-100 hover:bg-hover hover:text-ink cursor-pointer"
+          className="flex h-full items-center px-2.5 text-ink-muted transition-colors duration-fast hover:bg-hover hover:text-ink cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-accent"
         >
-          ^K COMMAND
+          {modifierGlyph()}K COMMAND
         </button>
       </div>
     </footer>

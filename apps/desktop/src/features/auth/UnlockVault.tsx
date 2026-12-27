@@ -1,12 +1,18 @@
 import { AlertTriangle, Check, Database, FolderCog, KeyRound, Lock, Plus } from "lucide-react";
-import { motion } from "motion/react";
 import { type FormEvent, useEffect, useRef, useState } from "react";
 import { formatLockReason } from "@/components/shell/navigation";
-import { Button, FieldError, FieldLabel, Status } from "@/components/ui";
+import {
+  Button,
+  FieldError,
+  FieldLabel,
+  Status,
+  Tooltip,
+  TooltipContent,
+  TooltipTrigger,
+} from "@/components/ui";
 import { commands, type LockReason, type VaultSummary_Serialize } from "@/lib/bindings";
 import { cn } from "@/lib/cn";
 import { formatFinncaError } from "@/lib/format";
-import { DURATION_BASE, EASE_OUT_EXPO } from "@/lib/motion";
 import { queryClient } from "@/lib/queryClient";
 import { useSessionStore } from "@/stores/sessionStore";
 import { useUiStore } from "@/stores/uiStore";
@@ -63,6 +69,7 @@ export function UnlockVault({ lockReason, className }: UnlockVaultProps) {
 
   const [password, setPassword] = useState("");
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
+  const [cooldownSeconds, setCooldownSeconds] = useState(0);
   const [isUnlocking, setIsUnlocking] = useState(false);
   const [shaking, setShaking] = useState(false);
   const [shakeCount, setShakeCount] = useState(0);
@@ -74,11 +81,28 @@ export function UnlockVault({ lockReason, className }: UnlockVaultProps) {
   useEffect(() => {
     setPassword("");
     setErrorMessage(null);
+    setCooldownSeconds(0);
     setShakeCount(0);
     if (targetVaultId && targetFileExists) {
       passwordInputRef.current?.focus();
     }
   }, [targetVaultId, targetFileExists]);
+
+  useEffect(() => {
+    if (cooldownSeconds <= 0) {
+      return;
+    }
+    const timer = window.setInterval(() => {
+      setCooldownSeconds((prev) => {
+        if (prev <= 1) {
+          setErrorMessage(null);
+          return 0;
+        }
+        return prev - 1;
+      });
+    }, 1_000);
+    return () => window.clearInterval(timer);
+  }, [cooldownSeconds]);
 
   useEffect(() => {
     if (
@@ -113,6 +137,18 @@ export function UnlockVault({ lockReason, className }: UnlockVaultProps) {
       if (result.status === "error") {
         if (result.error.code === "InvalidPassphrase") {
           setErrorMessage("Invalid master passphrase. Please check your entry and try again.");
+          setShaking(true);
+          setShakeCount((prev) => prev + 1);
+        } else if (
+          result.error.code === "StorageError" &&
+          /too many failed unlock attempts/i.test(result.error.details.message)
+        ) {
+          const waitMatch = result.error.details.message.match(/(\d+)\s*s/i);
+          const waitSecs = waitMatch ? Math.max(1, Number.parseInt(waitMatch[1] ?? "2", 10)) : 2;
+          setCooldownSeconds(waitSecs);
+          setErrorMessage(
+            `Too many failed unlock attempts. Please wait ${waitSecs}s before trying again.`,
+          );
           setShaking(true);
           setShakeCount((prev) => prev + 1);
         } else {
@@ -152,20 +188,19 @@ export function UnlockVault({ lockReason, className }: UnlockVaultProps) {
   );
 
   const vaultSelector =
-    vaults.length > 0 ? (
+    vaults.length > 1 ? (
       <div className="space-y-2">
         <div className="flex items-center justify-between">
           <span className="font-mono text-caption font-medium uppercase tracking-[0.12em] text-ink-muted">
             Registered Vaults
           </span>
-          <span className="font-mono text-caption text-ink-subtle tabular-nums">
+          <span className="font-mono text-caption text-ink-muted tabular-nums">
             {vaults.length}
           </span>
         </div>
-        <div
-          role="listbox"
+        <fieldset
           aria-label="Registered vaults"
-          className="max-h-44 space-y-1.5 overflow-y-auto pr-0.5"
+          className="m-0 max-h-44 min-w-0 space-y-1.5 overflow-y-auto border-0 p-0 pr-0.5"
         >
           {vaults.map((vault) => {
             const selected = activeVault?.id === vault.id;
@@ -173,8 +208,7 @@ export function UnlockVault({ lockReason, className }: UnlockVaultProps) {
               <button
                 key={vault.id}
                 type="button"
-                role="option"
-                aria-selected={selected}
+                aria-pressed={selected}
                 onClick={() => {
                   setActiveVaultId(vault.id);
                   if (vault.fileExists) {
@@ -205,7 +239,7 @@ export function UnlockVault({ lockReason, className }: UnlockVaultProps) {
                     />
                     <span className="truncate text-xs font-medium">{vault.name}</span>
                   </div>
-                  <p className="mt-0.5 truncate pl-3 font-mono text-caption text-ink-subtle">
+                  <p className="mt-0.5 truncate pl-3 font-mono text-caption text-ink-muted">
                     {shortenVaultPath(vault.filePath)}
                   </p>
                 </div>
@@ -219,7 +253,7 @@ export function UnlockVault({ lockReason, className }: UnlockVaultProps) {
               </button>
             );
           })}
-        </div>
+        </fieldset>
       </div>
     ) : undefined;
 
@@ -258,12 +292,7 @@ export function UnlockVault({ lockReason, className }: UnlockVaultProps) {
       asideFooter={asideFooter}
       className={className}
     >
-      <motion.div
-        initial={false}
-        animate={{ opacity: 1, y: 0 }}
-        transition={{ duration: DURATION_BASE, ease: EASE_OUT_EXPO }}
-        className="space-y-5"
-      >
+      <div className="finnca-enter-fade space-y-5">
         <div className="space-y-3">
           <p className="font-mono text-caption font-medium uppercase tracking-[0.14em] text-accent">
             SESSION AUTHENTICATION
@@ -290,11 +319,18 @@ export function UnlockVault({ lockReason, className }: UnlockVaultProps) {
               <dl className="mt-3 space-y-1.5 border-t border-hairline pt-2.5 font-mono text-label">
                 <div className="flex items-baseline justify-between gap-4">
                   <dt className="shrink-0 uppercase tracking-[0.06em] text-ink-muted">Path</dt>
-                  <dd
-                    title={activeVault.filePath}
-                    className="truncate text-right text-ink-secondary"
-                  >
-                    {shortenVaultPath(activeVault.filePath)}
+                  <dd className="min-w-0 text-right text-ink-secondary">
+                    <Tooltip>
+                      <TooltipTrigger
+                        type="button"
+                        className="inline-block max-w-full cursor-help truncate rounded-xs text-right align-bottom focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
+                      >
+                        {shortenVaultPath(activeVault.filePath)}
+                      </TooltipTrigger>
+                      <TooltipContent className="max-w-[420px] break-all">
+                        {activeVault.filePath}
+                      </TooltipContent>
+                    </Tooltip>
                   </dd>
                 </div>
                 <div className="flex items-baseline justify-between gap-4">
@@ -341,13 +377,11 @@ export function UnlockVault({ lockReason, className }: UnlockVaultProps) {
           </div>
         )}
 
-        <motion.form
+        <form
           onSubmit={(event) => void handleSubmit(event)}
           noValidate
-          animate={shaking ? { x: [0, -6, 6, -4, 4, 0] } : { x: 0 }}
-          transition={{ duration: 0.28, ease: EASE_OUT_EXPO }}
-          onAnimationComplete={() => setShaking(false)}
-          className="space-y-4"
+          onAnimationEnd={() => setShaking(false)}
+          className={cn("space-y-4", shaking && "finnca-shake")}
         >
           <div className="space-y-1.5">
             <FieldLabel htmlFor="unlock-master-password" required>
@@ -356,6 +390,7 @@ export function UnlockVault({ lockReason, className }: UnlockVaultProps) {
             <PasswordInput
               ref={passwordInputRef}
               id="unlock-master-password"
+              autoComplete="current-password"
               autoFocus
               value={password}
               onChange={(event) => {
@@ -366,23 +401,28 @@ export function UnlockVault({ lockReason, className }: UnlockVaultProps) {
               }}
               placeholder="Enter master passphrase"
               invalid={Boolean(errorMessage)}
-              disabled={!activeVault || fileMissing || isUnlocking}
+              aria-describedby={errorMessage ? "unlock-master-password-error" : undefined}
+              disabled={!activeVault || fileMissing || isUnlocking || cooldownSeconds > 0}
             />
-            <FieldError>{errorMessage}</FieldError>
+            <FieldError id="unlock-master-password-error">
+              {cooldownSeconds > 0
+                ? `Too many failed unlock attempts. Please wait ${cooldownSeconds}s before trying again.`
+                : errorMessage}
+            </FieldError>
           </div>
 
           <Button
             type="submit"
             variant="primary"
             loading={isUnlocking}
-            disabled={!activeVault || fileMissing}
+            disabled={!activeVault || fileMissing || cooldownSeconds > 0}
             leftIcon={<KeyRound className="h-3.5 w-3.5" />}
             className="h-9 w-full"
           >
-            Unlock Vault
+            {cooldownSeconds > 0 ? `Wait ${cooldownSeconds}s...` : "Unlock Vault"}
           </Button>
-        </motion.form>
-      </motion.div>
+        </form>
+      </div>
     </AuthSplitLayout>
   );
 }

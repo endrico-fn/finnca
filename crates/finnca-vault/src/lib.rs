@@ -10,6 +10,7 @@ pub mod registry;
 pub mod repositories;
 pub mod session;
 pub mod settings;
+mod time;
 
 pub use crypto::KdfParams;
 pub use db::{CURRENT_SCHEMA_VERSION, IntegrityReport, VaultConnection, apply_migrations};

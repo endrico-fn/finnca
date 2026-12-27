@@ -6,14 +6,18 @@ import {
   Badge,
   Button,
   Input,
+  LoadingState,
   Panel,
   PanelBody,
   PanelHeader,
   SegmentedControl,
+  Tooltip,
+  TooltipContent,
+  TooltipTrigger,
 } from "@/components/ui";
+import { expectOk } from "@/lib/api";
 import { commands, type VaultCurrencyItem } from "@/lib/bindings";
 import { CURRENCIES_QUERY_KEY } from "@/lib/currencies";
-import { formatFinncaError } from "@/lib/format";
 import { queryClient } from "@/lib/queryClient";
 import { useUiStore } from "@/stores/uiStore";
 import { FX_QUERY_KEY } from "./queryKeys";
@@ -43,13 +47,8 @@ export function CurrencyCatalogPanel({
   const [pendingToggleCode, setPendingToggleCode] = useState<string | null>(null);
 
   const toggleCurrencyMutation = useMutation({
-    mutationFn: async (payload: { code: string; active: boolean }) => {
-      const result = await commands.setCurrencyActive(payload.code, payload.active);
-      if (result.status === "error") {
-        throw new Error(formatFinncaError(result.error));
-      }
-      return result.data;
-    },
+    mutationFn: async (payload: { code: string; active: boolean }) =>
+      expectOk(await commands.setCurrencyActive(payload.code, payload.active)),
     onMutate: ({ code }) => {
       setPendingToggleCode(code);
     },
@@ -141,12 +140,16 @@ export function CurrencyCatalogPanel({
           <AlertBanner tone="negative" onRetry={onRetry} className="px-3 py-2">
             {error instanceof Error ? error.message : "Failed to load currency catalog."}
           </AlertBanner>
+        ) : isLoading && filteredCatalog.length === 0 ? (
+          <LoadingState label="Loading currency catalog..." />
         ) : (
           <div className="max-h-[480px] overflow-y-auto">
             <table className="w-full border-collapse text-left text-xs">
-              <thead>
+              <thead className="sticky top-0 z-[var(--z-sticky)] bg-elevated">
                 <tr className="border-b border-hairline font-mono text-caption uppercase tracking-wider text-ink-muted">
-                  <th className="px-3 py-2 font-medium">Code</th>
+                  <th className="px-[var(--space-cell-x)] py-[var(--space-cell-y)] font-medium">
+                    Code
+                  </th>
                   <th className="px-[var(--space-cell-x)] py-[var(--space-cell-y)] font-medium">
                     Name
                   </th>
@@ -220,25 +223,47 @@ export function CurrencyCatalogPanel({
                         </Badge>
                       </td>
                       <td className="px-[var(--space-cell-x)] py-[var(--space-cell-y)] text-right">
-                        <Button
-                          type="button"
-                          size="xs"
-                          variant={item.isActive ? "ghost" : "secondary"}
-                          disabled={cannotDisable}
-                          loading={pendingToggleCode === item.code}
-                          title={disableReason}
-                          aria-label={
-                            item.isActive ? `Deactivate ${item.code}` : `Activate ${item.code}`
-                          }
-                          onClick={() =>
-                            toggleCurrencyMutation.mutate({
-                              code: item.code,
-                              active: !item.isActive,
-                            })
-                          }
-                        >
-                          {item.isActive ? "Deactivate" : "Activate"}
-                        </Button>
+                        {cannotDisable && disableReason ? (
+                          <Tooltip>
+                            <TooltipTrigger asChild>
+                              <span className="inline-flex">
+                                <Button
+                                  type="button"
+                                  size="xs"
+                                  variant={item.isActive ? "ghost" : "secondary"}
+                                  disabled
+                                  loading={pendingToggleCode === item.code}
+                                  aria-label={
+                                    item.isActive
+                                      ? `Deactivate ${item.code}`
+                                      : `Activate ${item.code}`
+                                  }
+                                >
+                                  {item.isActive ? "Deactivate" : "Activate"}
+                                </Button>
+                              </span>
+                            </TooltipTrigger>
+                            <TooltipContent>{disableReason}</TooltipContent>
+                          </Tooltip>
+                        ) : (
+                          <Button
+                            type="button"
+                            size="xs"
+                            variant={item.isActive ? "ghost" : "secondary"}
+                            loading={pendingToggleCode === item.code}
+                            aria-label={
+                              item.isActive ? `Deactivate ${item.code}` : `Activate ${item.code}`
+                            }
+                            onClick={() =>
+                              toggleCurrencyMutation.mutate({
+                                code: item.code,
+                                active: !item.isActive,
+                              })
+                            }
+                          >
+                            {item.isActive ? "Deactivate" : "Activate"}
+                          </Button>
+                        )}
                       </td>
                     </tr>
                   );
@@ -246,7 +271,11 @@ export function CurrencyCatalogPanel({
                 {filteredCatalog.length === 0 && !isLoading && (
                   <tr>
                     <td colSpan={8} className="px-3 py-6 text-center text-xs text-ink-muted">
-                      No currencies match "{catalogSearch}".
+                      {catalogSearch.trim().length > 0
+                        ? `No currencies match "${catalogSearch.trim()}".`
+                        : catalogMode === "custom"
+                          ? "No custom currencies registered yet."
+                          : "No currencies match the current filter."}
                     </td>
                   </tr>
                 )}

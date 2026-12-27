@@ -1,4 +1,4 @@
-import * as TabsPrimitive from "@radix-ui/react-tabs";
+import { Tabs as TabsPrimitive } from "radix-ui";
 import { type ComponentPropsWithRef, createContext, useContext } from "react";
 import { cn } from "@/lib/cn";
 
@@ -45,13 +45,13 @@ export function TabsTrigger({ variant, className, ...props }: TabsTriggerProps) 
   return (
     <TabsPrimitive.Trigger
       className={cn(
-        "inline-flex items-center justify-center gap-1.5 text-xs font-medium whitespace-nowrap select-none transition-colors duration-150 ease-[var(--ease-snappy)] cursor-pointer",
+        "inline-flex items-center justify-center gap-1.5 text-xs font-medium whitespace-nowrap select-none transition-colors duration-base ease-enter cursor-pointer",
         "text-ink-muted hover:text-ink data-[state=active]:text-ink",
-        "focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-accent",
+        "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent",
         "disabled:pointer-events-none disabled:opacity-45",
         resolvedVariant === "segmented"
           ? "rounded-xs px-2.5 py-1 data-[state=active]:bg-elevated data-[state=active]:shadow-[inset_0_0_0_1px_var(--color-hairline-strong)]"
-          : "relative pb-2 pt-1 after:absolute after:inset-x-0 after:-bottom-px after:h-[2px] after:bg-transparent after:transition-colors after:duration-150 after:ease-[var(--ease-snappy)] data-[state=active]:after:bg-accent",
+          : "relative pb-2 pt-1 after:absolute after:inset-x-0 after:-bottom-px after:h-[2px] after:origin-left after:scale-x-0 after:bg-accent after:transition-transform after:duration-base after:ease-enter data-[state=active]:after:scale-x-100",
         className,
       )}
       {...props}
@@ -64,7 +64,10 @@ export type TabsContentProps = ComponentPropsWithRef<typeof TabsPrimitive.Conten
 export function TabsContent({ className, ...props }: TabsContentProps) {
   return (
     <TabsPrimitive.Content
-      className={cn("mt-3 focus-visible:outline-none", className)}
+      className={cn(
+        "mt-3 rounded-xs focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent",
+        className,
+      )}
       {...props}
     />
   );

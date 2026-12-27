@@ -3,10 +3,16 @@ import { Plus } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { PageBody, PageFrame, PageHeader, PageToolbar } from "@/components/shell";
 import { Badge, Button } from "@/components/ui";
-import { ACCOUNTS_QUERY_KEY, accountListQueryKey } from "@/features/accounts/queryKeys";
+import { ACCOUNTS_QUERY_KEY, RECONCILIATION_QUERY_KEY } from "@/features/accounts/queryKeys";
 import { useDebouncedValue } from "@/hooks/useDebouncedValue";
+import {
+  useVaultAccounts,
+  useVaultCurrencies,
+  useVaultSettings,
+  useVaultTags,
+} from "@/hooks/useVaultQueries";
+import { expectOk } from "@/lib/api";
 import { type AccountingPolicy, commands, type LedgerEntryDetail_Serialize } from "@/lib/bindings";
-import { currenciesCatalogQueryKey, fetchCurrenciesFromIpc } from "@/lib/currencies";
 import { formatFinncaError } from "@/lib/format";
 import { queryClient } from "@/lib/queryClient";
 import { REPORTS_QUERY_KEY } from "@/lib/queryKeys";
@@ -21,16 +27,9 @@ import {
   toLedgerQueryFilter,
 } from "./LedgerFilterBar";
 import { LedgerTable } from "./LedgerTable";
-import {
-  LEDGER_QUERY_KEY,
-  ledgerPageQueryKey,
-  TAGS_QUERY_KEY,
-  tagsQueryKey,
-  vaultSettingsQueryKey,
-} from "./queryKeys";
+import { LEDGER_QUERY_KEY, ledgerPageQueryKey, TAGS_QUERY_KEY } from "./queryKeys";
 
 export interface LedgerPageProps {
-  baseCurrency?: string;
   initialEntryId?: string | null;
   onInitialEntryConsumed?: () => void;
 }
@@ -106,49 +105,10 @@ export function LedgerPage({ initialEntryId = null, onInitialEntryConsumed }: Le
     onInitialEntryConsumed?.();
   }, [initialEntryId, onInitialEntryConsumed]);
 
-  const settingsQuery = useQuery({
-    queryKey: vaultSettingsQueryKey(session?.vaultId),
-    enabled: Boolean(session),
-    queryFn: async () => {
-      const result = await commands.getSettings();
-      if (result.status === "error") {
-        throw new Error(formatFinncaError(result.error));
-      }
-      return result.data;
-    },
-  });
-
-  const accountsQuery = useQuery({
-    queryKey: accountListQueryKey(session?.vaultId, false, false),
-    queryFn: async () => {
-      const result = await commands.listAccounts({
-        accountType: null,
-        search: null,
-        includeArchived: false,
-        includeSystem: false,
-      });
-      if (result.status === "error") {
-        throw new Error(formatFinncaError(result.error));
-      }
-      return result.data;
-    },
-  });
-
-  const currenciesQuery = useQuery({
-    queryKey: currenciesCatalogQueryKey(session?.vaultId),
-    queryFn: fetchCurrenciesFromIpc,
-  });
-
-  const tagsQuery = useQuery({
-    queryKey: tagsQueryKey(session?.vaultId),
-    queryFn: async () => {
-      const result = await commands.listTags();
-      if (result.status === "error") {
-        throw new Error(formatFinncaError(result.error));
-      }
-      return result.data;
-    },
-  });
+  const settingsQuery = useVaultSettings();
+  const accountsQuery = useVaultAccounts();
+  const currenciesQuery = useVaultCurrencies();
+  const tagsQuery = useVaultTags();
 
   const debouncedSearch = useDebouncedValue(filterState.search, 150);
   const queryFilter = useMemo(
@@ -159,13 +119,7 @@ export function LedgerPage({ initialEntryId = null, onInitialEntryConsumed }: Le
   const ledgerQuery = useQuery({
     queryKey: ledgerPageQueryKey(session?.vaultId, queryFilter),
     placeholderData: keepPreviousData,
-    queryFn: async () => {
-      const result = await commands.queryEntries(queryFilter);
-      if (result.status === "error") {
-        throw new Error(formatFinncaError(result.error));
-      }
-      return result.data;
-    },
+    queryFn: async () => expectOk(await commands.queryEntries(queryFilter)),
   });
 
   const accountingPolicy: AccountingPolicy =
@@ -277,6 +231,7 @@ export function LedgerPage({ initialEntryId = null, onInitialEntryConsumed }: Le
       await Promise.all([
         queryClient.invalidateQueries({ queryKey: LEDGER_QUERY_KEY }),
         queryClient.invalidateQueries({ queryKey: ACCOUNTS_QUERY_KEY }),
+        queryClient.invalidateQueries({ queryKey: RECONCILIATION_QUERY_KEY }),
       ]);
 
       pushToast({
@@ -323,6 +278,7 @@ export function LedgerPage({ initialEntryId = null, onInitialEntryConsumed }: Le
       await Promise.all([
         queryClient.invalidateQueries({ queryKey: LEDGER_QUERY_KEY }),
         queryClient.invalidateQueries({ queryKey: ACCOUNTS_QUERY_KEY }),
+        queryClient.invalidateQueries({ queryKey: RECONCILIATION_QUERY_KEY }),
         queryClient.invalidateQueries({ queryKey: REPORTS_QUERY_KEY }),
       ]);
 

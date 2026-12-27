@@ -1,5 +1,5 @@
 import type { CurrencyDef } from "@/lib/bindings";
-import { parsePositiveDecimalToMinorBigInt } from "@/lib/money";
+import { parsePositiveExpressionToMinorBigInt } from "@/lib/expression";
 
 export interface SplitDeltaLineInput {
   currencyCode: string;
@@ -48,7 +48,7 @@ export function computeSplitCurrencyDeltas(
     }
 
     const rawAmount = debitText.length > 0 ? debitText : creditText;
-    const minor = parsePositiveDecimalToMinorBigInt(rawAmount, currency.exponent);
+    const minor = parsePositiveExpressionToMinorBigInt(rawAmount, currency.exponent);
     if (minor === null) {
       hasParseError = true;
       continue;

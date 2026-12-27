@@ -2,6 +2,7 @@ import { getCurrentWindow } from "@tauri-apps/api/window";
 import { Copy, Minus, Square, X } from "lucide-react";
 import { useEffect, useState } from "react";
 import { cn } from "@/lib/cn";
+import { isTauriRuntime } from "./titlebar";
 
 export interface WindowControlsProps {
   className?: string;
@@ -11,7 +12,7 @@ export function WindowControls({ className }: WindowControlsProps) {
   const [isMaximized, setIsMaximized] = useState(false);
 
   useEffect(() => {
-    if (typeof window === "undefined" || !("__TAURI_INTERNALS__" in window)) {
+    if (!isTauriRuntime()) {
       return;
     }
 
@@ -77,7 +78,7 @@ export function WindowControls({ className }: WindowControlsProps) {
   };
 
   const controlButtonClass =
-    "inline-flex h-7 w-7 items-center justify-center rounded-xs text-ink-muted transition-colors duration-100 hover:bg-hover hover:text-ink cursor-pointer";
+    "inline-flex h-7 w-7 items-center justify-center rounded-xs text-ink-muted transition-colors duration-fast hover:bg-hover hover:text-ink cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-accent";
 
   return (
     <div className={cn("flex items-center gap-0.5", className)}>
@@ -105,7 +106,7 @@ export function WindowControls({ className }: WindowControlsProps) {
         type="button"
         aria-label="Close window"
         onClick={() => void handleClose()}
-        className="inline-flex h-7 w-7 items-center justify-center rounded-xs text-ink-muted transition-colors duration-100 hover:bg-negative-subtle hover:text-negative cursor-pointer"
+        className="inline-flex h-7 w-7 items-center justify-center rounded-xs text-ink-muted transition-colors duration-fast hover:bg-negative-subtle hover:text-negative cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-accent"
       >
         <X aria-hidden="true" className="h-3.5 w-3.5" strokeWidth={1.5} />
       </button>

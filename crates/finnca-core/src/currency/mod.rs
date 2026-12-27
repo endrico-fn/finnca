@@ -12,7 +12,8 @@ pub const MAX_CUSTOM_EXPONENT: u8 = 8;
 pub const MAX_SAFE_JS_MINOR: i64 = (1_i64 << 53) - 1;
 
 /// Definition of a standard ISO-4217 or user-defined currency.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, specta::Type)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "specta", derive(specta::Type))]
 #[serde(rename_all = "camelCase")]
 pub struct CurrencyDef {
     /// Three-letter or custom currency code (e.g. `USD`, `IDR`).
@@ -312,11 +313,14 @@ mod tests {
 
     use crate::error::FinncaError;
 
+    #[cfg(feature = "specta")]
+    use super::CurrencyDef;
     use super::{
-        CurrencyDef, allocate_minor, find_iso4217, format_minor_to_decimal, iso4217_catalog,
+        allocate_minor, find_iso4217, format_minor_to_decimal, iso4217_catalog,
         parse_decimal_to_minor, validate_custom_exponent,
     };
 
+    #[cfg(feature = "specta")]
     fn assert_specta_type<T: specta::Type>() {}
 
     #[test]
@@ -362,6 +366,7 @@ mod tests {
 
     #[test]
     fn iso4217_catalog_has_unique_codes_and_standard_exponents() {
+        #[cfg(feature = "specta")]
         assert_specta_type::<CurrencyDef>();
 
         let catalog = iso4217_catalog();

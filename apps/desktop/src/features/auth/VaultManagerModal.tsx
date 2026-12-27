@@ -13,6 +13,9 @@ import {
   DialogTitle,
   FieldError,
   Input,
+  Tooltip,
+  TooltipContent,
+  TooltipTrigger,
 } from "@/components/ui";
 import { commands, type VaultSummary_Serialize } from "@/lib/bindings";
 import { cn } from "@/lib/cn";
@@ -38,7 +41,7 @@ function formatVaultDate(isoTimestamp: string | null): string {
   if (Number.isNaN(parsed.getTime())) {
     return isoTimestamp;
   }
-  return parsed.toISOString().slice(0, 16).replace("T", " ");
+  return `${parsed.toISOString().slice(0, 16).replace("T", " ")} UTC`;
 }
 
 export function VaultManagerModal({ initialView, onCloseReset }: VaultManagerModalProps) {
@@ -56,6 +59,7 @@ export function VaultManagerModal({ initialView, onCloseReset }: VaultManagerMod
 
   const resolvedInitialView = initialView ?? storeModalView;
   const [view, setView] = useState<VaultManagerView>(resolvedInitialView);
+  const [isImportBusy, setIsImportBusy] = useState(false);
   const [listError, setListError] = useState<string | null>(null);
   const [switchingId, setSwitchingId] = useState<string | null>(null);
 
@@ -72,6 +76,7 @@ export function VaultManagerModal({ initialView, onCloseReset }: VaultManagerMod
 
   useEffect(() => {
     if (!open) {
+      setIsImportBusy(false);
       setRenamingVaultId(null);
       setRenameDraft("");
       setRenameError(null);
@@ -101,7 +106,17 @@ export function VaultManagerModal({ initialView, onCloseReset }: VaultManagerMod
     };
   }, [resolvedInitialView, open, setVaults]);
 
+  const isBusy = switchingId !== null || isRenaming || isDeleting || isImportBusy;
+
+  const forceCloseModal = () => {
+    setVaultManagerOpen(false);
+    onCloseReset?.();
+  };
+
   const handleOpenChange = (nextOpen: boolean) => {
+    if (!nextOpen && isBusy) {
+      return;
+    }
     setVaultManagerOpen(nextOpen);
     if (!nextOpen) {
       onCloseReset?.();
@@ -134,7 +149,7 @@ export function VaultManagerModal({ initialView, onCloseReset }: VaultManagerMod
         status: "locked",
         lockReason: wasUnlocked ? "Switched" : null,
       });
-      handleOpenChange(false);
+      forceCloseModal();
     } catch (error) {
       setListError(error instanceof Error ? error.message : "Failed to switch active vault.");
     } finally {
@@ -231,7 +246,7 @@ export function VaultManagerModal({ initialView, onCloseReset }: VaultManagerMod
         queryClient.clear();
         useUiStore.getState().resetTransientUi();
         setBootState([], { status: "register" });
-        handleOpenChange(false);
+        forceCloseModal();
         pushToast({
           tone: "neutral",
           title: "Vault permanently deleted",
@@ -247,7 +262,7 @@ export function VaultManagerModal({ initialView, onCloseReset }: VaultManagerMod
           status: "locked",
           lockReason: "Deleted",
         });
-        handleOpenChange(false);
+        forceCloseModal();
       } else {
         setVaults(remainingVaults);
         cancelDeleteVault();
@@ -280,7 +295,14 @@ export function VaultManagerModal({ initialView, onCloseReset }: VaultManagerMod
         </DialogHeader>
 
         {view === "import" ? (
-          <VaultImportView onBack={() => setView("list")} onClose={() => handleOpenChange(false)} />
+          <VaultImportView
+            onBack={() => {
+              setIsImportBusy(false);
+              setView("list");
+            }}
+            onClose={() => handleOpenChange(false)}
+            onBusyChange={setIsImportBusy}
+          />
         ) : (
           <>
             <DialogBody className="space-y-3">
@@ -333,13 +355,18 @@ export function VaultManagerModal({ initialView, onCloseReset }: VaultManagerMod
                                 </Badge>
                               )}
                             </div>
-                            <p
-                              title={vault.filePath}
-                              className="mt-1 truncate font-mono text-label text-ink-muted"
-                            >
-                              {vault.filePath}
-                            </p>
-                            <p className="mt-1 font-mono text-caption text-ink-subtle tabular-nums">
+                            <Tooltip>
+                              <TooltipTrigger
+                                type="button"
+                                className="mt-1 block max-w-full cursor-help truncate rounded-xs text-left font-mono text-label text-ink-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
+                              >
+                                {vault.filePath}
+                              </TooltipTrigger>
+                              <TooltipContent className="max-w-[440px] break-all">
+                                {vault.filePath}
+                              </TooltipContent>
+                            </Tooltip>
+                            <p className="mt-1 font-mono text-caption text-ink-muted tabular-nums">
                               Last opened: {formatVaultDate(vault.lastOpenedAt)}
                             </p>
                           </div>
@@ -401,6 +428,10 @@ export function VaultManagerModal({ initialView, onCloseReset }: VaultManagerMod
                                 inputSize="sm"
                                 value={renameDraft}
                                 onChange={(event) => setRenameDraft(event.target.value)}
+                                invalid={Boolean(renameError)}
+                                aria-describedby={
+                                  renameError ? `rename-vault-error-${vault.id}` : undefined
+                                }
                                 disabled={isRenaming}
                                 containerClassName="flex-1"
                               />
@@ -422,7 +453,9 @@ export function VaultManagerModal({ initialView, onCloseReset }: VaultManagerMod
                                 Cancel
                               </Button>
                             </div>
-                            <FieldError>{renameError}</FieldError>
+                            <FieldError id={`rename-vault-error-${vault.id}`}>
+                              {renameError}
+                            </FieldError>
                           </form>
                         )}
 

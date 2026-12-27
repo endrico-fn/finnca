@@ -65,7 +65,7 @@ export function ReconcileCandidatesList({
                     onChange={() => onTogglePosting(posting.postingId)}
                     disabled={disabled}
                     aria-label={`Select posting ${posting.entryDate} ${title}`}
-                    className="h-3.5 w-3.5 rounded-xs border-hairline-strong bg-surface accent-accent"
+                    className="h-4 w-4 rounded-xs border-hairline-strong bg-surface accent-accent"
                   />
                   <span className="shrink-0 font-mono text-label text-ink-muted tabular-nums">
                     {posting.entryDate}

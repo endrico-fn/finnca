@@ -8,7 +8,7 @@ import {
   minorToAxisDisplay,
   withAlpha,
 } from "@/lib/chartTheme";
-import { formatPercentageValue } from "@/lib/dates";
+import { formatDisplayDate, formatPercentageValue } from "@/lib/dates";
 import { formatMinorMoney } from "@/lib/format";
 
 export function buildNetWorthChartOption(
@@ -16,6 +16,7 @@ export function buildNetWorthChartOption(
   baseExponent: number,
   baseSymbol: string,
   privacyMode: boolean,
+  dateFormat = "YYYY-MM-DD",
 ): FinncaChartOption {
   const theme = getFinncaChartTheme();
   const points = series?.points ?? [];
@@ -52,7 +53,7 @@ export function buildNetWorthChartOption(
           privacyBlur: privacyMode,
         });
         return [
-          `<div style="font-size:10px;color:${theme.inkMuted};margin-bottom:4px;">${escapeChartHtml(point.date)}</div>`,
+          `<div style="font-size:10px;color:${theme.inkMuted};margin-bottom:4px;">${escapeChartHtml(formatDisplayDate(point.date, dateFormat))}</div>`,
           `<div style="display:flex;justify-content:space-between;gap:14px;"><span style="color:${theme.inkSecondary};">Net Worth</span><span style="font-weight:600;color:${theme.accent};">${escapeChartHtml(nwText)}</span></div>`,
           `<div style="display:flex;justify-content:space-between;gap:14px;"><span style="color:${theme.inkMuted};">Assets</span><span>${escapeChartHtml(assetsText)}</span></div>`,
           `<div style="display:flex;justify-content:space-between;gap:14px;"><span style="color:${theme.inkMuted};">Liabilities</span><span style="color:${theme.negative};">${escapeChartHtml(liabText)}</span></div>`,
@@ -61,7 +62,7 @@ export function buildNetWorthChartOption(
     },
     xAxis: {
       type: "category",
-      data: points.map((p) => p.date),
+      data: points.map((p) => formatDisplayDate(p.date, dateFormat)),
       boundaryGap: false,
       axisLine: { lineStyle: { color: theme.hairline } },
       axisTick: { show: false },

@@ -265,7 +265,11 @@ unsafe extern "C" fn vfs_open(
         &raw const IO_METHODS_V1.0
     };
 
-    let shift = if (flags & ffi::SQLITE_OPEN_MAIN_DB) != 0 && !z_name.is_null() {
+    let shift = if (flags & ffi::SQLITE_OPEN_MAIN_DB) != 0
+        && !z_name.is_null()
+        // SAFETY: `z_name` is a non-null NUL-terminated C string passed by SQLite.
+        && unsafe { *z_name != 0 }
+    {
         HEADER_OFFSET
     } else {
         0
@@ -327,6 +331,9 @@ unsafe extern "C" fn io_read(
     let Some(read_fn) = methods.xRead else {
         return ffi::SQLITE_IOERR_READ;
     };
+    if i_ofst < 0 {
+        return ffi::SQLITE_IOERR_READ;
+    }
     let Some(shifted) = i_ofst.checked_add(wrapper.shift) else {
         return ffi::SQLITE_IOERR_READ;
     };
@@ -346,6 +353,9 @@ unsafe extern "C" fn io_write(
     let Some(write_fn) = methods.xWrite else {
         return ffi::SQLITE_IOERR_WRITE;
     };
+    if i_ofst < 0 {
+        return ffi::SQLITE_IOERR_WRITE;
+    }
     let Some(shifted) = i_ofst.checked_add(wrapper.shift) else {
         return ffi::SQLITE_IOERR_WRITE;
     };
@@ -363,6 +373,9 @@ unsafe extern "C" fn io_truncate(
     let Some(truncate_fn) = methods.xTruncate else {
         return ffi::SQLITE_IOERR_TRUNCATE;
     };
+    if size < 0 {
+        return ffi::SQLITE_IOERR_TRUNCATE;
+    }
     let Some(shifted) = size.checked_add(wrapper.shift) else {
         return ffi::SQLITE_IOERR_TRUNCATE;
     };
@@ -489,14 +502,32 @@ unsafe extern "C" fn io_sector_size(p_file: *mut ffi::sqlite3_file) -> c_int {
 }
 
 unsafe extern "C" fn io_device_characteristics(p_file: *mut ffi::sqlite3_file) -> c_int {
-    let Some((_, inner, methods)) = (unsafe { offset_file_parts(p_file) }) else {
+    let Some((wrapper, inner, methods)) = (unsafe { offset_file_parts(p_file) }) else {
         return 0;
     };
     let Some(chars_fn) = methods.xDeviceCharacteristics else {
         return 0;
     };
     // SAFETY: Delegating directly to the opened underlying `sqlite3_file`.
-    unsafe { chars_fn(inner) }
+    let raw = unsafe { chars_fn(inner) };
+    if wrapper.shift > 0 {
+        // Because the 64-byte vault header shifts every SQLite page across physical disk sector
+        // boundaries, atomic-write and powersafe-overwrite guarantees do not hold.
+        const UNSAFE_SHIFTED_CAPS: c_int = ffi::SQLITE_IOCAP_ATOMIC
+            | ffi::SQLITE_IOCAP_ATOMIC512
+            | ffi::SQLITE_IOCAP_ATOMIC1K
+            | ffi::SQLITE_IOCAP_ATOMIC2K
+            | ffi::SQLITE_IOCAP_ATOMIC4K
+            | ffi::SQLITE_IOCAP_ATOMIC8K
+            | ffi::SQLITE_IOCAP_ATOMIC16K
+            | ffi::SQLITE_IOCAP_ATOMIC32K
+            | ffi::SQLITE_IOCAP_ATOMIC64K
+            | ffi::SQLITE_IOCAP_BATCH_ATOMIC
+            | ffi::SQLITE_IOCAP_POWERSAFE_OVERWRITE;
+        raw & !UNSAFE_SHIFTED_CAPS
+    } else {
+        raw
+    }
 }
 
 unsafe extern "C" fn io_shm_map(

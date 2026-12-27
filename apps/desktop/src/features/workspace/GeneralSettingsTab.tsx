@@ -15,6 +15,7 @@ import {
   SelectValue,
 } from "@/components/ui";
 import type { AccountingPolicy, EntryMode, VaultSettings_Serialize } from "@/lib/bindings";
+import { isValidIsoDate } from "@/lib/dates";
 import { SegmentedRadioGroup, SettingRow, SettingsSaveBar } from "./SettingsPrimitives";
 
 const MONTH_OPTIONS = [
@@ -42,6 +43,7 @@ export interface GeneralSettingsTabProps {
   isDirty: boolean;
   isSaving: boolean;
   settingsError: string | null;
+  dirtySummary?: string;
   updateDraft: <K extends keyof VaultSettings_Serialize>(
     key: K,
     value: VaultSettings_Serialize[K],
@@ -58,6 +60,7 @@ export function GeneralSettingsTab({
   isDirty,
   isSaving,
   settingsError,
+  dirtySummary,
   updateDraft,
   onLockDateInputChange,
   onSubmit,
@@ -164,7 +167,7 @@ export function GeneralSettingsTab({
 
           <SettingRow
             label="Accounting Policy"
-            description="Flexible Personal allows direct edits; Strict Audit enforces reversal-only corrections."
+            description="Posted entries always use storno reversals; Flexible Personal allows undoing reconciliations while Strict Audit locks them permanently."
           >
             <SegmentedRadioGroup<AccountingPolicy>
               ariaLabel="Accounting Policy"
@@ -175,12 +178,12 @@ export function GeneralSettingsTab({
                 {
                   value: "FlexiblePersonal",
                   label: "Flexible Personal",
-                  hint: "Direct entry edits",
+                  hint: "Reconcile undo allowed",
                 },
                 {
                   value: "StrictAudit",
                   label: "Strict Audit",
-                  hint: "Immutable & reversals",
+                  hint: "Permanent audit locks",
                 },
               ]}
             />
@@ -189,7 +192,7 @@ export function GeneralSettingsTab({
           <SettingRow
             htmlFor="settings-lock-before-date"
             label="Closed-Period Cutoff Date"
-            description="Optional YYYY-MM-DD date prior to which Strict Audit locks postings."
+            description="Optional YYYY-MM-DD date prior to which postings and edits are locked across all policies."
           >
             <div className="flex items-center gap-2">
               <DateInput
@@ -198,6 +201,7 @@ export function GeneralSettingsTab({
                 onValueChange={onLockDateInputChange}
                 placeholder="YYYY-MM-DD (optional)"
                 containerClassName="flex-1"
+                invalid={lockDateInput.trim().length > 0 && !isValidIsoDate(lockDateInput.trim())}
                 disabled={isSaving}
               />
               {lockDateInput.length > 0 && (
@@ -218,7 +222,12 @@ export function GeneralSettingsTab({
         </PanelBody>
       </Panel>
 
-      <SettingsSaveBar isDirty={isDirty} isSaving={isSaving} error={settingsError} />
+      <SettingsSaveBar
+        isDirty={isDirty}
+        isSaving={isSaving}
+        error={settingsError}
+        dirtySummary={dirtySummary}
+      />
     </form>
   );
 }

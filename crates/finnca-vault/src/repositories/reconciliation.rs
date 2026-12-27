@@ -2,7 +2,7 @@
 
 use std::collections::HashSet;
 
-use chrono::Utc;
+use crate::time::utc_now_iso;
 use finnca_core::{
     FinncaError, JournalStatus, ReconcileState, ensure_date_unlocked, evaluate_expression,
     parse_decimal_to_minor, validate_iso_date, validate_safe_js_minor,
@@ -246,7 +246,7 @@ pub fn complete_reconciliation(
     }
 
     let rec_id = Uuid::now_v7().to_string();
-    let reconciled_at = Utc::now().to_rfc3339();
+    let reconciled_at = utc_now_iso();
     tx.execute(
         "INSERT INTO reconciliations (id, account_id, statement_date, statement_balance_minor, reconciled_at)
          VALUES (?1, ?2, ?3, ?4, ?5)",
@@ -569,7 +569,7 @@ pub fn undo_reconciliation(
     let unlocked_count = u32::try_from(unlocked).map_err(|err| FinncaError::StorageError {
         message: format!("reverted posting count exceeds u32: {err}"),
     })?;
-    let voided_at = Utc::now().to_rfc3339();
+    let voided_at = utc_now_iso();
     let void_reason = "Undone via flexible accounting policy";
     tx.execute(
         "UPDATE reconciliations

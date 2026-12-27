@@ -1,51 +1,27 @@
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { Edit3, Plus, Sparkles, Trash2 } from "lucide-react";
-import { type FormEvent, useEffect, useState } from "react";
+import { useState } from "react";
 import {
   AccountPathDisplay,
-  AccountPathPicker,
+  AlertBanner,
   Badge,
   Button,
   ConfirmDialog,
-  Dialog,
-  DialogBody,
-  DialogContent,
-  DialogDescription,
-  DialogFooter,
-  DialogHeader,
-  DialogTitle,
-  FieldError,
-  FieldLabel,
-  Input,
+  LoadingState,
   Panel,
   PanelBody,
   PanelHeader,
   Status,
-  TagInput,
-  ToggleSwitch,
 } from "@/components/ui";
-import { accountListQueryKey } from "@/features/accounts/queryKeys";
-import { TAGS_QUERY_KEY, tagsQueryKey } from "@/features/ledger/queryKeys";
-import { type AutomationRuleItem, commands, type RuleMatchField } from "@/lib/bindings";
+import { useVaultAccounts, useVaultTags } from "@/hooks/useVaultQueries";
+import { expectOk } from "@/lib/api";
+import { type AutomationRuleItem, commands } from "@/lib/bindings";
 import { cn } from "@/lib/cn";
-import { formatFinncaError } from "@/lib/format";
 import { queryClient } from "@/lib/queryClient";
 import { useSessionStore } from "@/stores/sessionStore";
 import { useUiStore } from "@/stores/uiStore";
+import { AutomationRuleEditorDialog } from "./AutomationRuleEditorDialog";
 import { RULES_QUERY_KEY, rulesListQueryKey } from "./queryKeys";
-
-const I32_MIN = -2_147_483_648;
-const I32_MAX = 2_147_483_647;
-
-const MATCH_FIELD_OPTIONS: ReadonlyArray<{
-  value: RuleMatchField;
-  label: string;
-  hint: string;
-}> = [
-  { value: "Payee", label: "Payee", hint: "Merchant / counterparty" },
-  { value: "Description", label: "Description", hint: "Memo / narrative" },
-  { value: "Any", label: "Any", hint: "Payee or description" },
-];
 
 export function AutomationRulesPanel() {
   const session = useSessionStore((state) => state.session);
@@ -57,63 +33,18 @@ export function AutomationRulesPanel() {
   const [confirmDeleteRule, setConfirmDeleteRule] = useState<AutomationRuleItem | null>(null);
   const [pendingDeleteId, setPendingDeleteId] = useState<string | null>(null);
 
-  const [name, setName] = useState("");
-  const [priorityText, setPriorityText] = useState("10");
-  const [matchField, setMatchField] = useState<RuleMatchField>("Any");
-  const [matchPattern, setMatchPattern] = useState("");
-  const [targetAccountId, setTargetAccountId] = useState("");
-  const [tagNames, setTagNames] = useState<string[]>([]);
-  const [isActive, setIsActive] = useState(true);
-  const [formError, setFormError] = useState<string | null>(null);
-  const [isSubmitting, setIsSubmitting] = useState(false);
-
   const rulesQuery = useQuery({
     queryKey: rulesListQueryKey(vaultId),
     enabled: Boolean(session),
-    queryFn: async () => {
-      const result = await commands.listRules();
-      if (result.status === "error") {
-        throw new Error(formatFinncaError(result.error));
-      }
-      return result.data;
-    },
+    queryFn: async () => expectOk(await commands.listRules()),
   });
 
-  const accountsQuery = useQuery({
-    queryKey: accountListQueryKey(vaultId, false, false),
-    enabled: Boolean(session),
-    queryFn: async () => {
-      const result = await commands.listAccounts({
-        accountType: null,
-        search: null,
-        includeArchived: false,
-        includeSystem: false,
-      });
-      if (result.status === "error") {
-        throw new Error(formatFinncaError(result.error));
-      }
-      return result.data;
-    },
-  });
-
-  const tagsQuery = useQuery({
-    queryKey: tagsQueryKey(vaultId),
-    enabled: Boolean(session),
-    queryFn: async () => {
-      const result = await commands.listTags();
-      if (result.status === "error") {
-        throw new Error(formatFinncaError(result.error));
-      }
-      return result.data;
-    },
-  });
+  const accountsQuery = useVaultAccounts();
+  const tagsQuery = useVaultTags();
 
   const deleteMutation = useMutation({
     mutationFn: async (ruleId: string) => {
-      const result = await commands.deleteRule(ruleId);
-      if (result.status === "error") {
-        throw new Error(formatFinncaError(result.error));
-      }
+      expectOk(await commands.deleteRule(ruleId));
     },
     onMutate: (ruleId) => setPendingDeleteId(ruleId),
     onSettled: () => setPendingDeleteId(null),
@@ -134,93 +65,6 @@ export function AutomationRulesPanel() {
       });
     },
   });
-
-  useEffect(() => {
-    if (!modalOpen) {
-      return;
-    }
-    if (editingRule) {
-      setName(editingRule.name);
-      setPriorityText(String(editingRule.priority));
-      setMatchField(editingRule.matchField);
-      setMatchPattern(editingRule.matchPattern);
-      setTargetAccountId(editingRule.targetAccountId);
-      setTagNames(editingRule.tagNames);
-      setIsActive(editingRule.isActive);
-    } else {
-      setName("");
-      setPriorityText("10");
-      setMatchField("Any");
-      setMatchPattern("");
-      setTargetAccountId("");
-      setTagNames([]);
-      setIsActive(true);
-    }
-    setFormError(null);
-  }, [modalOpen, editingRule]);
-
-  const handleSaveRule = async (event: FormEvent<HTMLFormElement>) => {
-    event.preventDefault();
-    const trimmedName = name.trim();
-    const trimmedPattern = matchPattern.trim();
-    const trimmedPriority = priorityText.trim();
-    const parsedPriority = trimmedPriority.length > 0 ? Number(trimmedPriority) : Number.NaN;
-
-    if (trimmedName.length === 0) {
-      setFormError("Rule name is required.");
-      return;
-    }
-    if (!Number.isInteger(parsedPriority) || parsedPriority < I32_MIN || parsedPriority > I32_MAX) {
-      setFormError(`Priority must be a whole integer between ${I32_MIN} and ${I32_MAX}.`);
-      return;
-    }
-    if (trimmedPattern.length === 0) {
-      setFormError("Match pattern is required (substring or regex).");
-      return;
-    }
-    if (!targetAccountId) {
-      setFormError("Select a target counterparty account.");
-      return;
-    }
-
-    setFormError(null);
-    setIsSubmitting(true);
-    try {
-      const result = await commands.upsertRule({
-        id: editingRule?.id ?? null,
-        name: trimmedName,
-        priority: parsedPriority,
-        matchField,
-        matchPattern: trimmedPattern,
-        targetAccountId,
-        tagNames,
-        isActive,
-      });
-
-      if (result.status === "error") {
-        setFormError(formatFinncaError(result.error));
-        return;
-      }
-
-      await Promise.all([
-        queryClient.invalidateQueries({ queryKey: RULES_QUERY_KEY }),
-        queryClient.invalidateQueries({ queryKey: TAGS_QUERY_KEY }),
-      ]);
-
-      pushToast({
-        tone: "positive",
-        title: editingRule ? "Rule updated" : "Rule created",
-        description: `${result.data.name} → ${result.data.targetAccountPath}`,
-      });
-
-      setModalOpen(false);
-      setEditingRule(null);
-    } catch (error) {
-      setFormError(error instanceof Error ? error.message : "Failed to save automation rule.");
-    } finally {
-      setIsSubmitting(false);
-    }
-  };
 
   const rules = rulesQuery.data ?? [];
   const accounts = accountsQuery.data ?? [];
@@ -249,23 +93,17 @@ export function AutomationRulesPanel() {
         />
         <PanelBody compact>
           {rulesQuery.isError ? (
-            <div
-              role="alert"
-              className="flex items-center justify-between gap-3 rounded-xs border border-negative-border bg-negative-subtle px-3 py-2 text-xs text-negative"
+            <AlertBanner
+              tone="negative"
+              onRetry={() => void rulesQuery.refetch()}
+              className="px-3 py-2"
             >
-              <span>
-                {rulesQuery.error instanceof Error
-                  ? rulesQuery.error.message
-                  : "Failed to load automation rules."}
-              </span>
-              <Button size="xs" variant="secondary" onClick={() => void rulesQuery.refetch()}>
-                Retry
-              </Button>
-            </div>
+              {rulesQuery.error instanceof Error
+                ? rulesQuery.error.message
+                : "Failed to load automation rules."}
+            </AlertBanner>
           ) : rulesQuery.isLoading ? (
-            <div className="py-10 text-center font-mono text-xs text-ink-muted">
-              Loading automation rules...
-            </div>
+            <LoadingState label="Loading automation rules..." />
           ) : rules.length === 0 ? (
             <div className="flex flex-col items-center justify-center py-10 text-center">
               <Sparkles
@@ -395,181 +233,18 @@ export function AutomationRulesPanel() {
         </PanelBody>
       </Panel>
 
-      <Dialog
+      <AutomationRuleEditorDialog
         open={modalOpen}
+        editingRule={editingRule}
+        accounts={accounts}
+        tags={tags}
         onOpenChange={(nextOpen) => {
           setModalOpen(nextOpen);
           if (!nextOpen) {
             setEditingRule(null);
           }
         }}
-      >
-        <DialogContent size="lg">
-          <DialogHeader>
-            <DialogTitle>
-              {editingRule ? "Edit Automation Rule" : "New Automation Rule"}
-            </DialogTitle>
-            <DialogDescription>
-              Higher priority rules evaluate first using case-insensitive bounded regex matching.
-            </DialogDescription>
-          </DialogHeader>
-
-          <form onSubmit={(event) => void handleSaveRule(event)} noValidate>
-            <DialogBody className="space-y-[var(--space-section-gap)]">
-              <div className="grid grid-cols-1 gap-[var(--space-section-gap)] sm:grid-cols-12">
-                <div className="space-y-1.5 sm:col-span-8">
-                  <FieldLabel htmlFor="rule-name" required>
-                    Rule Name
-                  </FieldLabel>
-                  <Input
-                    id="rule-name"
-                    value={name}
-                    onChange={(event) => {
-                      setName(event.target.value);
-                      setFormError(null);
-                    }}
-                    placeholder="Cloud Infrastructure Vendors"
-                    disabled={isSubmitting}
-                  />
-                </div>
-
-                <div className="space-y-1.5 sm:col-span-4">
-                  <FieldLabel htmlFor="rule-priority" required>
-                    Priority
-                  </FieldLabel>
-                  <Input
-                    id="rule-priority"
-                    type="text"
-                    inputMode="numeric"
-                    mono
-                    value={priorityText}
-                    onChange={(event) => {
-                      setPriorityText(event.target.value);
-                      setFormError(null);
-                    }}
-                    disabled={isSubmitting}
-                  />
-                  <p className="text-caption text-ink-muted">Higher priority runs first.</p>
-                </div>
-              </div>
-
-              <div className="space-y-1.5">
-                <FieldLabel required>Match Field</FieldLabel>
-                <div
-                  role="radiogroup"
-                  aria-label="Rule match field"
-                  className="grid grid-cols-3 gap-1.5"
-                >
-                  {MATCH_FIELD_OPTIONS.map((option) => {
-                    const selected = matchField === option.value;
-                    return (
-                      <label
-                        key={option.value}
-                        className={cn(
-                          "flex flex-col items-start rounded-xs border px-2.5 py-2 text-left transition-colors cursor-pointer",
-                          selected
-                            ? "border-accent bg-accent-subtle text-ink"
-                            : "border-hairline-strong bg-canvas text-ink-secondary hover:border-ink-subtle hover:bg-hover hover:text-ink",
-                          isSubmitting && "pointer-events-none opacity-50",
-                        )}
-                      >
-                        <input
-                          type="radio"
-                          name="rule-match-field"
-                          value={option.value}
-                          checked={selected}
-                          disabled={isSubmitting}
-                          onChange={() => setMatchField(option.value)}
-                          className="sr-only"
-                        />
-                        <span className="text-label font-medium">{option.label}</span>
-                        <span className="mt-0.5 text-caption text-ink-muted">{option.hint}</span>
-                      </label>
-                    );
-                  })}
-                </div>
-              </div>
-
-              <div className="space-y-1.5">
-                <FieldLabel htmlFor="rule-pattern" required hint="Substring or regex">
-                  Match Pattern
-                </FieldLabel>
-                <Input
-                  id="rule-pattern"
-                  mono
-                  value={matchPattern}
-                  onChange={(event) => {
-                    setMatchPattern(event.target.value);
-                    setFormError(null);
-                  }}
-                  placeholder="aws|digitalocean|hetzner"
-                  disabled={isSubmitting}
-                />
-              </div>
-
-              <div className="space-y-1.5">
-                <FieldLabel htmlFor="rule-target-account" required>
-                  Target Account
-                </FieldLabel>
-                <AccountPathPicker
-                  id="rule-target-account"
-                  ariaLabel="Target Account"
-                  accounts={accounts}
-                  value={targetAccountId}
-                  onValueChange={(nextId) => {
-                    setTargetAccountId(nextId);
-                    setFormError(null);
-                  }}
-                  placeholder="Select counterparty account..."
-                  disabled={isSubmitting}
-                />
-              </div>
-
-              <div className="space-y-1.5">
-                <FieldLabel htmlFor="rule-tags">Auto-Tags</FieldLabel>
-                <TagInput
-                  id="rule-tags"
-                  ariaLabel="Rule tags"
-                  value={tagNames}
-                  onChange={setTagNames}
-                  suggestions={tags}
-                  disabled={isSubmitting}
-                />
-              </div>
-
-              <div className="space-y-1.5">
-                <FieldLabel htmlFor="rule-active">Rule State</FieldLabel>
-                <ToggleSwitch
-                  id="rule-active"
-                  label="Rule Active"
-                  checked={isActive}
-                  onChange={setIsActive}
-                  onLabel="Active"
-                  offLabel="Paused"
-                  disabled={isSubmitting}
-                />
-              </div>
-
-              <FieldError>{formError}</FieldError>
-            </DialogBody>
-
-            <DialogFooter>
-              <Button
-                type="button"
-                variant="secondary"
-                size="sm"
-                onClick={() => setModalOpen(false)}
-                disabled={isSubmitting}
-              >
-                Cancel
-              </Button>
-              <Button type="submit" variant="primary" size="sm" loading={isSubmitting}>
-                {editingRule ? "Save Rule" : "Create Rule"}
-              </Button>
-            </DialogFooter>
-          </form>
-        </DialogContent>
-      </Dialog>
+      />
 
       <ConfirmDialog
         open={confirmDeleteRule !== null}

@@ -11,8 +11,6 @@ use std::path::Path;
 
 use argon2::{Algorithm, Argon2, Params, Version};
 use finnca_core::FinncaError;
-use rand::RngCore;
-use rand::rngs::OsRng;
 use serde::{Deserialize, Serialize};
 use zeroize::Zeroizing;
 
@@ -240,10 +238,15 @@ fn encode_hex_into(bytes: &[u8], out: &mut String) {
 }
 
 /// Generates a 16-byte cryptographically random salt using the OS CSPRNG.
+///
+/// # Panics
+///
+/// Panics only if the operating system CSPRNG is unavailable.
 #[must_use]
 pub fn generate_salt() -> [u8; SALT_LEN] {
+    let generated = argon2::password_hash::phc::Salt::generate();
     let mut salt = [0u8; SALT_LEN];
-    OsRng.fill_bytes(&mut salt);
+    salt.copy_from_slice(&generated);
     salt
 }
 

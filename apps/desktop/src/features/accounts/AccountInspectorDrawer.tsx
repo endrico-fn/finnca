@@ -1,9 +1,9 @@
 import { useQuery } from "@tanstack/react-query";
-import { useEffect, useRef } from "react";
+import { useEffect, useState } from "react";
 import { AccountPathDisplay, AlertBanner, Badge, InspectorDrawer, Status } from "@/components/ui";
+import { expectOk } from "@/lib/api";
 import { type AccountListItem, commands } from "@/lib/bindings";
 import { formatDisplayDate } from "@/lib/dates";
-import { formatFinncaError } from "@/lib/format";
 import { useSessionStore } from "@/stores/sessionStore";
 import { useUiStore } from "@/stores/uiStore";
 import { AccountPropertiesSection } from "./AccountPropertiesSection";
@@ -35,26 +35,22 @@ export function AccountInspectorDrawer({
       if (!accountId) {
         throw new Error("Missing account identifier.");
       }
-      const result = await commands.getAccountDetail(accountId, 1);
-      if (result.status === "error") {
-        throw new Error(formatFinncaError(result.error));
-      }
-      return result.data;
+      return expectOk(await commands.getAccountDetail(accountId, 1));
     },
   });
 
   const liveAccount = initialAccount ?? detailQuery.data?.account ?? null;
-  const lastSnapshotRef = useRef<AccountListItem | null>(null);
+  const [cachedAccount, setCachedAccount] = useState<AccountListItem | null>(null);
 
   useEffect(() => {
     if (accountId && liveAccount) {
-      lastSnapshotRef.current = liveAccount;
-    } else if (accountId && !liveAccount && lastSnapshotRef.current?.id !== accountId) {
-      lastSnapshotRef.current = null;
+      setCachedAccount(liveAccount);
+    } else if (accountId && !liveAccount) {
+      setCachedAccount((prev) => (prev?.id === accountId ? prev : null));
     }
   }, [accountId, liveAccount]);
 
-  const account = accountId ? liveAccount : lastSnapshotRef.current;
+  const account = accountId ? liveAccount : cachedAccount;
   const typeMeta = account ? getAccountTypeMeta(account.accountType) : null;
 
   const subtitleParts: string[] = [];

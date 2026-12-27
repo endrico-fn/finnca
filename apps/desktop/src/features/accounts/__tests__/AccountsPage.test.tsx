@@ -252,11 +252,11 @@ describe("AccountsPage Flat Path Directory", () => {
     const { container } = renderAccountsPage();
 
     await waitFor(() => {
-      expect(container.querySelector('[title="Assets:Bank:BCA"]')).toBeInTheDocument();
+      expect(container.querySelector('[aria-label="Assets:Bank:BCA"]')).toBeInTheDocument();
     });
 
-    expect(container.querySelector('[title="Assets:Bank:Wise:USD"]')).toBeInTheDocument();
-    expect(container.querySelector('[title="Expenses:Business:Cloud"]')).toBeInTheDocument();
+    expect(container.querySelector('[aria-label="Assets:Bank:Wise:USD"]')).toBeInTheDocument();
+    expect(container.querySelector('[aria-label="Expenses:Business:Cloud"]')).toBeInTheDocument();
 
     expect(screen.getByText("Rp 15,000,000")).toBeInTheDocument();
     expect(screen.getByText("$2,500.00")).toBeInTheDocument();
@@ -277,23 +277,25 @@ describe("AccountsPage Flat Path Directory", () => {
     const { container } = renderAccountsPage();
 
     await waitFor(() => {
-      expect(container.querySelector('[title="Assets:Bank:BCA"]')).toBeInTheDocument();
+      expect(container.querySelector('[aria-label="Assets:Bank:BCA"]')).toBeInTheDocument();
     });
 
     const searchInput = screen.getByPlaceholderText("Filter path (e.g. a:b:bca or cloud)...");
     await user.type(searchInput, "a:b:bca");
 
-    expect(container.querySelector('[title="Assets:Bank:BCA"]')).toBeInTheDocument();
-    expect(container.querySelector('[title="Assets:Bank:Wise:USD"]')).not.toBeInTheDocument();
-    expect(container.querySelector('[title="Expenses:Business:Cloud"]')).not.toBeInTheDocument();
+    expect(container.querySelector('[aria-label="Assets:Bank:BCA"]')).toBeInTheDocument();
+    expect(container.querySelector('[aria-label="Assets:Bank:Wise:USD"]')).not.toBeInTheDocument();
+    expect(
+      container.querySelector('[aria-label="Expenses:Business:Cloud"]'),
+    ).not.toBeInTheDocument();
     expect(screen.getByText("1 account")).toBeInTheDocument();
 
     await user.clear(searchInput);
-    await user.click(screen.getByRole("tab", { name: "Expenses" }));
+    await user.click(screen.getByRole("button", { name: "Expenses" }));
 
-    expect(container.querySelector('[title="Expenses:Business:Cloud"]')).toBeInTheDocument();
-    expect(container.querySelector('[title="Assets:Bank:BCA"]')).not.toBeInTheDocument();
-    expect(container.querySelector('[title="Assets:Bank:Wise:USD"]')).not.toBeInTheDocument();
+    expect(container.querySelector('[aria-label="Expenses:Business:Cloud"]')).toBeInTheDocument();
+    expect(container.querySelector('[aria-label="Assets:Bank:BCA"]')).not.toBeInTheDocument();
+    expect(container.querySelector('[aria-label="Assets:Bank:Wise:USD"]')).not.toBeInTheDocument();
     expect(screen.getByText("1 account")).toBeInTheDocument();
   });
 
@@ -307,7 +309,7 @@ describe("AccountsPage Flat Path Directory", () => {
     const { container } = renderAccountsPage();
 
     await waitFor(() => {
-      expect(container.querySelector('[title="Assets:Bank:BCA"]')).toBeInTheDocument();
+      expect(container.querySelector('[aria-label="Assets:Bank:BCA"]')).toBeInTheDocument();
     });
 
     const masks = screen.getAllByText("••••••");
@@ -458,7 +460,7 @@ describe("AccountsPage Flat Path Directory", () => {
     const { container } = renderAccountsPage();
 
     await waitFor(() => {
-      expect(container.querySelector('[title="Assets:Bank:BCA"]')).toBeInTheDocument();
+      expect(container.querySelector('[aria-label="Assets:Bank:BCA"]')).toBeInTheDocument();
     });
 
     await user.click(screen.getByRole("button", { name: "Edit account Assets:Bank:BCA" }));
@@ -518,12 +520,12 @@ describe("AccountsPage Flat Path Directory", () => {
 
     await user.click(screen.getByRole("button", { name: "Show Archived" }));
     await waitFor(() => {
-      expect(container.querySelector('[title="Assets:Bank:Legacy"]')).toBeInTheDocument();
+      expect(container.querySelector('[aria-label="Assets:Bank:Legacy"]')).toBeInTheDocument();
     });
 
     await user.click(screen.getByRole("button", { name: "Show FX Clearing" }));
     await waitFor(() => {
-      expect(container.querySelector('[title="Trading:FX:USD"]')).toBeInTheDocument();
+      expect(container.querySelector('[aria-label="Trading:FX:USD"]')).toBeInTheDocument();
     });
   });
 
@@ -640,7 +642,7 @@ describe("AccountsPage Flat Path Directory", () => {
 
     await user.click(screen.getByRole("button", { name: "Show FX Clearing" }));
     await waitFor(() => {
-      expect(container.querySelector('[title="Trading:FX:USD"]')).toBeInTheDocument();
+      expect(container.querySelector('[aria-label="Trading:FX:USD"]')).toBeInTheDocument();
     });
 
     await user.click(screen.getByRole("button", { name: "Edit account Trading:FX:USD" }));
@@ -691,12 +693,12 @@ describe("AccountsPage Flat Path Directory", () => {
     const { container } = renderAccountsPage();
 
     await waitFor(() => {
-      expect(container.querySelector('[title="Assets:Bank:BCA"]')).toBeInTheDocument();
+      expect(container.querySelector('[aria-label="Assets:Bank:BCA"]')).toBeInTheDocument();
     });
 
     const getRenderedPathsInOrder = () =>
       Array.from(container.querySelectorAll("tbody tr")).map(
-        (row) => row.querySelector("[title]")?.getAttribute("title") ?? "",
+        (row) => row.querySelector("[role='note']")?.getAttribute("aria-label") ?? "",
       );
 
     const pathHeader = screen.getByRole("columnheader", { name: /account path/i });
@@ -766,7 +768,7 @@ describe("AccountsPage Flat Path Directory", () => {
     const { container } = renderAccountsPage();
 
     await waitFor(() => {
-      expect(container.querySelector('[title="Assets:Bank:BCA"]')).toBeInTheDocument();
+      expect(container.querySelector('[aria-label="Assets:Bank:BCA"]')).toBeInTheDocument();
     });
 
     await user.click(screen.getByRole("button", { name: "Edit account Assets:Bank:BCA" }));
@@ -821,7 +823,7 @@ describe("AccountsPage Flat Path Directory", () => {
     const { container } = renderAccountsPage();
 
     await waitFor(() => {
-      expect(container.querySelector('[title="Assets:Bank:BCA"]')).toBeInTheDocument();
+      expect(container.querySelector('[aria-label="Assets:Bank:BCA"]')).toBeInTheDocument();
     });
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
 
@@ -837,7 +839,7 @@ describe("AccountsPage Flat Path Directory", () => {
       expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
     });
 
-    await user.click(container.querySelector('[title="Assets:Bank:BCA"]') as HTMLElement);
+    await user.click(container.querySelector('[aria-label="Assets:Bank:BCA"]') as HTMLElement);
     await waitFor(() => {
       expect(getRegisterSpy).toHaveBeenCalledWith("acc-bca", expect.any(Object));
     });
@@ -877,8 +879,8 @@ describe("AccountsPage Flat Path Directory", () => {
     const { container } = renderAccountsPage();
 
     await waitFor(() => {
-      expect(container.querySelector('[title="Assets:Bank:BCA"]')).toBeInTheDocument();
-      expect(container.querySelector('[title="Assets:Cash:Petty"]')).toBeInTheDocument();
+      expect(container.querySelector('[aria-label="Assets:Bank:BCA"]')).toBeInTheDocument();
+      expect(container.querySelector('[aria-label="Assets:Cash:Petty"]')).toBeInTheDocument();
     });
 
     await user.click(screen.getByRole("button", { name: "Edit account Assets:Bank:BCA" }));
@@ -892,11 +894,12 @@ describe("AccountsPage Flat Path Directory", () => {
     expect(deleteBtn).toBeEnabled();
 
     await user.click(deleteBtn);
+    const confirmDialog = await screen.findByRole("dialog", { name: "Delete Account" });
     expect(
-      within(unusedDrawer).getByText("Permanently delete this unused account?"),
+      within(confirmDialog).getByText(/Permanently delete this unused account\?/),
     ).toBeInTheDocument();
 
-    await user.click(within(unusedDrawer).getByRole("button", { name: "Confirm Delete" }));
+    await user.click(within(confirmDialog).getByRole("button", { name: "Confirm Delete" }));
 
     await waitFor(() => {
       expect(deleteSpy).toHaveBeenCalledWith("acc-unused");
@@ -910,5 +913,25 @@ describe("AccountsPage Flat Path Directory", () => {
         }),
       ]),
     );
+  });
+
+  it("does not open account register when pressing Enter on a child action button", async () => {
+    const user = userEvent.setup();
+    vi.spyOn(commands, "listAccounts").mockResolvedValue({
+      status: "ok",
+      data: SAMPLE_ACCOUNTS,
+    });
+    const { container } = renderAccountsPage();
+
+    await waitFor(() => {
+      expect(container.querySelector('[aria-label="Assets:Bank:BCA"]')).toBeInTheDocument();
+    });
+
+    const editBtn = screen.getByRole("button", { name: "Edit account Assets:Bank:BCA" });
+    editBtn.focus();
+    await user.keyboard("{Enter}");
+
+    expect(await screen.findByRole("dialog")).toBeInTheDocument();
+    expect(useUiStore.getState().activeAccountRegisterId).toBeNull();
   });
 });

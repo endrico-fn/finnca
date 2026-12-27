@@ -56,6 +56,7 @@ export function VaultDeleteForm({
           <PasswordInput
             id="delete-vault-password"
             inputSize="sm"
+            autoComplete="current-password"
             value={deletePassword}
             onChange={(event) => onPasswordChange(event.target.value)}
             placeholder="Enter vault passphrase"
@@ -73,12 +74,14 @@ export function VaultDeleteForm({
             value={deleteConfirmName}
             onChange={(event) => onConfirmNameChange(event.target.value)}
             placeholder={`Type "${vault.name}"`}
+            invalid={Boolean(deleteError)}
+            aria-describedby={deleteError ? "delete-vault-error" : undefined}
             disabled={isDeleting}
           />
         </div>
       </div>
 
-      <FieldError>{deleteError}</FieldError>
+      <FieldError id="delete-vault-error">{deleteError}</FieldError>
 
       <div className="flex items-center justify-end gap-2">
         <Button type="button" variant="ghost" size="xs" onClick={onCancel} disabled={isDeleting}>

@@ -1,6 +1,6 @@
 import { Loader2 } from "lucide-react";
 import { BrandMark, LockCurtain, WindowControls } from "@/components/shell";
-import { Status, ToastViewport, TooltipProvider } from "@/components/ui";
+import { Status, ToastViewport } from "@/components/ui";
 import { useSessionStore } from "@/stores/sessionStore";
 import { useUiStore } from "@/stores/uiStore";
 import { RegisterVault } from "./RegisterVault";
@@ -24,7 +24,7 @@ export function VaultGate({ hideToastViewport = false, hideVaultManager = false 
   const renderContent = () => {
     if (status === "booting") {
       return (
-        <div className="flex h-screen w-screen flex-col overflow-hidden bg-canvas text-ink select-none">
+        <div className="flex h-screen w-screen flex-col overflow-hidden bg-canvas text-ink">
           <header
             data-tauri-drag-region
             className="flex h-[var(--spacing-topbar)] shrink-0 items-center justify-between border-b border-hairline bg-surface px-2.5"
@@ -50,10 +50,10 @@ export function VaultGate({ hideToastViewport = false, hideVaultManager = false 
 
     if (status === "register") {
       return (
-        <div className="flex h-screen w-screen flex-col overflow-hidden bg-canvas text-ink select-none">
+        <div className="flex h-screen w-screen flex-col overflow-hidden bg-canvas text-ink">
           <header
             data-tauri-drag-region
-            className="flex h-9 shrink-0 items-center justify-between border-b border-hairline bg-surface px-2.5"
+            className="flex h-[var(--spacing-topbar)] shrink-0 items-center justify-between border-b border-hairline bg-surface px-2.5"
           >
             <div data-tauri-drag-region className="flex items-center gap-2 pl-0.5">
               <BrandMark size={16} />
@@ -79,10 +79,10 @@ export function VaultGate({ hideToastViewport = false, hideVaultManager = false 
   };
 
   return (
-    <TooltipProvider>
+    <>
       {renderContent()}
       {!hideVaultManager && <VaultManagerModal />}
       {!hideToastViewport && <ToastViewport />}
-    </TooltipProvider>
+    </>
   );
 }

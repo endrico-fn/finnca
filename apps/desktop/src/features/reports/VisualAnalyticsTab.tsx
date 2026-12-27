@@ -18,8 +18,10 @@ import {
   minorToAxisDisplay,
   withAlpha,
 } from "@/lib/chartTheme";
+import { formatDisplayDate } from "@/lib/dates";
 import { formatMinorMoney } from "@/lib/format";
 import { PRIVACY_MASK } from "@/lib/money";
+import { useUiStore } from "@/stores/uiStore";
 import { ReportErrorAlert, ReportKpiCard, ReportLoadingState } from "./ReportPrimitives";
 
 export interface VisualAnalyticsTabProps {
@@ -45,6 +47,7 @@ export function VisualAnalyticsTab({
   dateTo,
   privacyMode,
 }: VisualAnalyticsTabProps) {
+  const dateFormat = useUiStore((state) => state.dateFormat);
   const [breakdownMode, setBreakdownMode] = useState<BreakdownChartMode>("bar");
 
   const expenseBreakdownOption = useMemo<FinncaChartOption>(() => {
@@ -96,7 +99,7 @@ export function VisualAnalyticsTab({
               formatter: (param: unknown) => {
                 const name = (param as { name?: string })?.name ?? "";
                 const item = items.find((entry) => entry.pathPrefix === name);
-                const pct = privacyMode ? "••••" : item ? `${item.sharePct}%` : "";
+                const pct = privacyMode ? PRIVACY_MASK : item ? `${item.sharePct}%` : "";
                 return pct ? `${name}\n${pct}` : name;
               },
             },
@@ -445,7 +448,8 @@ export function VisualAnalyticsTab({
                 title="Daily Spending Heatmap"
                 actions={
                   <span className="font-mono text-caption text-ink-muted tabular-nums">
-                    {report.dateFrom} → {report.dateTo}
+                    {formatDisplayDate(report.dateFrom, dateFormat)} →{" "}
+                    {formatDisplayDate(report.dateTo, dateFormat)}
                   </span>
                 }
               />

@@ -1,6 +1,6 @@
 import { useQuery } from "@tanstack/react-query";
 import { ArrowUpRight, Lock } from "lucide-react";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import {
   AlertBanner,
   Badge,
@@ -9,7 +9,8 @@ import {
   FieldError,
   InspectorDrawer,
 } from "@/components/ui";
-import { ACCOUNTS_QUERY_KEY } from "@/features/accounts/queryKeys";
+import { ACCOUNTS_QUERY_KEY, RECONCILIATION_QUERY_KEY } from "@/features/accounts/queryKeys";
+import { expectOk } from "@/lib/api";
 import {
   type AccountingPolicy,
   commands,
@@ -44,10 +45,7 @@ const STATUS_BADGE_MAP: Record<JournalStatus, { label: string; tone: BadgeTone; 
     Reversed: { label: "Reversed", tone: "neutral", muted: true },
   };
 
-function canMutateLedgerEntry(
-  entry: LedgerEntryDetail_Serialize,
-  accountingPolicy: AccountingPolicy,
-): boolean {
+function canMutateLedgerEntry(entry: LedgerEntryDetail_Serialize): boolean {
   if (entry.reversalOfId !== null && entry.reversalOfId !== undefined) {
     return false;
   }
@@ -55,13 +53,9 @@ function canMutateLedgerEntry(
   if (hasReconciled) {
     return false;
   }
-  if (entry.status === "Draft") {
-    return true;
-  }
-  if (entry.status === "Posted") {
-    return accountingPolicy === "FlexiblePersonal";
-  }
-  return false;
+  // Database immutability triggers keep Posted and Reversed entries permanent across all
+  // accounting policies; only Draft entries may be directly edited or deleted.
+  return entry.status === "Draft";
 }
 
 export function EntryInspectorDrawer({
@@ -91,35 +85,28 @@ export function EntryInspectorDrawer({
       if (!entryId) {
         throw new Error("Missing journal entry identifier.");
       }
-      const result = await commands.getEntry(entryId);
-      if (result.status === "error") {
-        throw new Error(formatFinncaError(result.error));
-      }
-      return result.data;
+      return expectOk(await commands.getEntry(entryId));
     },
   });
 
-  const lastEntryRef = useRef<LedgerEntryDetail_Serialize | null>(null);
+  const [cachedEntry, setCachedEntry] = useState<LedgerEntryDetail_Serialize | null>(null);
   useEffect(() => {
     if (entryId && detailQuery.data) {
-      lastEntryRef.current = detailQuery.data;
+      setCachedEntry(detailQuery.data);
     }
   }, [entryId, detailQuery.data]);
 
   useEffect(() => {
-    if (!entryId) {
-      return;
-    }
     setReverseDialogOpen(false);
     setConfirmDelete(false);
     setActionError(null);
     setTogglingPostingId(null);
-    if (lastEntryRef.current?.id !== entryId) {
-      lastEntryRef.current = null;
+    if (entryId) {
+      setCachedEntry((prev) => (prev?.id === entryId ? prev : null));
     }
   }, [entryId]);
 
-  const entry = entryId ? (detailQuery.data ?? null) : lastEntryRef.current;
+  const entry = entryId ? (detailQuery.data ?? null) : cachedEntry;
 
   const uniqueFxSnapshots = useMemo(() => {
     if (!entry) {
@@ -137,8 +124,10 @@ export function EntryInspectorDrawer({
   const statusMeta = entry ? STATUS_BADGE_MAP[entry.status] : null;
   const hasReconciledPostings =
     entry?.postings.some((posting) => posting.reconcileState === "Reconciled") ?? false;
-  const isEditable = entry ? canMutateLedgerEntry(entry, accountingPolicy) : false;
-  const isReversible = Boolean(entry && entry.status === "Posted" && !entry.reversedById);
+  const isEditable = entry ? canMutateLedgerEntry(entry) : false;
+  const isReversible = Boolean(
+    entry && entry.status === "Posted" && !entry.reversedById && !hasReconciledPostings,
+  );
   const isStrictAuditGuarded = Boolean(
     entry && accountingPolicy === "StrictAudit" && entry.status === "Posted",
   );
@@ -162,6 +151,7 @@ export function EntryInspectorDrawer({
       await Promise.all([
         queryClient.invalidateQueries({ queryKey: LEDGER_QUERY_KEY }),
         queryClient.invalidateQueries({ queryKey: ACCOUNTS_QUERY_KEY }),
+        queryClient.invalidateQueries({ queryKey: RECONCILIATION_QUERY_KEY }),
         queryClient.invalidateQueries({
           queryKey: ledgerEntryQueryKey(session?.vaultId, entry.id),
         }),
@@ -190,6 +180,7 @@ export function EntryInspectorDrawer({
       await Promise.all([
         queryClient.invalidateQueries({ queryKey: LEDGER_QUERY_KEY }),
         queryClient.invalidateQueries({ queryKey: ACCOUNTS_QUERY_KEY }),
+        queryClient.invalidateQueries({ queryKey: RECONCILIATION_QUERY_KEY }),
         queryClient.invalidateQueries({
           queryKey: ledgerEntryQueryKey(session?.vaultId, entry.id),
         }),
@@ -418,6 +409,7 @@ export function EntryInspectorDrawer({
                   <EntryPostingCard
                     key={posting.id}
                     posting={posting}
+                    entryStatus={entry.status}
                     privacyMode={privacyMode}
                     isBusy={isBusy}
                     isToggling={togglingPostingId === posting.id}
@@ -427,10 +419,11 @@ export function EntryInspectorDrawer({
               </div>
             </section>
 
-            <FieldError>{actionError}</FieldError>
+            <FieldError id="entry-action-error">{actionError}</FieldError>
 
             <EntryInspectorActions
               entry={entry}
+              describedBy={actionError ? "entry-action-error" : undefined}
               isEditable={isEditable}
               isReversible={isReversible}
               isStrictAuditGuarded={isStrictAuditGuarded}

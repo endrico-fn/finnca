@@ -332,41 +332,41 @@ describe("OverviewPage Executive Financial Cockpit", () => {
       "data-chart-fallback",
       "true",
     );
-    expect(screen.getAllByTitle("Assets:Bank:Mercury").length).toBeGreaterThanOrEqual(1);
-    expect(screen.getByTitle("Assets:Bank:Wise:EUR")).toBeInTheDocument();
+    expect(screen.getAllByLabelText("Assets:Bank:Mercury").length).toBeGreaterThanOrEqual(1);
+    expect(screen.getByLabelText("Assets:Bank:Wise:EUR")).toBeInTheDocument();
     expect(screen.getByText("€3,600.00")).toBeInTheDocument();
     expect(screen.getByText("≈ $4,000.00")).toBeInTheDocument();
     expect(await screen.findByText("Fly.io")).toBeInTheDocument();
 
-    await user.click(screen.getByRole("tab", { name: "Cashflow" }));
+    await user.click(screen.getByRole("button", { name: "Cashflow" }));
     expect(screen.getByTestId("overview-cashflow-chart")).toBeInTheDocument();
-    await user.click(screen.getByRole("tab", { name: "Expense Mix" }));
+    await user.click(screen.getByRole("button", { name: "Expense Mix" }));
     expect(screen.getByTestId("overview-expense-mix-chart")).toBeInTheDocument();
 
-    await user.click(screen.getByRole("tab", { name: "Budgets" }));
+    await user.click(screen.getByRole("button", { name: "Budgets" }));
     expect(await screen.findByText("75.0%")).toBeInTheDocument();
 
-    await user.click(screen.getByRole("tab", { name: "Top Expenses" }));
-    expect(screen.getAllByTitle("Expenses:Business").length).toBeGreaterThanOrEqual(1);
-    await user.click(screen.getByRole("tab", { name: "FX Exposure" }));
+    await user.click(screen.getByRole("button", { name: "Top Expenses" }));
+    expect(screen.getAllByLabelText("Expenses:Business").length).toBeGreaterThanOrEqual(1);
+    await user.click(screen.getByRole("button", { name: "FX Exposure" }));
     expect(await screen.findByText("1 EUR = 1.1111 USD")).toBeInTheDocument();
 
-    await user.click(screen.getByRole("tab", { name: "Charts" }));
+    await user.click(screen.getByRole("button", { name: "Charts" }));
     expect(screen.getByTestId("overview-net-worth-chart")).toBeInTheDocument();
     expect(screen.getByTestId("overview-cashflow-chart")).toBeInTheDocument();
 
-    await user.click(screen.getByRole("tab", { name: "Operations" }));
+    await user.click(screen.getByRole("button", { name: "Operations" }));
     expect(screen.queryByTestId("overview-net-worth-chart")).not.toBeInTheDocument();
-    expect(screen.getByRole("tab", { name: "Recent Entries" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Recent Entries" })).toBeInTheDocument();
 
-    await user.click(screen.getByRole("tab", { name: "YTD" }));
+    await user.click(screen.getByRole("button", { name: "YTD" }));
     await waitFor(() => {
       expect(commands.getNetWorthSeries).toHaveBeenCalledWith("YearToDate", null);
       expect(commands.getCashflowSeries).toHaveBeenCalledWith("YearToDate", null);
     });
 
-    await user.click(screen.getByRole("tab", { name: "Charts" }));
-    await user.click(screen.getByRole("tab", { name: "1M" }));
+    await user.click(screen.getByRole("button", { name: "Charts" }));
+    await user.click(screen.getByRole("button", { name: "1M" }));
     await waitFor(() => {
       expect(commands.getCashflowSeries).toHaveBeenCalledWith("OneMonth", null);
       expect(screen.getByText("Daily Cashflow")).toBeInTheDocument();
@@ -426,40 +426,69 @@ describe("OverviewPage Executive Financial Cockpit", () => {
 
   it("renders_empty_vault_prompt_and_triggers_quick_entry", async () => {
     const user = userEvent.setup();
-    vi.spyOn(commands, "getOverviewMetricsForRange").mockResolvedValue({
-      status: "ok",
-      data: {
-        ...SAMPLE_METRICS,
-        netWorthMinor: 0,
-        totalAssetsMinor: 0,
-        totalLiabilitiesMinor: 0,
-        periodInflowMinor: 0,
-        periodOutflowMinor: 0,
-        netCashflowMinor: 0,
-        savingsRatePct: null,
-        netWorthDeltaPct: null,
-        inflowDeltaPct: null,
-        outflowDeltaPct: null,
-        topExpensePaths: [],
-        liquidityAccounts: [],
-      },
-    });
-    vi.spyOn(commands, "getNetWorthSeries").mockResolvedValue({
-      status: "ok",
-      data: {
-        ...SAMPLE_NET_WORTH,
-        points: [],
-      },
-    });
-    vi.spyOn(commands, "getCashflowSeries").mockResolvedValue({
-      status: "ok",
-      data: {
-        ...SAMPLE_CASHFLOW,
-        points: [],
-      },
-    });
+    let resolveMetrics!: (
+      value: Awaited<ReturnType<typeof commands.getOverviewMetricsForRange>>,
+    ) => void;
+    let resolveNetWorth!: (value: Awaited<ReturnType<typeof commands.getNetWorthSeries>>) => void;
+    let resolveCashflow!: (value: Awaited<ReturnType<typeof commands.getCashflowSeries>>) => void;
+    vi.spyOn(commands, "getOverviewMetricsForRange").mockReturnValue(
+      new Promise((resolve) => {
+        resolveMetrics = resolve;
+      }),
+    );
+    vi.spyOn(commands, "getNetWorthSeries").mockReturnValue(
+      new Promise((resolve) => {
+        resolveNetWorth = resolve;
+      }),
+    );
+    vi.spyOn(commands, "getCashflowSeries").mockReturnValue(
+      new Promise((resolve) => {
+        resolveCashflow = resolve;
+      }),
+    );
 
     renderOverviewPage();
+
+    expect(screen.getByText("Loading overview telemetry...")).toBeInTheDocument();
+    expect(
+      screen.queryByText("No active Asset or Liability accounts found in this vault."),
+    ).not.toBeInTheDocument();
+    expect(screen.queryByText("Loading chart telemetry...")).not.toBeInTheDocument();
+
+    act(() => {
+      resolveMetrics({
+        status: "ok",
+        data: {
+          ...SAMPLE_METRICS,
+          netWorthMinor: 0,
+          totalAssetsMinor: 0,
+          totalLiabilitiesMinor: 0,
+          periodInflowMinor: 0,
+          periodOutflowMinor: 0,
+          netCashflowMinor: 0,
+          savingsRatePct: null,
+          netWorthDeltaPct: null,
+          inflowDeltaPct: null,
+          outflowDeltaPct: null,
+          topExpensePaths: [],
+          liquidityAccounts: [],
+        },
+      });
+      resolveNetWorth({
+        status: "ok",
+        data: {
+          ...SAMPLE_NET_WORTH,
+          points: [],
+        },
+      });
+      resolveCashflow({
+        status: "ok",
+        data: {
+          ...SAMPLE_CASHFLOW,
+          points: [],
+        },
+      });
+    });
 
     expect(await screen.findByText("Vault Ready for First Journal Entry")).toBeInTheDocument();
 
@@ -476,7 +505,7 @@ describe("OverviewPage Executive Financial Cockpit", () => {
     renderOverviewPage();
     await screen.findByText("$12,500.00");
 
-    await user.click(screen.getByRole("tab", { name: "Charts" }));
+    await user.click(screen.getByRole("button", { name: "Charts" }));
 
     await waitFor(() => {
       expect(echartsMocks.setOption.mock.calls.length).toBeGreaterThanOrEqual(2);
@@ -563,7 +592,7 @@ describe("OverviewPage Executive Financial Cockpit", () => {
 
     renderOverviewPage();
 
-    const scheduledTab = await screen.findByRole("tab", { name: /Scheduled/i });
+    const scheduledTab = await screen.findByRole("button", { name: /Scheduled/i });
     expect(await within(scheduledTab).findByText("1")).toBeInTheDocument();
     await user.click(scheduledTab);
 

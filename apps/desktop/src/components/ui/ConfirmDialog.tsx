@@ -2,7 +2,6 @@ import { AlertTriangle } from "lucide-react";
 import { Button } from "./Button";
 import {
   Dialog,
-  DialogBody,
   DialogContent,
   DialogDescription,
   DialogFooter,
@@ -41,7 +40,6 @@ export function ConfirmDialog({
           </DialogTitle>
           <DialogDescription>{description}</DialogDescription>
         </DialogHeader>
-        <DialogBody className="py-2" />
         <DialogFooter>
           <Button
             type="button"

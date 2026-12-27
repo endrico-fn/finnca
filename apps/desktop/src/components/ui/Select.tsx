@@ -1,5 +1,5 @@
-import * as SelectPrimitive from "@radix-ui/react-select";
 import { Check, ChevronDown } from "lucide-react";
+import { Select as SelectPrimitive } from "radix-ui";
 import type { ComponentPropsWithRef } from "react";
 import { cn } from "@/lib/cn";
 
@@ -20,11 +20,11 @@ export function SelectTrigger({
     <SelectPrimitive.Trigger
       aria-invalid={invalid || undefined}
       className={cn(
-        "flex h-8 w-full items-center justify-between gap-2 rounded-xs border bg-canvas px-2.5 text-body text-ink transition-colors duration-100 cursor-pointer",
+        "flex h-8 w-full items-center justify-between gap-2 rounded-xs border bg-canvas px-2.5 text-body text-ink transition-colors duration-fast cursor-pointer",
         invalid
-          ? "border-negative focus:border-negative"
-          : "border-hairline-strong hover:border-ink-subtle focus:border-accent",
-        "focus:outline-none data-[placeholder]:text-ink-subtle disabled:cursor-not-allowed disabled:opacity-50",
+          ? "border-negative focus:border-negative focus-visible:ring-2 focus-visible:ring-negative/35"
+          : "border-hairline-strong hover:border-ink-subtle focus:border-accent focus-visible:ring-2 focus-visible:ring-accent/35",
+        "focus:outline-none data-[placeholder]:text-ink-muted disabled:cursor-not-allowed disabled:opacity-50",
         className,
       )}
       {...props}
@@ -52,7 +52,7 @@ export function SelectContent({
         position={position}
         sideOffset={sideOffset}
         className={cn(
-          "finnca-popover z-50 max-h-64 min-w-[8rem] origin-[var(--radix-select-content-transform-origin)] overflow-hidden rounded-xs border border-hairline-strong bg-elevated text-ink shadow-popover",
+          "finnca-popover z-[var(--z-popover)] max-h-64 min-w-[8rem] origin-[var(--radix-select-content-transform-origin)] overflow-hidden rounded-xs border border-hairline-strong bg-elevated text-ink shadow-popover",
           position === "popper" && "w-[var(--radix-select-trigger-width)]",
           className,
         )}

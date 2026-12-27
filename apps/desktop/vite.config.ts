@@ -29,12 +29,8 @@ export default defineConfig({
               test: /[\\/]node_modules[\\/](?:\.pnpm[\\/][^\\/]+[\\/]node_modules[\\/])?(?:react|react-dom|scheduler)[\\/]/,
             },
             {
-              name: "vendor-motion",
-              test: /[\\/]node_modules[\\/](?:\.pnpm[\\/][^\\/]+[\\/]node_modules[\\/])?(?:motion|motion-dom|motion-utils|framer-motion)[\\/]/,
-            },
-            {
               name: "vendor-ui",
-              test: /[\\/]node_modules[\\/](?:\.pnpm[\\/][^\\/]+[\\/]node_modules[\\/])?(?:@radix-ui|@floating-ui|lucide-react)[\\/]/,
+              test: /[\\/]node_modules[\\/](?:\.pnpm[\\/][^\\/]+[\\/]node_modules[\\/])?(?:radix-ui|@radix-ui|@floating-ui|lucide-react)[\\/]/,
             },
             {
               name: "vendor-data",

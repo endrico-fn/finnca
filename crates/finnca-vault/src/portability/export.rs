@@ -5,7 +5,7 @@ use std::fs::{self, File, OpenOptions};
 use std::io::{BufWriter, Write};
 use std::path::Path;
 
-use chrono::Utc;
+use crate::time::utc_now_iso;
 use finnca_core::{
     FinncaError, JournalStatus, ReconcileState, format_minor_to_decimal, validate_custom_exponent,
     validate_iso_date,
@@ -312,7 +312,7 @@ fn write_json_export(
     accounts: &[ExportAccount],
     entries: &[ExportEntry],
 ) -> Result<(), FinncaError> {
-    let exported_at = Utc::now().to_rfc3339();
+    let exported_at = utc_now_iso();
     let doc = JsonExportDocument {
         exported_at: &exported_at,
         base_currency,
@@ -380,7 +380,7 @@ fn write_beancount_export(
     let mut w = BufWriter::new(file);
 
     writeln!(w, "; Finnca Ledger Export")
-        .and_then(|()| writeln!(w, "; Generated: {}", Utc::now().to_rfc3339()))
+        .and_then(|()| writeln!(w, "; Generated: {}", utc_now_iso()))
         .and_then(|()| writeln!(w, "option \"operating_currency\" \"{base_currency}\""))
         .and_then(|()| writeln!(w))
         .map_err(|err| FinncaError::StorageError {

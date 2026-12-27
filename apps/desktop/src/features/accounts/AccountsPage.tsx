@@ -1,4 +1,3 @@
-import { useQuery } from "@tanstack/react-query";
 import { type SortingState, useTable } from "@tanstack/react-table";
 import {
   measureElement as defaultMeasureElement,
@@ -25,18 +24,14 @@ import {
   Input,
   LoadingState,
   Panel,
-  Tabs,
-  TabsList,
-  TabsTrigger,
+  SegmentedControl,
   Tooltip,
   TooltipContent,
-  TooltipProvider,
   TooltipTrigger,
 } from "@/components/ui";
-import { type CurrencyDef, commands } from "@/lib/bindings";
+import { useCurrencyMap, useVaultAccounts } from "@/hooks/useVaultQueries";
 import { cn } from "@/lib/cn";
-import { currenciesCatalogQueryKey, fetchCurrenciesFromIpc } from "@/lib/currencies";
-import { formatFinncaError } from "@/lib/format";
+import { activateOnEnterOrSpace } from "@/lib/dom";
 import { matchesFuzzyPath } from "@/lib/pathFilter";
 import { useSessionStore } from "@/stores/sessionStore";
 import { useUiStore } from "@/stores/uiStore";
@@ -50,7 +45,6 @@ import {
   accountsTableFeatures,
   buildAccountsColumns,
 } from "./accountsTableColumns";
-import { accountListQueryKey } from "./queryKeys";
 
 export interface AccountsPageProps {
   baseCurrency?: string;
@@ -95,34 +89,8 @@ export function AccountsPage({ baseCurrency: propBaseCurrency }: AccountsPagePro
     }
   }, [createAccountRequestNonce, pendingCreateAccount, clearCreateAccountRequest]);
 
-  const accountsQuery = useQuery({
-    queryKey: accountListQueryKey(session?.vaultId, includeArchived, includeSystem),
-    queryFn: async () => {
-      const result = await commands.listAccounts({
-        accountType: null,
-        search: null,
-        includeArchived,
-        includeSystem,
-      });
-      if (result.status === "error") {
-        throw new Error(formatFinncaError(result.error));
-      }
-      return result.data;
-    },
-  });
-
-  const currenciesQuery = useQuery({
-    queryKey: currenciesCatalogQueryKey(session?.vaultId),
-    queryFn: fetchCurrenciesFromIpc,
-  });
-
-  const currenciesByCode = useMemo(() => {
-    const map = new Map<string, CurrencyDef>();
-    for (const currency of currenciesQuery.data ?? []) {
-      map.set(currency.code, currency);
-    }
-    return map;
-  }, [currenciesQuery.data]);
+  const accountsQuery = useVaultAccounts({ includeArchived, includeSystem });
+  const currenciesByCode = useCurrencyMap();
 
   const baseCurrencyDef = currenciesByCode.get(baseCurrency);
   const allAccounts = accountsQuery.data ?? [];
@@ -267,22 +235,15 @@ export function AccountsPage({ baseCurrency: propBaseCurrency }: AccountsPagePro
       </PageHeader>
 
       <PageToolbar innerClassName="flex flex-wrap items-center justify-between gap-2.5">
-        <Tabs value={typeFilter} onValueChange={(value) => setTypeFilter(value as TypeFilterValue)}>
-          <TabsList
-            variant="segmented"
-            aria-label="Account root classification filter"
-            className="h-7 p-0.5"
-          >
-            <TabsTrigger value="ALL" className="h-6 px-2.5 text-label">
-              All
-            </TabsTrigger>
-            {USER_ACCOUNT_TYPES.map((item) => (
-              <TabsTrigger key={item.type} value={item.type} className="h-6 px-2.5 text-label">
-                {item.tabLabel}
-              </TabsTrigger>
-            ))}
-          </TabsList>
-        </Tabs>
+        <SegmentedControl
+          ariaLabel="Account root classification filter"
+          value={typeFilter}
+          onValueChange={setTypeFilter}
+          options={[
+            { value: "ALL", label: "All" },
+            ...USER_ACCOUNT_TYPES.map((item) => ({ value: item.type, label: item.tabLabel })),
+          ]}
+        />
 
         <div className="flex flex-1 flex-wrap items-center justify-end gap-2">
           <div className="w-full min-w-[240px] max-w-xs">
@@ -309,51 +270,49 @@ export function AccountsPage({ baseCurrency: propBaseCurrency }: AccountsPagePro
             />
           </div>
 
-          <TooltipProvider delayDuration={200}>
-            <div className="flex items-center gap-1.5">
-              <Tooltip>
-                <TooltipTrigger asChild>
-                  <Button
-                    type="button"
-                    variant={includeArchived ? "secondary" : "ghost"}
-                    size="xs"
-                    aria-label="Show Archived"
-                    aria-pressed={includeArchived}
-                    onClick={() => setIncludeArchived((prev) => !prev)}
-                    className={
-                      includeArchived
-                        ? "h-7 w-7 px-0 border-accent-border bg-accent-subtle text-ink"
-                        : "h-7 w-7 px-0"
-                    }
-                  >
-                    <Archive aria-hidden="true" className="h-3.5 w-3.5" />
-                  </Button>
-                </TooltipTrigger>
-                <TooltipContent>Show archived accounts</TooltipContent>
-              </Tooltip>
+          <div className="flex items-center gap-1.5">
+            <Tooltip>
+              <TooltipTrigger asChild>
+                <Button
+                  type="button"
+                  variant={includeArchived ? "secondary" : "ghost"}
+                  size="xs"
+                  aria-label="Show Archived"
+                  aria-pressed={includeArchived}
+                  onClick={() => setIncludeArchived((prev) => !prev)}
+                  className={
+                    includeArchived
+                      ? "h-7 w-7 px-0 border-accent-border bg-accent-subtle text-ink"
+                      : "h-7 w-7 px-0"
+                  }
+                >
+                  <Archive aria-hidden="true" className="h-3.5 w-3.5" />
+                </Button>
+              </TooltipTrigger>
+              <TooltipContent>Show archived accounts</TooltipContent>
+            </Tooltip>
 
-              <Tooltip>
-                <TooltipTrigger asChild>
-                  <Button
-                    type="button"
-                    variant={includeSystem ? "secondary" : "ghost"}
-                    size="xs"
-                    aria-label="Show FX Clearing"
-                    aria-pressed={includeSystem}
-                    onClick={() => setIncludeSystem((prev) => !prev)}
-                    className={
-                      includeSystem
-                        ? "h-7 w-7 px-0 border-accent-border bg-accent-subtle text-ink"
-                        : "h-7 w-7 px-0"
-                    }
-                  >
-                    <Coins aria-hidden="true" className="h-3.5 w-3.5" />
-                  </Button>
-                </TooltipTrigger>
-                <TooltipContent>Show Trading:FX clearing accounts</TooltipContent>
-              </Tooltip>
-            </div>
-          </TooltipProvider>
+            <Tooltip>
+              <TooltipTrigger asChild>
+                <Button
+                  type="button"
+                  variant={includeSystem ? "secondary" : "ghost"}
+                  size="xs"
+                  aria-label="Show FX Clearing"
+                  aria-pressed={includeSystem}
+                  onClick={() => setIncludeSystem((prev) => !prev)}
+                  className={
+                    includeSystem
+                      ? "h-7 w-7 px-0 border-accent-border bg-accent-subtle text-ink"
+                      : "h-7 w-7 px-0"
+                  }
+                >
+                  <Coins aria-hidden="true" className="h-3.5 w-3.5" />
+                </Button>
+              </TooltipTrigger>
+              <TooltipContent>Show Trading:FX clearing accounts</TooltipContent>
+            </Tooltip>
+          </div>
         </div>
       </PageToolbar>
 
@@ -398,6 +357,7 @@ export function AccountsPage({ baseCurrency: propBaseCurrency }: AccountsPagePro
           ) : (
             <div ref={scrollContainerRef} className="min-h-[240px] flex-1 overflow-auto">
               <table className="grid w-full min-w-[796px] border-collapse text-left">
+                <caption className="sr-only">Chart of accounts</caption>
                 <thead className="sticky top-0 z-10 grid border-b border-hairline bg-elevated">
                   {table.getHeaderGroups().map((headerGroup) => (
                     <tr
@@ -447,7 +407,7 @@ export function AccountsPage({ baseCurrency: propBaseCurrency }: AccountsPagePro
                                 ) : (
                                   <ArrowUpDown
                                     aria-hidden="true"
-                                    className="h-3 w-3 text-ink-subtle"
+                                    className="h-3 w-3 text-ink-muted"
                                   />
                                 )}
                               </button>
@@ -478,16 +438,13 @@ export function AccountsPage({ baseCurrency: propBaseCurrency }: AccountsPagePro
                         data-index={virtualRow.index}
                         ref={rowVirtualizer.measureElement}
                         tabIndex={0}
-                        aria-selected={isEditing}
+                        aria-current={isEditing ? "true" : undefined}
                         onClick={() => openAccountRegister(row.original.id)}
-                        onKeyDown={(event) => {
-                          if (event.key === "Enter" || event.key === " ") {
-                            event.preventDefault();
-                            openAccountRegister(row.original.id);
-                          }
-                        }}
+                        onKeyDown={activateOnEnterOrSpace(() =>
+                          openAccountRegister(row.original.id),
+                        )}
                         className={cn(
-                          "absolute top-0 left-0 grid w-full cursor-pointer items-center border-b border-hairline transition-colors duration-75",
+                          "absolute top-0 left-0 grid w-full cursor-pointer items-center border-b border-hairline transition-colors duration-micro",
                           "focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-inset focus-visible:ring-accent",
                           isEditing ? "bg-active" : "hover:bg-hover/60",
                           row.original.isArchived && "opacity-70",

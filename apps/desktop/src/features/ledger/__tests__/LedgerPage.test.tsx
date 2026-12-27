@@ -285,7 +285,7 @@ const FX_ENTRY_DETAIL: LedgerEntryDetail_Serialize = {
 function renderLedgerPage() {
   return render(
     <QueryClientProvider client={queryClient}>
-      <LedgerPage baseCurrency="IDR" />
+      <LedgerPage />
       <NewEntryModal />
     </QueryClientProvider>,
   );
@@ -301,7 +301,6 @@ function InitialEntryHarness({
   const [pendingId, setPendingId] = useState<string | null>(initialId);
   return (
     <LedgerPage
-      baseCurrency="IDR"
       initialEntryId={pendingId}
       onInitialEntryConsumed={() => {
         onConsumed();
@@ -466,7 +465,7 @@ describe("LedgerPage Virtualized Workbench", () => {
     expect(screen.getByRole("dialog")).toBeInTheDocument();
     expect((within(dialog).getByLabelText(/^Payee/i) as HTMLInputElement).value).toBe("");
 
-    await user.click(within(dialog).getByRole("tab", { name: "Transfer" }));
+    await user.click(within(dialog).getByRole("button", { name: "Transfer" }));
 
     await user.click(within(dialog).getByRole("button", { name: "From account" }));
     await user.click(screen.getByRole("option", { name: /Assets.*Bank.*Wise.*USD/i }));
@@ -936,10 +935,10 @@ describe("LedgerPage Virtualized Workbench", () => {
     const dialog = await screen.findByRole("dialog");
 
     await waitFor(() => {
-      expect(within(dialog).getByRole("tab", { name: "Income" })).toBeInTheDocument();
+      expect(within(dialog).getByRole("button", { name: "Income" })).toBeInTheDocument();
     });
 
-    await user.click(within(dialog).getByRole("tab", { name: "Income" }));
+    await user.click(within(dialog).getByRole("button", { name: "Income" }));
 
     await user.click(within(dialog).getByRole("button", { name: "From account" }));
     await user.click(screen.getByRole("option", { name: /Income.*Consulting/i }));
@@ -977,14 +976,15 @@ describe("LedgerPage Virtualized Workbench", () => {
 
   it("split_composer_resets_fields_and_fx_lines_after_cancel_edit_and_save_changes", async () => {
     const user = userEvent.setup();
+    const draftFxEntry = { ...FX_ENTRY_DETAIL, status: "Draft" as const };
     vi.spyOn(commands, "getEntry").mockResolvedValue({
       status: "ok",
-      data: FX_ENTRY_DETAIL,
+      data: draftFxEntry,
     });
     const updateEntrySpy = vi.spyOn(commands, "updateEntry").mockResolvedValue({
       status: "ok",
       data: {
-        ...FX_ENTRY_DETAIL,
+        ...draftFxEntry,
         description: "USD Treasury Funding Revised",
       },
     });
@@ -1019,7 +1019,7 @@ describe("LedgerPage Virtualized Workbench", () => {
       useUiStore.getState().requestQuickEntry();
     });
     const freshDialog = await screen.findByRole("dialog");
-    await user.click(within(freshDialog).getByRole("tab", { name: /Split Journal/i }));
+    await user.click(within(freshDialog).getByRole("button", { name: /Split Journal/i }));
 
     expect((within(freshDialog).getByLabelText(/^Payee/i) as HTMLInputElement).value).toBe("");
     expect((within(freshDialog).getByLabelText(/^Description/i) as HTMLInputElement).value).toBe(
@@ -1130,9 +1130,9 @@ describe("LedgerPage Virtualized Workbench", () => {
     );
 
     await waitFor(() => {
-      expect(screen.getByTitle("Assets:Bank:BCA")).toBeInTheDocument();
+      expect(screen.getByLabelText("Assets:Bank:BCA")).toBeInTheDocument();
     });
-    await user.click(screen.getByTitle("Assets:Bank:BCA"));
+    await user.click(screen.getByLabelText("Assets:Bank:BCA"));
 
     await waitFor(() => {
       expect(screen.getByText("USD Treasury Funding")).toBeInTheDocument();
@@ -1220,10 +1220,10 @@ describe("LedgerPage Virtualized Workbench", () => {
     expect(useUiStore.getState().activeRoute).toBe("overview");
     expect(within(modal).getByText("New Journal Entry")).toBeInTheDocument();
 
-    await user.click(within(modal).getByRole("tab", { name: /Split Journal/i }));
+    await user.click(within(modal).getByRole("button", { name: /Split Journal/i }));
     expect(within(modal).getByRole("button", { name: "Post Entry" })).toBeInTheDocument();
 
-    await user.click(within(modal).getByRole("tab", { name: "Quick Entry" }));
+    await user.click(within(modal).getByRole("button", { name: "Quick Entry" }));
     expect(within(modal).getByRole("button", { name: "From account" })).toBeInTheDocument();
 
     await user.click(within(modal).getByRole("button", { name: "From account" }));
@@ -1380,9 +1380,19 @@ describe("LedgerPage Virtualized Workbench", () => {
       </QueryClientProvider>,
     );
 
+    vi.spyOn(commands, "pickOpenFile").mockResolvedValue({
+      status: "ok",
+      data: "/tmp/personal-archive.finnca",
+    });
+
     await user.click(screen.getByRole("button", { name: "Open Existing .finnca" }));
-    await user.type(screen.getByLabelText(/Vault File Path/i), "/tmp/personal-archive.finnca");
-    await user.type(screen.getByLabelText(/Display Name/i), "Personal Archive");
+    await user.click(screen.getByRole("button", { name: /Browse/i }));
+    await waitFor(() => {
+      expect(screen.getByLabelText(/Vault File Path/i)).toHaveValue("/tmp/personal-archive.finnca");
+    });
+    const displayNameInput = screen.getByLabelText(/Display Name/i);
+    await user.clear(displayNameInput);
+    await user.type(displayNameInput, "Personal Archive");
     await user.type(screen.getByLabelText(/Master Password/i), "archive-passphrase-2");
     await user.click(screen.getByRole("button", { name: "Open & Unlock Vault" }));
 

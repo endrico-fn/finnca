@@ -9,7 +9,9 @@ use rusqlite::{Connection, params, params_from_iter};
 use crate::settings::EntryMode;
 
 use super::super::tags::{TagItem, load_tags_for_entries};
-use super::super::{escape_like_pattern, map_sqlite_error, normalize_optional};
+use super::super::{
+    canonical_subtree_bounds, escape_like_pattern, map_sqlite_error, normalize_optional,
+};
 use super::{
     DEFAULT_QUERY_LIMIT, EntrySummaryRow, LedgerEntryDetail, LedgerEntryRow, LedgerQueryFilter,
     LedgerQueryPage, MAX_QUERY_LIMIT, PostingDetail, check_books_balanced, load_batch_postings,
@@ -25,6 +27,20 @@ pub fn query_entries(
     conn: &Connection,
     filter: &LedgerQueryFilter,
 ) -> Result<LedgerQueryPage, FinncaError> {
+    query_entries_with_balance(conn, filter, None)
+}
+
+/// Queries paginated ledger entry summaries matching `filter`, optionally reusing a precomputed
+/// `books_balanced` health flag so repeated search/pagination queries avoid scanning the whole ledger.
+///
+/// # Errors
+///
+/// Returns [`FinncaError::StorageError`] if any SQL query or stored enum/exponent fails validation.
+pub fn query_entries_with_balance(
+    conn: &Connection,
+    filter: &LedgerQueryFilter,
+    precomputed_books_balanced: Option<bool>,
+) -> Result<LedgerQueryPage, FinncaError> {
     let (where_sql, mut params) = build_query_where(filter);
 
     let count_sql = format!("SELECT COUNT(*) FROM journal_entries je WHERE {where_sql}");
@@ -37,7 +53,10 @@ pub fn query_entries(
         message: format!("matching ledger count exceeds u32 range ({total_i64}): {err}"),
     })?;
 
-    let (books_balanced, _) = check_books_balanced(conn)?;
+    let books_balanced = match precomputed_books_balanced {
+        Some(cached) => cached,
+        None => check_books_balanced(conn)?.0,
+    };
 
     let limit = if filter.limit == 0 {
         DEFAULT_QUERY_LIMIT
@@ -204,17 +223,19 @@ fn build_query_where(filter: &LedgerQueryFilter) -> (String, Vec<SqlValue>) {
 
     if let Some(prefix) = normalize_optional(filter.account_path_prefix.as_deref()) {
         let lower_prefix = prefix.to_lowercase();
-        let like_prefix = format!("{}:%", escape_like_pattern(&lower_prefix));
+        let (range_lo, range_hi) = canonical_subtree_bounds(&lower_prefix);
         let exact_idx = params.len() + 1;
         params.push(SqlValue::Text(lower_prefix));
-        let like_idx = params.len() + 1;
-        params.push(SqlValue::Text(like_prefix));
+        let lo_idx = params.len() + 1;
+        params.push(SqlValue::Text(range_lo));
+        let hi_idx = params.len() + 1;
+        params.push(SqlValue::Text(range_hi));
         clauses.push(format!(
             "EXISTS (
                 SELECT 1 FROM postings p_acc
                 JOIN accounts a_acc ON a_acc.id = p_acc.account_id
                 WHERE p_acc.entry_id = je.id
-                  AND (a_acc.canonical_path = ?{exact_idx} OR a_acc.canonical_path LIKE ?{like_idx} ESCAPE '\\')
+                  AND (a_acc.canonical_path = ?{exact_idx} OR (a_acc.canonical_path >= ?{lo_idx} AND a_acc.canonical_path < ?{hi_idx}))
             )"
         ));
     }

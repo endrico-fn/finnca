@@ -19,9 +19,10 @@ import {
   SelectValue,
 } from "@/components/ui";
 import { LEDGER_QUERY_KEY } from "@/features/ledger/queryKeys";
+import { PLANNING_QUERY_KEY } from "@/features/planning/queryKeys";
 import { useVaultTags } from "@/hooks/useVaultQueries";
+import { expectOk } from "@/lib/api";
 import { commands, type TagItem } from "@/lib/bindings";
-import { formatFinncaError } from "@/lib/format";
 import { queryClient } from "@/lib/queryClient";
 import { REPORTS_QUERY_KEY, RULES_QUERY_KEY, TAGS_QUERY_KEY } from "@/lib/queryKeys";
 import { useUiStore } from "@/stores/uiStore";
@@ -47,19 +48,15 @@ export function TagManagerPanel() {
     await Promise.all([
       queryClient.invalidateQueries({ queryKey: TAGS_QUERY_KEY }),
       queryClient.invalidateQueries({ queryKey: LEDGER_QUERY_KEY }),
+      queryClient.invalidateQueries({ queryKey: PLANNING_QUERY_KEY }),
       queryClient.invalidateQueries({ queryKey: RULES_QUERY_KEY }),
       queryClient.invalidateQueries({ queryKey: REPORTS_QUERY_KEY }),
     ]);
   };
 
   const updateMutation = useMutation({
-    mutationFn: async (params: { tagId: string; name: string; colorToken: string | null }) => {
-      const result = await commands.updateTag(params.tagId, params.name, params.colorToken);
-      if (result.status === "error") {
-        throw new Error(formatFinncaError(result.error));
-      }
-      return result.data;
-    },
+    mutationFn: async (params: { tagId: string; name: string; colorToken: string | null }) =>
+      expectOk(await commands.updateTag(params.tagId, params.name, params.colorToken)),
     onSuccess: async (updated) => {
       await invalidateTagConsumers();
       setEditingTag(null);
@@ -78,10 +75,7 @@ export function TagManagerPanel() {
 
   const mergeMutation = useMutation({
     mutationFn: async (params: { sourceId: string; targetId: string }) => {
-      const result = await commands.mergeTags(params.sourceId, params.targetId);
-      if (result.status === "error") {
-        throw new Error(formatFinncaError(result.error));
-      }
+      expectOk(await commands.mergeTags(params.sourceId, params.targetId));
     },
     onSuccess: async () => {
       await invalidateTagConsumers();
@@ -105,10 +99,7 @@ export function TagManagerPanel() {
 
   const deleteMutation = useMutation({
     mutationFn: async (tagId: string) => {
-      const result = await commands.deleteTag(tagId);
-      if (result.status === "error") {
-        throw new Error(formatFinncaError(result.error));
-      }
+      expectOk(await commands.deleteTag(tagId));
     },
     onSuccess: async () => {
       await invalidateTagConsumers();
@@ -166,7 +157,7 @@ export function TagManagerPanel() {
                 <div key={tag.id} className="space-y-2 py-2.5 px-3">
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <div className="flex items-center gap-2">
-                      <Hash aria-hidden="true" className="h-3.5 w-3.5 text-ink-subtle" />
+                      <Hash aria-hidden="true" className="h-3.5 w-3.5 text-ink-muted" />
                       <Badge tone={badgeTone} mono size="xs">
                         #{tag.name}
                       </Badge>
@@ -250,6 +241,8 @@ export function TagManagerPanel() {
                           setEditError(null);
                         }}
                         containerClassName="flex-1 min-w-[160px]"
+                        invalid={Boolean(editError)}
+                        aria-describedby={editError ? `tag-edit-error-${tag.id}` : undefined}
                       />
                       <Select value={editColor} onValueChange={setEditColor}>
                         <SelectTrigger aria-label="Tag color token" className="h-7 w-28 text-xs">
@@ -281,7 +274,7 @@ export function TagManagerPanel() {
                       </Button>
                       {editError && (
                         <div className="w-full">
-                          <FieldError>{editError}</FieldError>
+                          <FieldError id={`tag-edit-error-${tag.id}`}>{editError}</FieldError>
                         </div>
                       )}
                     </form>

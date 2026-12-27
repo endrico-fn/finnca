@@ -10,7 +10,7 @@ use tauri::State;
 
 use crate::state::AppState;
 
-/// Computes executive overview metrics as of `as_of_date` (defaults to today UTC).
+/// Computes executive overview metrics as of `as_of_date` (defaults to today's local date).
 ///
 /// # Errors
 ///
@@ -25,7 +25,7 @@ pub async fn get_overview_metrics(
         .await
 }
 
-/// Computes executive overview metrics scoped to `range` as of `as_of_date` (defaults to today UTC).
+/// Computes executive overview metrics scoped to `range` as of `as_of_date` (defaults to today's local date).
 ///
 /// # Errors
 ///

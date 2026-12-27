@@ -11,9 +11,9 @@ import {
   TabsList,
   TabsTrigger,
 } from "@/components/ui";
+import { expectOk } from "@/lib/api";
 import { commands, type FxRateFilter_Serialize, type FxRateRecord } from "@/lib/bindings";
 import { currenciesCatalogQueryKey, fetchCurrenciesFromIpc } from "@/lib/currencies";
-import { formatFinncaError } from "@/lib/format";
 import { queryClient } from "@/lib/queryClient";
 import { REPORTS_QUERY_KEY } from "@/lib/queryKeys";
 import { useSessionStore } from "@/stores/sessionStore";
@@ -75,43 +75,22 @@ export function CurrenciesPage({ baseCurrency: propBaseCurrency }: CurrenciesPag
 
   const allCurrenciesQuery = useQuery({
     queryKey: allCurrenciesQueryKey(vaultId),
-    queryFn: async () => {
-      const result = await commands.listAllCurrencies();
-      if (result.status === "error") {
-        throw new Error(formatFinncaError(result.error));
-      }
-      return result.data;
-    },
+    queryFn: async () => expectOk(await commands.listAllCurrencies()),
   });
 
   const fxRatesQuery = useQuery({
     queryKey: fxRatesQueryKey(vaultId, fxFilter),
-    queryFn: async () => {
-      const result = await commands.listFxRates(fxFilter);
-      if (result.status === "error") {
-        throw new Error(formatFinncaError(result.error));
-      }
-      return result.data;
-    },
+    queryFn: async () => expectOk(await commands.listFxRates(fxFilter)),
   });
 
   const fxExposureQuery = useQuery({
     queryKey: fxExposureQueryKey(vaultId),
-    queryFn: async () => {
-      const result = await commands.getFxExposure();
-      if (result.status === "error") {
-        throw new Error(formatFinncaError(result.error));
-      }
-      return result.data;
-    },
+    queryFn: async () => expectOk(await commands.getFxExposure()),
   });
 
   const deleteFxMutation = useMutation({
     mutationFn: async (rateId: string) => {
-      const result = await commands.deleteFxRate(rateId);
-      if (result.status === "error") {
-        throw new Error(formatFinncaError(result.error));
-      }
+      expectOk(await commands.deleteFxRate(rateId));
     },
     onMutate: (rateId) => {
       setPendingDeleteRateId(rateId);

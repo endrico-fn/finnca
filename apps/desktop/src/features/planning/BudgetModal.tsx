@@ -254,7 +254,11 @@ export function BudgetModal({
           </DialogDescription>
         </DialogHeader>
 
-        <form onSubmit={(event) => void handleSubmit(event)} noValidate>
+        <form
+          onSubmit={(event) => void handleSubmit(event)}
+          noValidate
+          aria-describedby={formError ? "budget-form-error" : undefined}
+        >
           <DialogBody className="space-y-4">
             <div className="space-y-1.5">
               <FieldLabel htmlFor="budget-path-prefix" required>
@@ -270,6 +274,8 @@ export function BudgetModal({
                   setFormError(null);
                 }}
                 placeholder="Expenses:Living:Groceries"
+                invalid={Boolean(formError)}
+                aria-describedby={formError ? "budget-form-error" : undefined}
                 disabled={isSubmitting}
               />
 
@@ -431,7 +437,7 @@ export function BudgetModal({
               </div>
             </div>
 
-            <FieldError>{formError}</FieldError>
+            <FieldError id="budget-form-error">{formError}</FieldError>
           </DialogBody>
 
           <DialogFooter>

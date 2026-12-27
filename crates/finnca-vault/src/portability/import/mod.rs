@@ -1,16 +1,23 @@
 //! Streaming CSV, OFX/QFX, and Beancount import preview and transactional persistence.
 
 mod beancount;
+mod dedupe;
 mod parsers;
 
 use std::collections::{HashMap, HashSet};
 use std::path::Path;
 
-use chrono::{NaiveDate, Utc};
+use dedupe::{DeduplicationIndex, build_dedupe_index};
+
+/// Hard upper bound for a single import file to prevent accidental multi-GB OOM during parsing.
+const MAX_IMPORT_FILE_BYTES: u64 = 50 * 1024 * 1024;
+
+use crate::time::utc_now_iso;
 use finnca_core::{
     AccountPath, AccountType, FinncaError, QuickCompileInput, QuickEntryKind, compile_quick_entry,
     format_minor_to_decimal, parse_decimal_to_minor, validate_iso_date, validate_safe_js_minor,
 };
+use jiff::civil::Date;
 use rusqlite::{Connection, OptionalExtension, Transaction, TransactionBehavior, params};
 use uuid::Uuid;
 
@@ -21,8 +28,8 @@ use crate::repositories::ledger::{
 };
 use crate::repositories::rules::{AutomationRuleItem, CompiledRuleMatcher, list_rules};
 use crate::repositories::{
-    CurrencyMeta, account_type_from_str, account_type_to_str, ensure_trading_fx_account,
-    lookup_currency, map_sqlite_error, normalize_optional,
+    CurrencyMeta, account_type_from_str, account_type_to_str, ensure_account_eligible,
+    ensure_trading_fx_account, lookup_currency, map_sqlite_error, normalize_optional,
 };
 use crate::settings::load_settings;
 
@@ -59,23 +66,6 @@ pub(super) struct ParsedDocument {
     pub(super) candidates: Vec<ParsedCandidate>,
     pub(super) warnings: Vec<String>,
     pub(super) opened_accounts: HashMap<String, Option<String>>,
-}
-
-#[derive(Clone)]
-pub(super) struct DeduplicationIndex {
-    pub(super) source_all_entries: HashSet<(String, DedupeKey)>,
-    pub(super) source_unkeyed_entries: HashSet<(String, DedupeKey)>,
-    pub(super) vault_entries: HashSet<DedupeKey>,
-    pub(super) reference_keys: HashSet<(String, String)>,
-}
-
-#[derive(Clone, Hash, PartialEq, Eq)]
-pub(super) struct DedupeKey {
-    pub(super) entry_date: String,
-    pub(super) currency_code: String,
-    pub(super) amount_minor: i64,
-    pub(super) payee_lower: String,
-    pub(super) description_lower: String,
 }
 
 #[derive(Clone)]
@@ -122,8 +112,8 @@ pub fn preview_import(
 
     let rules = list_rules(conn)?;
     let rule_matcher = CompiledRuleMatcher::compile(&rules);
-    let mut dedupe = build_dedupe_index(conn, normalized_source_id)?;
     let check_source = input.format != ImportFormat::Beancount && normalized_source_id.is_some();
+    let mut dedupe = build_dedupe_index(conn, &doc.candidates, check_source, normalized_source_id)?;
 
     let mut rows = Vec::with_capacity(doc.candidates.len());
     let mut duplicate_count = 0_u32;
@@ -188,16 +178,42 @@ where
     F: FnMut(ImportProgress),
 {
     let settings = load_settings(conn)?;
-    let source_acct = load_account_info(conn, &input.source_account_id)?;
-    ensure_import_account_usable(&source_acct)?;
-    let fallback_exp = load_account_info(conn, &input.fallback_expense_account_id)?;
-    ensure_import_account_usable(&fallback_exp)?;
-    let fallback_inc = load_account_info(conn, &input.fallback_income_account_id)?;
-    ensure_import_account_usable(&fallback_inc)?;
+    let (source_acct, fallback_exp, fallback_inc) = if input.format == ImportFormat::Beancount {
+        let source_acct = match normalize_optional(Some(&input.source_account_id)) {
+            Some(acct_id) => {
+                let acct = load_account_info(conn, acct_id)?;
+                ensure_import_account_usable(&acct)?;
+                Some(acct)
+            }
+            None => None,
+        };
+        (source_acct, None, None)
+    } else {
+        let source_id = normalize_optional(Some(&input.source_account_id)).ok_or_else(|| {
+            FinncaError::AccountNotFound {
+                id: input.source_account_id.clone(),
+            }
+        })?;
+        let fallback_exp_id = normalize_optional(Some(&input.fallback_expense_account_id))
+            .ok_or_else(|| FinncaError::AccountNotFound {
+                id: input.fallback_expense_account_id.clone(),
+            })?;
+        let fallback_inc_id = normalize_optional(Some(&input.fallback_income_account_id))
+            .ok_or_else(|| FinncaError::AccountNotFound {
+                id: input.fallback_income_account_id.clone(),
+            })?;
+        let source_acct = load_account_info(conn, source_id)?;
+        ensure_import_account_usable(&source_acct)?;
+        let fallback_exp = load_account_info(conn, fallback_exp_id)?;
+        ensure_import_account_usable(&fallback_exp)?;
+        let fallback_inc = load_account_info(conn, fallback_inc_id)?;
+        ensure_import_account_usable(&fallback_inc)?;
+        (Some(source_acct), Some(fallback_exp), Some(fallback_inc))
+    };
 
     let default_currency = source_acct
-        .currency_code
-        .clone()
+        .as_ref()
+        .and_then(|acct| acct.currency_code.clone())
         .unwrap_or(settings.base_currency);
 
     let doc = parse_import_file(
@@ -214,7 +230,9 @@ where
         Vec::new()
     };
     let rule_matcher = CompiledRuleMatcher::compile(&rules);
-    let mut dedupe = build_dedupe_index(conn, Some(&input.source_account_id))?;
+    let dedupe_source_id = source_acct.as_ref().map(|acct| acct.id.as_str());
+    let check_source = input.format != ImportFormat::Beancount && dedupe_source_id.is_some();
+    let mut dedupe = build_dedupe_index(conn, &doc.candidates, check_source, dedupe_source_id)?;
 
     let total = u32::try_from(doc.candidates.len()).map_err(|err| FinncaError::StorageError {
         message: format!("total import count exceeds u32: {err}"),
@@ -239,9 +257,9 @@ where
             &tx,
             &mut ImportExecutionContext {
                 input,
-                source_acct: &source_acct,
-                fallback_exp: &fallback_exp,
-                fallback_inc: &fallback_inc,
+                source_acct: source_acct.as_ref(),
+                fallback_exp: fallback_exp.as_ref(),
+                fallback_inc: fallback_inc.as_ref(),
                 rule_matcher: &rule_matcher,
                 dedupe: &mut dedupe,
                 opened_accounts: &doc.opened_accounts,
@@ -273,9 +291,9 @@ where
 
 struct ImportExecutionContext<'a> {
     input: &'a ExecuteImportInput,
-    source_acct: &'a AccountInfo,
-    fallback_exp: &'a AccountInfo,
-    fallback_inc: &'a AccountInfo,
+    source_acct: Option<&'a AccountInfo>,
+    fallback_exp: Option<&'a AccountInfo>,
+    fallback_inc: Option<&'a AccountInfo>,
     rule_matcher: &'a CompiledRuleMatcher<'a>,
     dedupe: &'a mut DeduplicationIndex,
     opened_accounts: &'a HashMap<String, Option<String>>,
@@ -295,22 +313,23 @@ where
     let progress_step = compute_progress_step(ctx.total);
     let mut imported = 0_u32;
     let mut skipped_duplicates = 0_u32;
+    let source_id_opt = ctx.source_acct.map(|acct| acct.id.as_str());
 
     for (idx, candidate) in candidates.into_iter().enumerate() {
         let processed = u32::try_from(idx + 1).map_err(|err| FinncaError::StorageError {
             message: format!("processed import count exceeds u32: {err}"),
         })?;
 
-        let check_source = ctx.input.format != ImportFormat::Beancount;
+        let check_source = ctx.input.format != ImportFormat::Beancount && source_id_opt.is_some();
         if ctx.input.skip_duplicates
             && ctx
                 .dedupe
-                .is_duplicate(&candidate, check_source, Some(&ctx.input.source_account_id))
+                .is_duplicate(&candidate, check_source, source_id_opt)
         {
             skipped_duplicates += 1;
         } else {
             ctx.dedupe
-                .record_seen(&candidate, check_source, Some(&ctx.input.source_account_id));
+                .record_seen(&candidate, check_source, source_id_opt);
             let matched_rule = if ctx.input.apply_rules {
                 ctx.rule_matcher
                     .match_text(&candidate.payee, &candidate.description)
@@ -333,11 +352,26 @@ where
                     },
                 )?;
             } else {
+                let source_acct = ctx
+                    .source_acct
+                    .ok_or_else(|| FinncaError::AccountNotFound {
+                        id: ctx.input.source_account_id.clone(),
+                    })?;
+                let fallback_exp =
+                    ctx.fallback_exp
+                        .ok_or_else(|| FinncaError::AccountNotFound {
+                            id: ctx.input.fallback_expense_account_id.clone(),
+                        })?;
+                let fallback_inc =
+                    ctx.fallback_inc
+                        .ok_or_else(|| FinncaError::AccountNotFound {
+                            id: ctx.input.fallback_income_account_id.clone(),
+                        })?;
                 persist_cash_flow_entry(
                     tx,
-                    ctx.source_acct,
-                    ctx.fallback_exp,
-                    ctx.fallback_inc,
+                    source_acct,
+                    fallback_exp,
+                    fallback_inc,
                     matched_rule,
                     &candidate,
                 )?;
@@ -381,24 +415,13 @@ fn resolve_suggested_tags(
 }
 
 fn ensure_import_account_usable(acct: &AccountInfo) -> Result<(), FinncaError> {
-    if acct.is_system {
-        return Err(FinncaError::InvalidAccountPath {
-            path: acct.path.clone(),
-            reason: "system accounts cannot be import targets".to_string(),
-        });
-    }
-    if acct.is_placeholder {
-        return Err(FinncaError::InvalidAccountPath {
-            path: acct.path.clone(),
-            reason: "placeholder group accounts cannot be import targets".to_string(),
-        });
-    }
-    if acct.is_archived {
-        return Err(FinncaError::AccountArchived {
-            path: acct.path.clone(),
-        });
-    }
-    Ok(())
+    ensure_account_eligible(
+        &acct.path,
+        acct.is_system,
+        acct.is_placeholder,
+        acct.is_archived,
+        "import targets",
+    )
 }
 
 fn persist_cash_flow_entry(
@@ -712,7 +735,7 @@ fn ensure_beancount_account(
     };
 
     let new_id = Uuid::now_v7().to_string();
-    let now_iso = Utc::now().to_rfc3339();
+    let now_iso = utc_now_iso();
     let classification = parsed.account_type().infer_classification(parsed.as_str());
     tx.execute(
         "INSERT INTO accounts
@@ -742,11 +765,19 @@ fn parse_import_file(
     default_currency: &str,
     csv_mapping: Option<&CsvColumnMapping>,
 ) -> Result<ParsedDocument, FinncaError> {
-    if !path.is_file() {
+    let metadata = std::fs::metadata(path).map_err(|err| FinncaError::StorageError {
+        message: if err.kind() == std::io::ErrorKind::NotFound {
+            format!("Import file not found: {}", path.display())
+        } else {
+            format!("Failed to inspect import file {}: {err}", path.display())
+        },
+    })?;
+    if !metadata.is_file() {
         return Err(FinncaError::StorageError {
             message: format!("Import file not found: {}", path.display()),
         });
     }
+    validate_import_file_size(metadata.len())?;
 
     match format {
         ImportFormat::Csv => parsers::parse_csv_file(conn, path, default_currency, csv_mapping),
@@ -836,8 +867,8 @@ pub(super) fn normalize_import_date(
         }
     };
     for fmt in formats {
-        if let Ok(parsed) = NaiveDate::parse_from_str(trimmed, fmt) {
-            return Ok(parsed.format("%Y-%m-%d").to_string());
+        if let Ok(parsed) = Date::strptime(fmt, trimmed) {
+            return Ok(parsed.to_string());
         }
     }
     Err(FinncaError::StorageError {
@@ -868,10 +899,41 @@ pub(super) fn parse_import_amount(
     let has_minus = inner.starts_with('-') || inner.ends_with('-');
     let negative = is_paren_neg || has_minus;
 
-    let mut raw_num = String::with_capacity(inner.len());
-    for ch in inner.chars() {
+    let body = inner
+        .trim_start_matches(['+', '-'])
+        .trim_end_matches(['+', '-'])
+        .trim();
+    if body.contains(['+', '-', '*', '/', '(', ')']) {
+        return Err(FinncaError::InvalidAmount {
+            input: raw.to_string(),
+            reason: "amount contains unsupported arithmetic operators".to_string(),
+        });
+    }
+
+    let mut raw_num = String::with_capacity(body.len());
+    let mut seen_digit = false;
+    let mut seen_trailing_gap = false;
+    for ch in body.chars() {
         if ch.is_ascii_digit() || ch == '.' || ch == ',' {
+            if seen_trailing_gap {
+                return Err(FinncaError::InvalidAmount {
+                    input: raw.to_string(),
+                    reason: "amount contains disconnected numeric groups".to_string(),
+                });
+            }
+            seen_digit = true;
             raw_num.push(ch);
+        } else if seen_digit
+            && !ch.is_whitespace()
+            && !ch.is_ascii_alphabetic()
+            && !matches!(ch, '$' | '€' | '£' | '¥' | '₹')
+        {
+            return Err(FinncaError::InvalidAmount {
+                input: raw.to_string(),
+                reason: format!("unexpected character '{ch}' in amount"),
+            });
+        } else if seen_digit && ch.is_whitespace() {
+            seen_trailing_gap = true;
         }
     }
     if !raw_num.chars().any(|c| c.is_ascii_digit()) {
@@ -944,127 +1006,6 @@ pub(super) fn normalize_decimal_separators(
     }
 
     raw_num.to_string()
-}
-
-pub(super) fn build_dedupe_index(
-    conn: &Connection,
-    source_account_id: Option<&str>,
-) -> Result<DeduplicationIndex, FinncaError> {
-    let mut stmt = conn
-        .prepare(
-            "SELECT je.entry_date, je.description, je.payee, je.reference_no,
-                    p.account_id, p.currency_code, p.amount_minor
-             FROM postings p
-             JOIN journal_entries je ON je.id = p.entry_id
-             WHERE je.status != 'Draft'",
-        )
-        .map_err(|err| map_sqlite_error("failed to prepare import deduplication query", &err))?;
-
-    let rows = stmt
-        .query_map([], |row| {
-            Ok((
-                row.get::<_, String>(0)?,
-                row.get::<_, String>(1)?,
-                row.get::<_, String>(2)?,
-                row.get::<_, String>(3)?,
-                row.get::<_, String>(4)?,
-                row.get::<_, String>(5)?,
-                row.get::<_, i64>(6)?,
-            ))
-        })
-        .map_err(|err| map_sqlite_error("failed to execute import deduplication query", &err))?;
-
-    let mut source_all_entries = HashSet::new();
-    let mut source_unkeyed_entries = HashSet::new();
-    let mut vault_entries = HashSet::new();
-    let mut reference_keys = HashSet::new();
-
-    for row_res in rows {
-        let (entry_date, description, payee, reference_no, account_id, currency_code, amount_minor) =
-            row_res.map_err(|err| map_sqlite_error("failed to read deduplication row", &err))?;
-        let key = DedupeKey {
-            entry_date,
-            currency_code,
-            amount_minor,
-            payee_lower: payee.trim().to_lowercase(),
-            description_lower: description.trim().to_lowercase(),
-        };
-        let trimmed_ref = reference_no.trim().to_string();
-        if source_account_id.is_some_and(|src| src == account_id) {
-            if trimmed_ref.is_empty() {
-                source_unkeyed_entries.insert((account_id.clone(), key.clone()));
-            } else {
-                reference_keys.insert((account_id.clone(), trimmed_ref));
-            }
-            source_all_entries.insert((account_id, key.clone()));
-        }
-        vault_entries.insert(key);
-    }
-
-    Ok(DeduplicationIndex {
-        source_all_entries,
-        source_unkeyed_entries,
-        vault_entries,
-        reference_keys,
-    })
-}
-
-impl DeduplicationIndex {
-    pub(super) fn candidate_key(candidate: &ParsedCandidate) -> DedupeKey {
-        DedupeKey {
-            entry_date: candidate.entry_date.clone(),
-            currency_code: candidate.currency_code.clone(),
-            amount_minor: candidate.amount_minor,
-            payee_lower: candidate.payee.trim().to_lowercase(),
-            description_lower: candidate.description.trim().to_lowercase(),
-        }
-    }
-
-    pub(super) fn is_duplicate(
-        &self,
-        candidate: &ParsedCandidate,
-        prefer_source: bool,
-        source_account_id: Option<&str>,
-    ) -> bool {
-        let key = Self::candidate_key(candidate);
-        if prefer_source && let Some(src) = source_account_id {
-            let trimmed_ref = candidate.reference_no.trim();
-            if !trimmed_ref.is_empty() {
-                if self
-                    .reference_keys
-                    .contains(&(src.to_string(), trimmed_ref.to_string()))
-                {
-                    return true;
-                }
-                return self
-                    .source_unkeyed_entries
-                    .contains(&(src.to_string(), key));
-            }
-            return self.source_all_entries.contains(&(src.to_string(), key));
-        }
-        self.vault_entries.contains(&key)
-    }
-
-    pub(super) fn record_seen(
-        &mut self,
-        candidate: &ParsedCandidate,
-        prefer_source: bool,
-        source_account_id: Option<&str>,
-    ) {
-        let key = Self::candidate_key(candidate);
-        self.vault_entries.insert(key.clone());
-        if prefer_source && let Some(src) = source_account_id {
-            let trimmed_ref = candidate.reference_no.trim();
-            if trimmed_ref.is_empty() {
-                self.source_unkeyed_entries
-                    .insert((src.to_string(), key.clone()));
-            } else {
-                self.reference_keys
-                    .insert((src.to_string(), trimmed_ref.to_string()));
-            }
-            self.source_all_entries.insert((src.to_string(), key));
-        }
-    }
 }
 
 type RawImportAccountRow = (String, String, String, Option<String>, i64, i64, i64);
@@ -1153,4 +1094,28 @@ pub(super) fn lookup_currency_cached(
     let meta = lookup_currency(conn, &normalized)?;
     cache.insert(meta.code.clone(), meta.clone());
     Ok(meta)
+}
+
+fn validate_import_file_size(len_bytes: u64) -> Result<(), FinncaError> {
+    if len_bytes > MAX_IMPORT_FILE_BYTES {
+        return Err(FinncaError::StorageError {
+            message: format!(
+                "Import file exceeds maximum supported size of {} MiB",
+                MAX_IMPORT_FILE_BYTES / (1024 * 1024)
+            ),
+        });
+    }
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{MAX_IMPORT_FILE_BYTES, validate_import_file_size};
+
+    #[test]
+    fn import_file_size_guard_enforces_upper_bound() {
+        assert!(validate_import_file_size(0).is_ok());
+        assert!(validate_import_file_size(MAX_IMPORT_FILE_BYTES).is_ok());
+        assert!(validate_import_file_size(MAX_IMPORT_FILE_BYTES + 1).is_err());
+    }
 }

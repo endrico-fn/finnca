@@ -55,7 +55,11 @@ const UNLOCKED_SESSION = {
 
 function SessionBridgeShell({ children }: { children: ReactNode }) {
   useSessionBridge();
-  return <AppShell>{children}</AppShell>;
+  return (
+    <QueryClientProvider client={queryClient}>
+      <AppShell>{children}</AppShell>
+    </QueryClientProvider>
+  );
 }
 
 function ShortcutHarness() {
@@ -153,7 +157,11 @@ describe("Utilitarian App Shell", () => {
   it("statusline_displays_vault_security_and_timeout_warning", () => {
     useSessionStore.getState().setWarningSeconds(25);
 
-    const { rerender } = render(<Statusline />);
+    const { rerender } = render(
+      <QueryClientProvider client={queryClient}>
+        <Statusline />
+      </QueryClientProvider>,
+    );
 
     expect(screen.getByText("AES-256 UNLOCKED")).toBeInTheDocument();
     expect(screen.getByText("BASE: IDR")).toBeInTheDocument();
@@ -165,11 +173,19 @@ describe("Utilitarian App Shell", () => {
     expect(warningBadge.closest("[data-warning='true']")).not.toBeNull();
 
     useSessionStore.getState().setWarningSeconds(null);
-    rerender(<Statusline />);
+    rerender(
+      <QueryClientProvider client={queryClient}>
+        <Statusline />
+      </QueryClientProvider>,
+    );
     expect(screen.getByText("TIMEOUT: 15:00")).toBeInTheDocument();
 
     useSessionStore.getState().setUnlocked({ ...UNLOCKED_SESSION, timeoutSeconds: 0 });
-    rerender(<Statusline />);
+    rerender(
+      <QueryClientProvider client={queryClient}>
+        <Statusline />
+      </QueryClientProvider>,
+    );
     expect(screen.getByText("AUTO-LOCK: OFF")).toBeInTheDocument();
   });
 
@@ -201,6 +217,14 @@ describe("Utilitarian App Shell", () => {
     fireEvent.keyDown(input, { key: "g" });
     fireEvent.keyDown(input, { key: "r" });
     expect(useUiStore.getState().activeRoute).toBe("accounts");
+
+    // Editable fields keep native text editing: modifier shortcuts must not fire.
+    fireEvent.keyDown(input, { key: "k", ctrlKey: true });
+    expect(useUiStore.getState().commandPaletteOpen).toBe(false);
+    fireEvent.keyDown(input, { key: "b", ctrlKey: true });
+    expect(useUiStore.getState().sidebarCollapsed).toBe(true);
+    fireEvent.keyDown(input, { key: "P", ctrlKey: true, shiftKey: true });
+    expect(useUiStore.getState().privacyMode).toBe(true);
   });
 
   it("command_palette_filters_and_navigates", async () => {
@@ -342,7 +366,9 @@ describe("Utilitarian App Shell", () => {
     expect(commands.heartbeatActivity).toHaveBeenCalledTimes(1);
     expect(useSessionStore.getState().warningSeconds).toBeNull();
 
-    useSessionStore.getState().setWarningSeconds(10);
+    act(() => {
+      useSessionStore.getState().setWarningSeconds(10);
+    });
     await user.click(screen.getByRole("button", { name: "Lock Now" }));
     expect(commands.lockVault).toHaveBeenCalledTimes(1);
   });
@@ -494,7 +520,11 @@ describe("Utilitarian App Shell", () => {
 
   it("statusline_shows_privacy_and_unbalanced_indicators_and_lock_curtain_renders_fallback_and_custom_slot", () => {
     useUiStore.getState().setPrivacyMode(true);
-    render(<Statusline booksBalanced={false} />);
+    render(
+      <QueryClientProvider client={queryClient}>
+        <Statusline booksBalanced={false} />
+      </QueryClientProvider>,
+    );
 
     expect(screen.getByText("PRIVACY ON")).toBeInTheDocument();
     expect(screen.getByText("BOOKS: DRIFT DETECTED")).toBeInTheDocument();
@@ -730,5 +760,49 @@ describe("Utilitarian App Shell", () => {
 
     expect(useSessionStore.getState().status).toBe("locked");
     expect(useSessionStore.getState().lockReason).toBe("Timeout");
+  });
+
+  it("timeout_banner_survives_passive_pointermove_and_modals_suppress_sidebar_privacy_shortcuts", async () => {
+    vi.spyOn(events.vaultLocked, "listen").mockResolvedValue(() => {});
+    vi.spyOn(events.sessionTimeoutWarning, "listen").mockResolvedValue(() => {});
+    vi.spyOn(events.ledgerMutated, "listen").mockResolvedValue(() => {});
+    const heartbeatSpy = vi
+      .spyOn(commands, "heartbeatActivity")
+      .mockResolvedValue({ status: "ok", data: null });
+
+    const { unmount } = render(
+      <SessionBridgeShell>
+        <div>Workspace</div>
+      </SessionBridgeShell>,
+    );
+
+    act(() => {
+      useSessionStore.getState().setWarningSeconds(15);
+    });
+    expect(screen.getByText(/Session locking in 00:15/i)).toBeInTheDocument();
+
+    // Moving the pointer toward "Lock Now" must not send a heartbeat or collapse the banner.
+    fireEvent.pointerMove(window);
+    expect(heartbeatSpy).not.toHaveBeenCalled();
+    expect(useSessionStore.getState().warningSeconds).toBe(15);
+    expect(screen.getByText(/Session locking in 00:15/i)).toBeInTheDocument();
+
+    unmount();
+
+    // Open modal dialog must suppress Ctrl+B and Ctrl+Shift+P background shortcuts.
+    useUiStore.setState({ sidebarCollapsed: false, privacyMode: false });
+    render(
+      <>
+        <ShortcutHarness />
+        <div role="dialog" aria-label="Test Modal">
+          Modal content
+        </div>
+      </>,
+    );
+
+    fireEvent.keyDown(window, { key: "b", ctrlKey: true });
+    fireEvent.keyDown(window, { key: "P", ctrlKey: true, shiftKey: true });
+    expect(useUiStore.getState().sidebarCollapsed).toBe(false);
+    expect(useUiStore.getState().privacyMode).toBe(false);
   });
 });

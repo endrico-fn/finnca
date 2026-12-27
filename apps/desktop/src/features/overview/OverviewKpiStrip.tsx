@@ -1,21 +1,33 @@
 import { Badge, KpiCard } from "@/components/ui";
-import type { OverviewMetrics_Serialize } from "@/lib/bindings";
+import type { OverviewMetrics_Serialize, TimeRange } from "@/lib/bindings";
 import { formatPercentageValue, getDeltaBadgeTone } from "@/lib/dates";
 import { formatMinorMoney } from "@/lib/format";
 
 export interface OverviewKpiStripProps {
   metrics: OverviewMetrics_Serialize | undefined;
+  timeRange?: TimeRange;
   baseExponent: number;
   baseSymbol: string;
   privacyMode: boolean;
 }
 
+const RANGE_SUBTITLE_PREFIX: Record<TimeRange, string> = {
+  OneMonth: "1-month",
+  ThreeMonths: "3-month",
+  SixMonths: "6-month",
+  YearToDate: "Year-to-date",
+  OneYear: "1-year",
+  All: "All-time",
+};
+
 export function OverviewKpiStrip({
   metrics,
+  timeRange,
   baseExponent,
   baseSymbol,
   privacyMode,
 }: OverviewKpiStripProps) {
+  const periodPrefix = timeRange ? RANGE_SUBTITLE_PREFIX[timeRange] : "Period";
   const netCashflowTone =
     !metrics || privacyMode
       ? "text-ink"
@@ -67,7 +79,7 @@ export function OverviewKpiStrip({
             : "—"
         }
         valueClassName="text-positive"
-        subtitle="Month-to-date income"
+        subtitle={`${periodPrefix} income`}
         badge={
           metrics?.inflowDeltaPct ? (
             <Badge
@@ -91,7 +103,7 @@ export function OverviewKpiStrip({
             : "—"
         }
         valueClassName="text-negative"
-        subtitle="Month-to-date expenses"
+        subtitle={`${periodPrefix} expenses`}
         badge={
           metrics?.outflowDeltaPct ? (
             <Badge

@@ -1,6 +1,6 @@
 import { keepPreviousData, useQuery } from "@tanstack/react-query";
 import { ArrowLeft, Pencil, Plus, Scale, Search, X } from "lucide-react";
-import { Fragment, useCallback, useEffect, useMemo, useState } from "react";
+import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { PageBody, PageFrame, PageHeader, PageToolbar } from "@/components/shell";
 import {
   AccountPathDisplay,
@@ -13,14 +13,14 @@ import {
   KpiCard,
   LoadingState,
   Panel,
+  SegmentedControl,
   TablePagination,
-  Tabs,
-  TabsList,
-  TabsTrigger,
 } from "@/components/ui";
 import { EntryInspectorDrawer } from "@/features/ledger/EntryInspectorDrawer";
-import { LEDGER_QUERY_KEY, vaultSettingsQueryKey } from "@/features/ledger/queryKeys";
+import { LEDGER_QUERY_KEY } from "@/features/ledger/queryKeys";
 import { useDebouncedValue } from "@/hooks/useDebouncedValue";
+import { useVaultSettings } from "@/hooks/useVaultQueries";
+import { expectOk } from "@/lib/api";
 import {
   type AccountingPolicy,
   type AccountRegisterFilter,
@@ -35,7 +35,7 @@ import { useSessionStore } from "@/stores/sessionStore";
 import { useUiStore } from "@/stores/uiStore";
 import { AccountInspectorDrawer } from "./AccountInspectorDrawer";
 import { getAccountTypeMeta } from "./accountMeta";
-import { ACCOUNTS_QUERY_KEY, accountRegisterQueryKey } from "./queryKeys";
+import { ACCOUNTS_QUERY_KEY, accountRegisterQueryKey, RECONCILIATION_QUERY_KEY } from "./queryKeys";
 import { ReconcileStatementModal } from "./ReconcileStatementModal";
 import { RegisterRowsTable, type RegisterViewMode } from "./RegisterRowsTable";
 
@@ -69,6 +69,23 @@ export function AccountRegisterView({ accountId, onBack }: AccountRegisterViewPr
   const [editAccountOpen, setEditAccountOpen] = useState(false);
   const [togglingPostingId, setTogglingPostingId] = useState<string | null>(null);
 
+  const prevAccountIdRef = useRef(accountId);
+  useEffect(() => {
+    if (prevAccountIdRef.current === accountId) {
+      return;
+    }
+    prevAccountIdRef.current = accountId;
+    setSearch("");
+    setReconcileFilter("ALL");
+    setDateFrom("");
+    setDateTo("");
+    setOffset(0);
+    setSelectedPostingId(null);
+    setInspectedEntryId(null);
+    setReconcileOpen(false);
+    setEditAccountOpen(false);
+  }, [accountId]);
+
   useEffect(() => {
     if (!drilldownDateRange) {
       return;
@@ -94,28 +111,12 @@ export function AccountRegisterView({ accountId, onBack }: AccountRegisterViewPr
     [debouncedSearch, dateFrom, dateTo, reconcileFilter, offset],
   );
 
-  const settingsQuery = useQuery({
-    queryKey: vaultSettingsQueryKey(session?.vaultId),
-    enabled: Boolean(session),
-    queryFn: async () => {
-      const result = await commands.getSettings();
-      if (result.status === "error") {
-        throw new Error(formatFinncaError(result.error));
-      }
-      return result.data;
-    },
-  });
+  const settingsQuery = useVaultSettings();
 
   const registerQuery = useQuery({
     queryKey: accountRegisterQueryKey(session?.vaultId, accountId, registerFilter),
     placeholderData: keepPreviousData,
-    queryFn: async () => {
-      const result = await commands.getAccountRegister(accountId, registerFilter);
-      if (result.status === "error") {
-        throw new Error(formatFinncaError(result.error));
-      }
-      return result.data;
-    },
+    queryFn: async () => expectOk(await commands.getAccountRegister(accountId, registerFilter)),
   });
 
   const data = registerQuery.data;
@@ -143,6 +144,7 @@ export function AccountRegisterView({ accountId, onBack }: AccountRegisterViewPr
   const canReconcile = Boolean(
     account &&
       !account.isSystem &&
+      !account.isPlaceholder &&
       account.currencyCode &&
       (account.accountType === "Asset" || account.accountType === "Liability"),
   );
@@ -167,6 +169,7 @@ export function AccountRegisterView({ accountId, onBack }: AccountRegisterViewPr
         await Promise.all([
           queryClient.invalidateQueries({ queryKey: ACCOUNTS_QUERY_KEY }),
           queryClient.invalidateQueries({ queryKey: LEDGER_QUERY_KEY }),
+          queryClient.invalidateQueries({ queryKey: RECONCILIATION_QUERY_KEY }),
         ]);
       } finally {
         setTogglingPostingId(null);
@@ -274,42 +277,31 @@ export function AccountRegisterView({ accountId, onBack }: AccountRegisterViewPr
 
       <PageToolbar innerClassName="flex flex-wrap items-center justify-between gap-2.5">
         <div className="flex flex-wrap items-center gap-2">
-          <Tabs value={viewMode} onValueChange={(value) => setViewMode(value as RegisterViewMode)}>
-            <TabsList variant="segmented" aria-label="Register view mode" className="h-7 p-0.5">
-              <TabsTrigger value="basic" className="h-6 px-2.5 text-label">
-                Basic
-              </TabsTrigger>
-              <TabsTrigger value="auto-split" className="h-6 px-2.5 text-label">
-                Auto-Split
-              </TabsTrigger>
-              <TabsTrigger value="journal" className="h-6 px-2.5 text-label">
-                Journal
-              </TabsTrigger>
-            </TabsList>
-          </Tabs>
+          <SegmentedControl
+            ariaLabel="Register view mode"
+            value={viewMode}
+            onValueChange={setViewMode}
+            options={[
+              { value: "basic", label: "Basic" },
+              { value: "auto-split", label: "Auto-Split" },
+              { value: "journal", label: "Journal" },
+            ]}
+          />
 
-          <Tabs
+          <SegmentedControl
+            ariaLabel="Reconcile state filter"
             value={reconcileFilter}
             onValueChange={(value) => {
-              setReconcileFilter(value as ReconcileFilterValue);
+              setReconcileFilter(value);
               setOffset(0);
             }}
-          >
-            <TabsList variant="segmented" aria-label="Reconcile state filter" className="h-7 p-0.5">
-              <TabsTrigger value="ALL" className="h-6 px-2 text-label">
-                All
-              </TabsTrigger>
-              <TabsTrigger value="Uncleared" className="h-6 px-2 text-label">
-                Uncleared
-              </TabsTrigger>
-              <TabsTrigger value="Cleared" className="h-6 px-2 text-label">
-                Cleared
-              </TabsTrigger>
-              <TabsTrigger value="Reconciled" className="h-6 px-2 text-label">
-                Reconciled
-              </TabsTrigger>
-            </TabsList>
-          </Tabs>
+            options={[
+              { value: "ALL", label: "All" },
+              { value: "Uncleared", label: "Uncleared" },
+              { value: "Cleared", label: "Cleared" },
+              { value: "Reconciled", label: "Reconciled" },
+            ]}
+          />
         </div>
 
         <div className="flex flex-wrap items-center gap-2">

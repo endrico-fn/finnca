@@ -3,6 +3,7 @@ name = "finnca-vault"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
+publish.workspace = true
 
 [lints]
 workspace = true
@@ -13,9 +14,8 @@ test-utils = []
 [dependencies]
 finnca-core = { path = "../finnca-core" }
 argon2.workspace = true
-chrono.workspace = true
+jiff.workspace = true
 csv.workspace = true
-rand.workspace = true
 regex.workspace = true
 rusqlite.workspace = true
 rust_decimal.workspace = true

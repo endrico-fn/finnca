@@ -1,5 +1,5 @@
-import * as DialogPrimitive from "@radix-ui/react-dialog";
 import { X } from "lucide-react";
+import { Dialog as DialogPrimitive } from "radix-ui";
 import type { ComponentPropsWithRef, HTMLAttributes } from "react";
 import { cn } from "@/lib/cn";
 import { Button } from "./Button";
@@ -30,10 +30,10 @@ export function DialogContent({
 }: DialogContentProps) {
   return (
     <DialogPrimitive.Portal>
-      <DialogPrimitive.Overlay className="finnca-overlay fixed inset-0 z-50 bg-backdrop" />
+      <DialogPrimitive.Overlay className="finnca-overlay fixed inset-0 z-[var(--z-modal)] bg-backdrop" />
       <DialogPrimitive.Content
         className={cn(
-          "finnca-dialog fixed inset-0 z-50 m-auto h-fit max-h-[calc(100vh-2rem)] w-[calc(100%-2rem)] overflow-y-auto rounded-xs border border-hairline-strong bg-surface text-ink shadow-modal focus:outline-none",
+          "finnca-dialog fixed inset-0 z-[var(--z-modal)] m-auto h-fit max-h-[calc(100vh-2rem)] w-[calc(100%-2rem)] overflow-y-auto rounded-xs border border-hairline-strong bg-surface text-ink shadow-modal focus:outline-none focus-visible:ring-2 focus-visible:ring-accent",
           DIALOG_SIZE_CLASSES[size],
           className,
         )}

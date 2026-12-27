@@ -54,21 +54,14 @@ export function useGlobalShortcuts(options?: UseGlobalShortcutsOptions): void {
 
       const key = event.key.toLowerCase();
       const hasPrimaryMod = event.ctrlKey || event.metaKey;
+      const isEditable =
+        isEditableKeyboardTarget(event.target) || isEditableKeyboardTarget(document.activeElement);
+      const uiState = useUiStore.getState();
 
       if (hasPrimaryMod && !event.altKey) {
-        if (event.shiftKey && key === "p") {
-          event.preventDefault();
-          disarmChord();
-          useUiStore.getState().togglePrivacyMode();
-          return;
-        }
-        if (!event.shiftKey && key === "k") {
-          event.preventDefault();
-          disarmChord();
-          const uiState = useUiStore.getState();
-          uiState.setCommandPaletteOpen(!uiState.commandPaletteOpen);
-          return;
-        }
+        // Locking is a deliberate security action and stays global even while
+        // typing. Every other shortcut yields to editable fields so native
+        // text editing (Ctrl+K / Ctrl+B / Ctrl+Shift+P) keeps working.
         if (!event.shiftKey && key === "l") {
           event.preventDefault();
           disarmChord();
@@ -79,6 +72,43 @@ export function useGlobalShortcuts(options?: UseGlobalShortcutsOptions): void {
           }
           return;
         }
+
+        if (!event.shiftKey && key === "k") {
+          // Ctrl+K stays available while the palette itself is open so it can
+          // toggle closed, even when focus sits in the palette search field.
+          if (isEditable && !uiState.commandPaletteOpen) {
+            disarmChord();
+            return;
+          }
+          const hasOpenDialog =
+            document.querySelector('[role="dialog"], [role="alertdialog"]') !== null;
+          if (hasOpenDialog && !uiState.commandPaletteOpen) {
+            return;
+          }
+          event.preventDefault();
+          disarmChord();
+          useUiStore.getState().setCommandPaletteOpen(!uiState.commandPaletteOpen);
+          return;
+        }
+
+        if (isEditable) {
+          disarmChord();
+          return;
+        }
+
+        const hasOpenDialog =
+          document.querySelector('[role="dialog"], [role="alertdialog"]') !== null;
+        if (hasOpenDialog) {
+          disarmChord();
+          return;
+        }
+
+        if (event.shiftKey && key === "p") {
+          event.preventDefault();
+          disarmChord();
+          useUiStore.getState().togglePrivacyMode();
+          return;
+        }
         if (!event.shiftKey && key === "b") {
           event.preventDefault();
           disarmChord();
@@ -87,16 +117,16 @@ export function useGlobalShortcuts(options?: UseGlobalShortcutsOptions): void {
         }
       }
 
-      const uiState = useUiStore.getState();
       if (
         hasPrimaryMod ||
         event.altKey ||
         uiState.commandPaletteOpen ||
         uiState.vaultManagerOpen ||
         uiState.entryComposerOpen ||
-        document.querySelector('[role="dialog"]') !== null ||
-        isEditableKeyboardTarget(event.target) ||
-        isEditableKeyboardTarget(document.activeElement)
+        document.querySelector(
+          '[role="dialog"], [role="alertdialog"], [role="listbox"], [role="menu"]',
+        ) !== null ||
+        isEditable
       ) {
         disarmChord();
         return;

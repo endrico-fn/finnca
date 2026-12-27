@@ -1,5 +1,16 @@
 import { Trash2 } from "lucide-react";
-import { AlertBanner, Badge, Button, Panel, PanelBody, PanelHeader } from "@/components/ui";
+import {
+  AlertBanner,
+  Badge,
+  Button,
+  LoadingState,
+  Panel,
+  PanelBody,
+  PanelHeader,
+  Tooltip,
+  TooltipContent,
+  TooltipTrigger,
+} from "@/components/ui";
 import type { FxRateRecord, FxRateType } from "@/lib/bindings";
 import { formatDisplayDate } from "@/lib/dates";
 import { useUiStore } from "@/stores/uiStore";
@@ -42,6 +53,8 @@ export function FxRatesPanel({
           <AlertBanner tone="negative" onRetry={onRetry} className="px-3 py-2">
             {error instanceof Error ? error.message : "Failed to load FX rate snapshots."}
           </AlertBanner>
+        ) : isLoading && fxRates.length === 0 ? (
+          <LoadingState label="Loading FX rate snapshots..." />
         ) : (
           <div className="max-h-[340px] overflow-y-auto">
             <table className="w-full border-collapse text-left text-xs">
@@ -101,12 +114,17 @@ export function FxRatesPanel({
                           <Trash2 className="h-3.5 w-3.5" />
                         </Button>
                       ) : (
-                        <span
-                          title="Transaction-linked rates cannot be deleted"
-                          className="font-mono text-caption text-ink-subtle"
-                        >
-                          Locked
-                        </span>
+                        <Tooltip>
+                          <TooltipTrigger
+                            type="button"
+                            className="inline-block cursor-help rounded-xs font-mono text-caption text-ink-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
+                          >
+                            Locked
+                          </TooltipTrigger>
+                          <TooltipContent>
+                            Transaction-linked rates cannot be deleted
+                          </TooltipContent>
+                        </Tooltip>
                       )}
                     </td>
                   </tr>

@@ -1,5 +1,6 @@
 import { Keyboard } from "lucide-react";
 import { Panel, PanelBody, PanelHeader } from "@/components/ui";
+import { platformShortcutKeys } from "@/lib/platform";
 
 interface ShortcutItem {
   keys: string[];
@@ -60,7 +61,7 @@ export function KeyboardShortcutsPanel() {
             <span>Keyboard Shortcuts</span>
           </span>
         }
-        description="Keyboard-first workspace navigation and rapid ledger entry bindings (use Cmd instead of Ctrl on macOS)."
+        description="Keyboard-first workspace navigation and rapid ledger entry bindings."
       />
       <PanelBody className="space-y-[var(--space-section-gap)]">
         {SHORTCUT_GROUPS.map((section) => (
@@ -81,13 +82,18 @@ export function KeyboardShortcutsPanel() {
                     </span>
                   </div>
                   <span className="inline-flex shrink-0 items-center gap-1">
-                    {item.keys.map((keyLabel, idx) => (
+                    {platformShortcutKeys(item.keys).map((keyLabel, idx) => (
                       <span
                         key={`${item.action}-${keyLabel}`}
                         className="inline-flex items-center gap-1"
                       >
-                        {idx > 0 && (
-                          <span className="font-mono text-caption text-ink-subtle">+</span>
+                        {idx > 0 && item.context !== "Chord" && (
+                          <span
+                            aria-hidden="true"
+                            className="font-mono text-caption text-ink-subtle"
+                          >
+                            +
+                          </span>
                         )}
                         <kbd className="inline-flex h-5 min-w-5 items-center justify-center rounded-xs border border-hairline-strong bg-surface px-1.5 font-mono text-caption leading-none text-ink">
                           {keyLabel}

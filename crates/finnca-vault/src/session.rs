@@ -148,6 +148,29 @@ impl Drop for SessionWatchdog {
     }
 }
 
+fn evaluate_wake_lock_cause(
+    marks: ActivityMarks,
+    prev_tick_mono: Instant,
+    prev_tick_wall: SystemTime,
+    timeout: Duration,
+    lock_on_suspend: bool,
+) -> (Instant, SystemTime, Option<WatchdogLockCause>) {
+    let now_mono = Instant::now();
+    let now_wall = SystemTime::now();
+    let mono_elapsed = now_mono.saturating_duration_since(marks.mono);
+    let wall_elapsed = now_wall
+        .duration_since(marks.wall)
+        .unwrap_or(Duration::ZERO);
+    let tick_mono = now_mono.saturating_duration_since(prev_tick_mono);
+    let tick_wall = now_wall
+        .duration_since(prev_tick_wall)
+        .unwrap_or(Duration::ZERO);
+    let drift = tick_wall.saturating_sub(tick_mono);
+    let cause =
+        evaluate_elapsed_lock_cause(timeout, lock_on_suspend, mono_elapsed, wall_elapsed, drift);
+    (now_mono, now_wall, cause)
+}
+
 #[allow(clippy::too_many_arguments)]
 fn spawn_watchdog_loop<W, L>(
     initial: ActivityMarks,
@@ -245,9 +268,23 @@ where
                     if changed.is_err() {
                         break;
                     }
+                    let (wake_mono, wake_wall, cause) = evaluate_wake_lock_cause(
+                        marks,
+                        prev_tick_mono,
+                        prev_tick_wall,
+                        timeout,
+                        lock_on_suspend,
+                    );
+                    if let Some(cause) = cause {
+                        if !task_cancel.load(Ordering::SeqCst) {
+                            on_lock(cause);
+                        }
+                        break;
+                    }
+
                     last_warned_sec = None;
-                    prev_tick_mono = Instant::now();
-                    prev_tick_wall = SystemTime::now();
+                    prev_tick_mono = wake_mono;
+                    prev_tick_wall = wake_wall;
                 }
                 () = tokio::time::sleep_until(sleep_target) => {}
             }
@@ -261,9 +298,15 @@ fn remaining_seconds_ceil(remaining: Duration) -> u32 {
 
 #[cfg(test)]
 mod tests {
-    use std::time::Duration;
+    use std::sync::{Arc, Mutex};
+    use std::time::{Duration, SystemTime};
 
-    use super::{WatchdogLockCause, evaluate_elapsed_lock_cause};
+    use tokio::time::Instant;
+
+    use super::{
+        ActivityMarks, SessionWatchdog, WatchdogLockCause, evaluate_elapsed_lock_cause,
+        evaluate_wake_lock_cause,
+    };
 
     #[test]
     fn evaluate_elapsed_lock_cause_detects_suspend_drift_and_timeout() {
@@ -297,5 +340,55 @@ mod tests {
             ),
             None
         );
+    }
+
+    #[test]
+    fn evaluate_wake_lock_cause_detects_suspend_before_heartbeat_resets_marks() {
+        let now_mono = Instant::now();
+        let past_wall = SystemTime::now()
+            .checked_sub(Duration::from_secs(30))
+            .unwrap_or(SystemTime::UNIX_EPOCH);
+        let marks = ActivityMarks {
+            mono: now_mono,
+            wall: past_wall,
+        };
+        let (_, _, cause) =
+            evaluate_wake_lock_cause(marks, now_mono, past_wall, Duration::from_mins(15), true);
+        assert_eq!(cause, Some(WatchdogLockCause::SystemSuspend));
+    }
+
+    #[tokio::test]
+    async fn watchdog_locks_on_timeout_and_resets_when_active_within_timeout()
+    -> Result<(), Box<dyn std::error::Error>> {
+        let locked_causes: Arc<Mutex<Vec<WatchdogLockCause>>> = Arc::new(Mutex::new(Vec::new()));
+        let causes_cb = Arc::clone(&locked_causes);
+        let mut watchdog = SessionWatchdog::new();
+        watchdog.start(
+            Duration::from_millis(80),
+            Duration::from_millis(30),
+            true,
+            |_| {},
+            move |cause| {
+                if let Ok(mut guard) = causes_cb.lock() {
+                    guard.push(cause);
+                }
+            },
+        );
+        tokio::time::sleep(Duration::from_millis(40)).await;
+        watchdog.heartbeat();
+        tokio::time::sleep(Duration::from_millis(40)).await;
+        assert!(
+            locked_causes
+                .lock()
+                .map_err(|_| "lock poisoned")?
+                .is_empty()
+        );
+        tokio::time::sleep(Duration::from_millis(120)).await;
+        assert_eq!(
+            *locked_causes.lock().map_err(|_| "lock poisoned")?,
+            vec![WatchdogLockCause::Timeout]
+        );
+        watchdog.stop();
+        Ok(())
     }
 }

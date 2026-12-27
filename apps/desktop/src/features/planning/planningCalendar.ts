@@ -1,5 +1,5 @@
 import type { BudgetPeriod, RecurrenceFrequency, ScheduledEntryItem } from "@/lib/bindings";
-import { parsePositiveDecimalToMinorBigInt } from "@/lib/money";
+import { parsePositiveExpressionToMinorBigInt } from "@/lib/expression";
 
 export interface CalendarOccurrence {
   schedule: ScheduledEntryItem;
@@ -199,7 +199,7 @@ export function buildMonthCalendarModel(
 
     const currencyCode = schedule.template.currencyCode ?? baseCurrency;
     const exponent = currencyExponentLookup(currencyCode);
-    const amountMinor = parsePositiveDecimalToMinorBigInt(
+    const amountMinor = parsePositiveExpressionToMinorBigInt(
       schedule.template.amountExpression,
       exponent,
     );
@@ -207,7 +207,7 @@ export function buildMonthCalendarModel(
     let cursor = schedule.nextDueDate;
     let steps = 0;
 
-    while (cursor <= monthEnd && steps < 96) {
+    while (cursor <= monthEnd && steps < 4_000) {
       if (schedule.endDate && cursor > schedule.endDate) {
         break;
       }

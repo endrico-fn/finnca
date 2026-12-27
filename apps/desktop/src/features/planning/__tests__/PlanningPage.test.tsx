@@ -356,8 +356,8 @@ describe("PlanningPage Budgets & Scheduled Workbench", () => {
 
     renderPlanningPage();
 
-    expect(await screen.findByTitle("Expenses:Living")).toBeInTheDocument();
-    expect(screen.getByTitle("Expenses:Operations:Cloud")).toBeInTheDocument();
+    expect(await screen.findByLabelText("Expenses:Living")).toBeInTheDocument();
+    expect(screen.getByLabelText("Expenses:Operations:Cloud")).toBeInTheDocument();
     expect(screen.getByText("Rollover +$50.00")).toBeInTheDocument();
     expect(screen.getByText("$440.00")).toBeInTheDocument();
     expect(screen.getByText("$110.00")).toBeInTheDocument();
@@ -472,7 +472,7 @@ describe("PlanningPage Budgets & Scheduled Workbench", () => {
     await user.click(screen.getByRole("button", { name: /New Schedule/i }));
     const dialog = await screen.findByRole("dialog");
 
-    await user.click(within(dialog).getByRole("tab", { name: "Income" }));
+    await user.click(within(dialog).getByRole("button", { name: "Income" }));
     await user.click(within(dialog).getByRole("button", { name: /Scheduled From Account/i }));
     await user.click(await screen.findByRole("option", { name: /Income.*Salary.*Primary/i }));
     await user.click(within(dialog).getByRole("button", { name: /Scheduled To Account/i }));
@@ -482,7 +482,7 @@ describe("PlanningPage Budgets & Scheduled Workbench", () => {
     expect(currencyCombo).toBeDisabled();
     expect(currencyCombo).toHaveTextContent("EUR");
 
-    await user.click(within(dialog).getByRole("tab", { name: "Transfer" }));
+    await user.click(within(dialog).getByRole("button", { name: "Transfer" }));
     await user.click(within(dialog).getByRole("button", { name: /Scheduled From Account/i }));
     await user.click(await screen.findByRole("option", { name: /Assets.*Bank.*Mercury/i }));
 

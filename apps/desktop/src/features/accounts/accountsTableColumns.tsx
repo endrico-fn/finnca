@@ -234,7 +234,6 @@ export function buildAccountsColumns(
                 variant="icon"
                 size="xs"
                 aria-label={`Add subaccount under ${account.path}`}
-                title="Add Subaccount"
                 onClick={(event) => {
                   event.stopPropagation();
                   onCreateSubaccount?.(account);
@@ -248,7 +247,6 @@ export function buildAccountsColumns(
               variant="icon"
               size="xs"
               aria-label={`Edit account ${account.path}`}
-              title="Edit Account"
               onClick={(event) => {
                 event.stopPropagation();
                 onEditAccount?.(account);

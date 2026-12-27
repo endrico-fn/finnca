@@ -4,14 +4,17 @@ mod common;
 
 use std::fs;
 
-use finnca_core::{FinncaError, FxRateType, QuickEntryKind, ReconcileState, StarterTemplate};
+use finnca_core::{
+    FinncaError, FxRateType, JournalStatus, QuickEntryKind, ReconcileState, StarterTemplate,
+};
 use finnca_vault::{
     AccountFilter, AccountRegisterFilter, AccountingPolicy, BudgetPeriod,
-    CompleteReconciliationInput, CreateAccountInput, CreateQuickEntryInput, CreateVaultInput,
-    CsvColumnMapping, ExecuteImportInput, ExportFormat, ImportFormat, LedgerQueryFilter,
-    RecordFxRateInput, RecurrenceFrequency, RuleMatchField, ScheduledEntryTemplate, SplitLineInput,
-    TimeRange, UpdateAccountInput, UpdateEntryInput, UpsertBudgetInput, UpsertRuleInput,
-    UpsertScheduledInput, VaultManager,
+    CompleteReconciliationInput, CreateAccountInput, CreateQuickEntryInput, CreateSplitEntryInput,
+    CreateVaultInput, CsvColumnMapping, ExecuteImportInput, ExportFormat, ImportFormat,
+    LedgerQueryFilter, PreviewImportInput, RecordFxRateInput, RecurrenceFrequency,
+    ReverseEntryInput, RuleMatchField, ScheduledEntryTemplate, SplitLineInput, TimeRange,
+    UpdateAccountInput, UpdateEntryInput, UpsertBudgetInput, UpsertRuleInput, UpsertScheduledInput,
+    VaultManager,
 };
 use tempfile::tempdir;
 
@@ -339,6 +342,7 @@ fn import_csv_dmy_comma_decimals_intrafile_dedupe_and_ofx_fitid()
                 delimiter: Some(";".to_string()),
                 date_format: Some("DD/MM/YYYY".to_string()),
                 decimal_separator: Some(",".to_string()),
+                auto_detect_columns: false,
             }),
             skip_duplicates: true,
             apply_rules: false,
@@ -1068,5 +1072,636 @@ fn stage2b_register_window_tags_payees_bulk_telemetry_audit_export_and_multi_pnl
         rate_type: FxRateType::Spot,
         observed_at: "2026-02-01".to_string(),
     })?;
+    Ok(())
+}
+
+#[test]
+fn p0_p1_regressions_fx_valuation_storno_cta_budgets_subtree_cashflow_and_runway()
+-> Result<(), Box<dyn std::error::Error>> {
+    let (_dir, mut manager, _vault_id) = setup_standard_vault("USD")?;
+    manager.set_currency_active("EUR", true)?;
+
+    let usd_cash = find_account_id(&manager, "Assets:Cash")?;
+    let credit_card = find_account_id(&manager, "Liabilities:Credit-Card")?;
+    let expense_food = find_account_id(&manager, "Expenses:Food")?;
+    let eur_bank = manager.create_account(CreateAccountInput {
+        path: "Assets:Bank:EUR".to_string(),
+        currency_code: Some("EUR".to_string()),
+        description: "EUR bank".to_string(),
+        opening_balance_expression: None,
+        opening_balance_date: None,
+        opening_balance_currency: None,
+        is_placeholder: false,
+        cash_flow_activity: None,
+        is_cash_equivalent: None,
+    })?;
+
+    // 1. Draft FX valuation must see its own Executed FX rate even with NO prior manual spot rate!
+    let fx_transfer = manager.create_quick_entry(CreateQuickEntryInput {
+        kind: QuickEntryKind::Transfer,
+        entry_date: "2026-01-05".to_string(),
+        description: "Fund EUR account".to_string(),
+        payee: "FX Desk".to_string(),
+        from_account_id: usd_cash.clone(),
+        to_account_id: eur_bank.id.clone(),
+        amount_expression: "100.00".to_string(),
+        currency_code: None,
+        target_amount_expression: Some("80.00".to_string()),
+        fx_rate_decimal: None,
+        tags: vec!["fx-wire".to_string()],
+        save_as_draft: false,
+        reference_no: None,
+        idempotency_key: None,
+    })?;
+    let eur_base_snap: (Option<i64>, Option<String>) = manager
+        .active_connection()?
+        .conn()
+        .query_row(
+            "SELECT base_amount_minor, fx_rate_type FROM postings WHERE entry_id = ?1 AND account_id = ?2",
+            rusqlite::params![fx_transfer.id, eur_bank.id],
+            |row| Ok((row.get(0)?, row.get(1)?)),
+        )?;
+    assert_eq!(eur_base_snap.0, Some(10_000));
+    assert_eq!(eur_base_snap.1.as_deref(), Some("Executed"));
+
+    // Income statement filtered by USD must NOT show raw Trading:FX:USD legs as revenue.
+    let pnl_usd = manager.get_income_statement_filtered(
+        "2026-01-01",
+        "2026-01-31",
+        false,
+        None,
+        Some("USD"),
+    )?;
+    assert_eq!(pnl_usd.total_income_minor, 0);
+    assert_eq!(pnl_usd.income_lines.len(), 0);
+
+    // 2. Multi-currency storno reversal must mirror historical base valuation AND copy tags!
+    manager.record_fx_rate(&RecordFxRateInput {
+        from_currency: "EUR".to_string(),
+        to_currency: "USD".to_string(),
+        rate_decimal: "1.10".to_string(),
+        rate_type: FxRateType::Spot,
+        observed_at: "2026-01-10".to_string(),
+    })?;
+    let eur_expense = manager.create_quick_entry(CreateQuickEntryInput {
+        kind: QuickEntryKind::Expense,
+        entry_date: "2026-01-10".to_string(),
+        description: "Conference Dinner".to_string(),
+        payee: "Bistro".to_string(),
+        from_account_id: eur_bank.id.clone(),
+        to_account_id: expense_food.clone(),
+        amount_expression: "50.00".to_string(),
+        currency_code: None,
+        target_amount_expression: None,
+        fx_rate_decimal: None,
+        tags: vec!["travel".to_string()],
+        save_as_draft: false,
+        reference_no: None,
+        idempotency_key: None,
+    })?;
+    manager.record_fx_rate(&RecordFxRateInput {
+        from_currency: "EUR".to_string(),
+        to_currency: "USD".to_string(),
+        rate_decimal: "1.40".to_string(),
+        rate_type: FxRateType::Spot,
+        observed_at: "2026-01-20".to_string(),
+    })?;
+    let reversal = manager.reverse_entry(ReverseEntryInput {
+        entry_id: eur_expense.id.clone(),
+        reversal_date: "2026-01-20".to_string(),
+        description: Some("Duplicate charge".to_string()),
+    })?;
+    assert_eq!(reversal.tags.len(), 1);
+    assert_eq!(reversal.tags[0].name, "travel");
+
+    let pnl_travel = manager.get_income_statement_filtered(
+        "2026-01-01",
+        "2026-01-31",
+        false,
+        Some("travel"),
+        None,
+    )?;
+    assert_eq!(pnl_travel.total_expense_minor, 0);
+    assert_eq!(pnl_travel.net_income_minor, 0);
+
+    // 3. Balance Sheet CTA stays balanced even with multiple foreign-currency postings causing closing rounding drift.
+    manager.record_fx_rate(&RecordFxRateInput {
+        from_currency: "EUR".to_string(),
+        to_currency: "USD".to_string(),
+        rate_decimal: "1.113".to_string(),
+        rate_type: FxRateType::Closing,
+        observed_at: "2026-01-31".to_string(),
+    })?;
+    for day in ["2026-01-11", "2026-01-12", "2026-01-13"] {
+        manager.create_quick_entry(CreateQuickEntryInput {
+            kind: QuickEntryKind::Expense,
+            entry_date: day.to_string(),
+            description: "Coffee".to_string(),
+            payee: "Cafe".to_string(),
+            from_account_id: eur_bank.id.clone(),
+            to_account_id: expense_food.clone(),
+            amount_expression: "1.01".to_string(),
+            currency_code: None,
+            target_amount_expression: None,
+            fx_rate_decimal: None,
+            tags: Vec::new(),
+            save_as_draft: false,
+            reference_no: None,
+            idempotency_key: None,
+        })?;
+    }
+    let bs = manager.get_balance_sheet("2026-01-31")?;
+    assert!(
+        bs.equation_balanced,
+        "Balance Sheet must remain balanced across multi-posting FX closing rounding (assets={}, L+E={})",
+        bs.total_assets_minor, bs.total_liabilities_and_equity_minor
+    );
+
+    // 4. Cash Flow mixed split ($400 Cash + $600 Credit Card -> $1,000 Expense) must NOT fabricate $600 cash inflow!
+    let laptop_entry = manager.create_split_entry(CreateSplitEntryInput {
+        entry_date: "2026-02-05".to_string(),
+        description: "Laptop mixed payment".to_string(),
+        payee: "TechStore".to_string(),
+        reference_no: None,
+        tags: vec!["hardware".to_string()],
+        save_as_draft: false,
+        idempotency_key: None,
+        lines: vec![
+            SplitLineInput {
+                account_id: expense_food.clone(),
+                currency_code: "USD".to_string(),
+                debit_expression: Some("1000.00".to_string()),
+                credit_expression: None,
+                memo: "Laptop".to_string(),
+            },
+            SplitLineInput {
+                account_id: usd_cash.clone(),
+                currency_code: "USD".to_string(),
+                debit_expression: None,
+                credit_expression: Some("400.00".to_string()),
+                memo: "Cash portion".to_string(),
+            },
+            SplitLineInput {
+                account_id: credit_card,
+                currency_code: "USD".to_string(),
+                debit_expression: None,
+                credit_expression: Some("600.00".to_string()),
+                memo: "Card portion".to_string(),
+            },
+        ],
+    })?;
+    assert_eq!(laptop_entry.status, JournalStatus::Posted);
+
+    let cf = manager.get_cash_flow_statement("2026-02-01", "2026-02-28")?;
+    assert_eq!(cf.total_inflow_minor, 0);
+    assert_eq!(cf.total_outflow_minor, 40_000);
+    assert_eq!(cf.net_cash_change_minor, -40_000);
+
+    // 5. Visual Analytics filtered by expense tag preserves actual liquid assets runway.
+    let salary_id = find_account_id(&manager, "Income:Salary")?;
+    manager.create_quick_entry(CreateQuickEntryInput {
+        kind: QuickEntryKind::Income,
+        entry_date: "2026-02-01".to_string(),
+        description: "Paycheck".to_string(),
+        payee: "Employer".to_string(),
+        from_account_id: salary_id,
+        to_account_id: usd_cash,
+        amount_expression: "5000.00".to_string(),
+        currency_code: None,
+        target_amount_expression: None,
+        fx_rate_decimal: None,
+        tags: Vec::new(),
+        save_as_draft: false,
+        reference_no: None,
+        idempotency_key: None,
+    })?;
+    let analytics_tagged = manager.get_visual_analytics_filtered(
+        "2026-02-01",
+        "2026-02-28",
+        Some("hardware"),
+        None,
+    )?;
+    assert!(
+        analytics_tagged.liquid_assets_minor > 400_000,
+        "liquid assets must not collapse to 0 when filtering by expense tag"
+    );
+    assert!(analytics_tagged.runway_months.is_some());
+
+    // 6. Budget persists `created_at` and respects explicit historical `start_date`.
+    let budget = manager.upsert_budget(UpsertBudgetInput {
+        id: None,
+        account_path_prefix: "Expenses:Food".to_string(),
+        currency_code: "USD".to_string(),
+        limit_expression: "200.00".to_string(),
+        period_type: BudgetPeriod::Monthly,
+        rollover: true,
+        is_active: true,
+        start_date: Some("2026-01-01".to_string()),
+    })?;
+    let stored_created_at: Option<String> = manager.active_connection()?.conn().query_row(
+        "SELECT created_at FROM budgets WHERE id = ?1",
+        rusqlite::params![budget.id],
+        |row| row.get(0),
+    )?;
+    assert!(
+        stored_created_at.as_deref().is_some_and(|s| !s.is_empty()),
+        "budgets.created_at must be persisted on insert"
+    );
+    let feb_budgets = manager.list_budgets(Some("2026-02-15"))?;
+    let feb_food = feb_budgets
+        .iter()
+        .find(|b| b.id == budget.id)
+        .ok_or("missing food budget")?;
+    assert!(
+        feb_food.rollover_carry_minor > 0,
+        "explicit historical start_date must allow January unused budget to roll into February"
+    );
+
+    // 7. Subtree rename into descendant path (`Assets:Bank` -> `Assets:Bank:EUR`) must succeed without UNIQUE crash.
+    let parent_bank = manager.create_account(CreateAccountInput {
+        path: "Assets:Bank".to_string(),
+        currency_code: None,
+        description: "Bank group".to_string(),
+        opening_balance_expression: None,
+        opening_balance_date: None,
+        opening_balance_currency: None,
+        is_placeholder: true,
+        cash_flow_activity: None,
+        is_cash_equivalent: None,
+    })?;
+    let renamed_parent = manager.update_account(UpdateAccountInput {
+        id: parent_bank.id.clone(),
+        path: "Assets:Bank:EUR".to_string(),
+        description: "Nested EUR group".to_string(),
+        is_placeholder: Some(true),
+        currency_code: None,
+        cash_flow_activity: None,
+        is_cash_equivalent: None,
+        cascade_children: true,
+    })?;
+    assert_eq!(renamed_parent.path, "Assets:Bank:EUR");
+    let updated_child = manager.get_account_detail(&eur_bank.id, 1)?;
+    assert_eq!(updated_child.account.path, "Assets:Bank:EUR:EUR");
+
+    Ok(())
+}
+
+#[test]
+fn review_regressions_cashflow_fx_budgets_utf8_cascade_and_scheduled_anchor()
+-> Result<(), Box<dyn std::error::Error>> {
+    let (_dir, mut manager, _vid) = setup_standard_vault("USD")?;
+
+    manager.set_currency_active("EUR", true)?;
+    manager.set_currency_active("JPY", true)?;
+    let eur_bank = manager.create_account(CreateAccountInput {
+        path: "Assets:Bank:Euro".to_string(),
+        currency_code: Some("EUR".to_string()),
+        description: "EUR checking".to_string(),
+        opening_balance_expression: None,
+        opening_balance_date: None,
+        opening_balance_currency: None,
+        is_placeholder: false,
+        cash_flow_activity: None,
+        is_cash_equivalent: Some(true),
+    })?;
+    let cafe_parent = manager.create_account(CreateAccountInput {
+        path: "Expenses:Café".to_string(),
+        currency_code: None,
+        description: "Non-ASCII parent".to_string(),
+        opening_balance_expression: None,
+        opening_balance_date: None,
+        opening_balance_currency: None,
+        is_placeholder: true,
+        cash_flow_activity: None,
+        is_cash_equivalent: None,
+    })?;
+    let cafe_beans = manager.create_account(CreateAccountInput {
+        path: "Expenses:Café:Beans".to_string(),
+        currency_code: None,
+        description: "Coffee beans".to_string(),
+        opening_balance_expression: None,
+        opening_balance_date: None,
+        opening_balance_currency: None,
+        is_placeholder: false,
+        cash_flow_activity: None,
+        is_cash_equivalent: None,
+    })?;
+    let usd_bank_id = find_account_id(&manager, "Assets:Cash")?;
+
+    // Record a diverging Average EUR/USD rate (2.00) alongside a Spot rate (1.10) on 2026-02-05.
+    manager.record_fx_rate(&RecordFxRateInput {
+        from_currency: "EUR".to_string(),
+        to_currency: "USD".to_string(),
+        rate_decimal: "2.00".to_string(),
+        observed_at: "2026-02-05".to_string(),
+        rate_type: FxRateType::Average,
+    })?;
+    manager.record_fx_rate(&RecordFxRateInput {
+        from_currency: "EUR".to_string(),
+        to_currency: "USD".to_string(),
+        rate_decimal: "1.10".to_string(),
+        observed_at: "2026-02-05".to_string(),
+        rate_type: FxRateType::Spot,
+    })?;
+
+    // Post a 100 EUR expense on 2026-02-05 (persists historical Spot base_amount_minor = $110.00).
+    manager.create_quick_entry(CreateQuickEntryInput {
+        kind: QuickEntryKind::Expense,
+        entry_date: "2026-02-05".to_string(),
+        description: "EUR roast".to_string(),
+        payee: "Roaster".to_string(),
+        from_account_id: eur_bank.id.clone(),
+        to_account_id: cafe_beans.id.clone(),
+        amount_expression: "100.00".to_string(),
+        currency_code: Some("EUR".to_string()),
+        target_amount_expression: None,
+        fx_rate_decimal: None,
+        tags: Vec::new(),
+        reference_no: None,
+        save_as_draft: false,
+        idempotency_key: None,
+    })?;
+
+    // 1. CashflowSeries must match OverviewMetrics & IncomeStatement using historical valuation ($110.00), NOT Average ($200.00).
+    let overview =
+        manager.get_overview_metrics_for_range(TimeRange::OneMonth, Some("2026-02-20"))?;
+    let series = manager.get_cashflow_series(TimeRange::ThreeMonths, Some("2026-02-20"))?;
+    let feb_point = series
+        .points
+        .iter()
+        .find(|pt| pt.period == "2026-02")
+        .ok_or("missing 2026-02 cashflow point")?;
+    assert_eq!(overview.period_outflow_minor, 11_000);
+    assert_eq!(feb_point.outflow_minor, 11_000);
+
+    // 2. Non-ASCII UTF-8 account rename must cascade cleanly onto descendant budgets,
+    //    and base-currency budgets must honor persisted historical FX valuations ($110.00).
+    let beans_budget = manager.upsert_budget(UpsertBudgetInput {
+        id: None,
+        account_path_prefix: "Expenses:Café:Beans".to_string(),
+        currency_code: "USD".to_string(),
+        limit_expression: "200.00".to_string(),
+        period_type: BudgetPeriod::Monthly,
+        rollover: false,
+        is_active: true,
+        start_date: Some("2026-02-01".to_string()),
+    })?;
+    let feb_before = manager.list_budgets(Some("2026-02-20"))?;
+    let feb_beans_before = feb_before
+        .iter()
+        .find(|b| b.id == beans_budget.id)
+        .ok_or("missing beans budget before rename")?;
+    assert_eq!(feb_beans_before.spent_minor, 11_000);
+
+    manager.update_account(UpdateAccountInput {
+        id: cafe_parent.id,
+        path: "Expenses:Coffee".to_string(),
+        description: "Renamed ASCII parent".to_string(),
+        is_placeholder: Some(true),
+        currency_code: None,
+        cash_flow_activity: None,
+        is_cash_equivalent: None,
+        cascade_children: true,
+    })?;
+    let budgets_after_rename = manager.list_budgets(Some("2026-02-20"))?;
+    let updated_budget = budgets_after_rename
+        .iter()
+        .find(|b| b.id == beans_budget.id)
+        .ok_or("missing cascaded budget")?;
+    assert_eq!(updated_budget.account_path_prefix, "Expenses:Coffee:Beans");
+    assert_eq!(updated_budget.spent_minor, 11_000);
+
+    // 3. Trading:FX foreign leg with no FX rate to USD must NOT pollute IncomeStatement.missing_fx_currencies.
+    manager.set_currency_active("GBP", true)?;
+    let gbp_bank = manager.create_account(CreateAccountInput {
+        path: "Assets:Bank:Pound".to_string(),
+        currency_code: Some("GBP".to_string()),
+        description: "GBP cash".to_string(),
+        opening_balance_expression: None,
+        opening_balance_date: None,
+        opening_balance_currency: None,
+        is_placeholder: false,
+        cash_flow_activity: None,
+        is_cash_equivalent: Some(true),
+    })?;
+    let jpy_bank = manager.create_account(CreateAccountInput {
+        path: "Assets:Bank:Yen".to_string(),
+        currency_code: Some("JPY".to_string()),
+        description: "JPY cash".to_string(),
+        opening_balance_expression: None,
+        opening_balance_date: None,
+        opening_balance_currency: None,
+        is_placeholder: false,
+        cash_flow_activity: None,
+        is_cash_equivalent: Some(true),
+    })?;
+    manager.create_quick_entry(CreateQuickEntryInput {
+        kind: QuickEntryKind::Transfer,
+        entry_date: "2026-02-10".to_string(),
+        description: "GBP to JPY cross transfer".to_string(),
+        payee: "FX Desk".to_string(),
+        from_account_id: gbp_bank.id,
+        to_account_id: jpy_bank.id,
+        amount_expression: "10.00".to_string(),
+        currency_code: Some("GBP".to_string()),
+        target_amount_expression: Some("1900".to_string()),
+        fx_rate_decimal: None,
+        tags: Vec::new(),
+        reference_no: None,
+        save_as_draft: false,
+        idempotency_key: None,
+    })?;
+    let pnl = manager.get_income_statement("2026-02-01", "2026-02-28", false)?;
+    assert!(
+        !pnl.missing_fx_currencies.contains(&"JPY".to_string())
+            && !pnl.missing_fx_currencies.contains(&"GBP".to_string()),
+        "Trading:FX legs without base FX path must not pollute IncomeStatement missing_fx_currencies"
+    );
+
+    // 4. run_auto_post_due_scheduled must deduplicate repeated identical failure audit logs across unlocks.
+    let mut strict_settings = manager.get_settings()?;
+    strict_settings.accounting_policy = AccountingPolicy::StrictAudit;
+    strict_settings.lock_before_date = Some("2026-05-01".to_string());
+    manager.update_settings(strict_settings)?;
+
+    let failing_sched = manager.upsert_scheduled(UpsertScheduledInput {
+        id: None,
+        title: "Locked Auto-Post".to_string(),
+        frequency: RecurrenceFrequency::Monthly,
+        next_due_date: "2026-04-01".to_string(),
+        template: ScheduledEntryTemplate {
+            kind: QuickEntryKind::Expense,
+            description: "Locked".to_string(),
+            payee: "Vendor".to_string(),
+            from_account_id: usd_bank_id,
+            to_account_id: cafe_beans.id,
+            amount_expression: "5.00".to_string(),
+            currency_code: Some("USD".to_string()),
+            tags: Vec::new(),
+        },
+        auto_post: true,
+        is_active: true,
+        anchor_day: None,
+        end_date: None,
+    })?;
+    let _ = manager.run_auto_post_due_scheduled(Some("2026-05-10"))?;
+    let _ = manager.run_auto_post_due_scheduled(Some("2026-05-10"))?;
+    let _ = manager.run_auto_post_due_scheduled(Some("2026-05-10"))?;
+    let failure_audit_count: i64 = manager.active_connection()?.conn().query_row(
+        "SELECT COUNT(*) FROM audit_log WHERE action = 'scheduled.post_failed' AND entity_id = ?1",
+        rusqlite::params![failing_sched.id],
+        |row| row.get(0),
+    )?;
+    assert_eq!(
+        failure_audit_count, 1,
+        "repeated identical auto-post failures must not spam audit_log on every unlock"
+    );
+
+    Ok(())
+}
+
+#[test]
+fn phase3_cached_books_balanced_beancount_self_contained_and_csv_autodetect_options()
+-> Result<(), Box<dyn std::error::Error>> {
+    let (dir, mut manager, _vid) = setup_standard_vault("USD")?;
+    let cash_id = find_account_id(&manager, "Assets:Cash")?;
+    let food_id = find_account_id(&manager, "Expenses:Food")?;
+    let salary_id = find_account_id(&manager, "Income:Salary")?;
+
+    // 1. Beancount execute_import works with empty source/fallback accounts (self-contained journal).
+    let bean_path = dir.path().join("self_contained.beancount");
+    fs::write(
+        &bean_path,
+        concat!(
+            "2026-01-01 open Assets:Bank:Checking USD\n",
+            "2026-01-01 open Expenses:Cloud USD\n",
+            "2026-03-05 * \"Hetzner\" \"Monthly VPS\"\n",
+            "  Assets:Bank:Checking  -25.00 USD\n",
+            "  Expenses:Cloud  25.00 USD\n",
+        ),
+    )?;
+    let bean_summary = manager.execute_import(
+        &ExecuteImportInput {
+            format: ImportFormat::Beancount,
+            file_path: bean_path.to_string_lossy().into_owned(),
+            source_account_id: String::new(),
+            fallback_expense_account_id: String::new(),
+            fallback_income_account_id: String::new(),
+            csv_mapping: None,
+            skip_duplicates: true,
+            apply_rules: false,
+        },
+        |_| {},
+    )?;
+    assert_eq!(bean_summary.imported, 1);
+
+    // CSV execute_import still rejects missing source account.
+    let csv_path = dir.path().join("eu_swapped.csv");
+    fs::write(
+        &csv_path,
+        "Amount;Memo;Merchant;Posted\n-1.234,56;Groceries;Aldi;25/03/2026\n",
+    )?;
+    let csv_missing_source = manager.execute_import(
+        &ExecuteImportInput {
+            format: ImportFormat::Csv,
+            file_path: csv_path.to_string_lossy().into_owned(),
+            source_account_id: String::new(),
+            fallback_expense_account_id: food_id.clone(),
+            fallback_income_account_id: salary_id.clone(),
+            csv_mapping: None,
+            skip_duplicates: true,
+            apply_rules: false,
+        },
+        |_| {},
+    );
+    assert!(matches!(
+        csv_missing_source,
+        Err(FinncaError::AccountNotFound { .. })
+    ));
+
+    // 2. CSV auto_detect_columns preserves explicit delimiter, date_format, and decimal_separator.
+    let auto_eu_mapping = CsvColumnMapping {
+        date_col: 0,
+        description_col: 1,
+        payee_col: None,
+        amount_col: 2,
+        currency_col: None,
+        has_header: true,
+        delimiter: Some(";".to_string()),
+        date_format: Some("DD/MM/YYYY".to_string()),
+        decimal_separator: Some(",".to_string()),
+        auto_detect_columns: true,
+    };
+    let preview = manager.preview_import(&PreviewImportInput {
+        format: ImportFormat::Csv,
+        file_path: csv_path.to_string_lossy().into_owned(),
+        source_account_id: Some(cash_id.clone()),
+        csv_mapping: Some(auto_eu_mapping.clone()),
+    })?;
+    assert_eq!(preview.total_rows, 1);
+    assert_eq!(preview.rows[0].entry_date, "2026-03-25");
+    assert_eq!(preview.rows[0].amount_minor, -123_456);
+    assert_eq!(preview.rows[0].payee, "Aldi");
+    assert_eq!(preview.rows[0].description, "Groceries");
+
+    let csv_summary = manager.execute_import(
+        &ExecuteImportInput {
+            format: ImportFormat::Csv,
+            file_path: csv_path.to_string_lossy().into_owned(),
+            source_account_id: cash_id.clone(),
+            fallback_expense_account_id: food_id,
+            fallback_income_account_id: salary_id,
+            csv_mapping: Some(auto_eu_mapping),
+            skip_duplicates: true,
+            apply_rules: false,
+        },
+        |_| {},
+    )?;
+    assert_eq!(csv_summary.imported, 1);
+
+    // 3. query_entries & get_vault_telemetry cached books_balanced stays true across queries and invalidates on mutation.
+    let page1 = manager.query_entries(&LedgerQueryFilter::default())?;
+    let page2 = manager.query_entries(&LedgerQueryFilter {
+        search: Some("Aldi".to_string()),
+        ..LedgerQueryFilter::default()
+    })?;
+    let telemetry_before = manager.get_vault_telemetry()?;
+    assert!(page1.books_balanced);
+    assert!(page2.books_balanced);
+    assert!(telemetry_before.books_balanced);
+    assert_eq!(telemetry_before.drift_currencies, Vec::<String>::new());
+    assert_eq!(page2.items.len(), 1);
+
+    // Corrupt a posting directly on the connection: total_changes() increments and invalidates cache.
+    let conn = manager.active_connection()?.conn();
+    let bad_entry_id = uuid::Uuid::now_v7().to_string();
+    conn.execute(
+        "INSERT INTO journal_entries (id, entry_date, description, payee, status, entry_mode, reference_no, created_at, updated_at)
+         VALUES (?1, '2026-03-26', 'Broken', '', 'Draft', 'Quick', '', '2026-03-26T00:00:00Z', '2026-03-26T00:00:00Z')",
+        rusqlite::params![bad_entry_id],
+    )?;
+    conn.execute(
+        "INSERT INTO postings (id, entry_id, account_id, currency_code, amount_minor, memo, reconcile_state, sort_order)
+         VALUES (?1, ?2, ?3, 'USD', 777, '', 'Uncleared', 0)",
+        rusqlite::params![uuid::Uuid::now_v7().to_string(), bad_entry_id, cash_id],
+    )?;
+    conn.execute(
+        "DROP TRIGGER IF EXISTS trg_journal_entries_require_balanced_post",
+        [],
+    )?;
+    conn.execute(
+        "UPDATE journal_entries SET status = 'Posted' WHERE id = ?1",
+        rusqlite::params![bad_entry_id],
+    )?;
+
+    let after_drift = manager.query_entries(&LedgerQueryFilter::default())?;
+    let telemetry_after = manager.get_vault_telemetry()?;
+    assert!(
+        !after_drift.books_balanced,
+        "cached books_balanced must invalidate immediately after DB mutation"
+    );
+    assert!(!telemetry_after.books_balanced);
+    assert_eq!(telemetry_after.drift_currencies, vec!["USD".to_string()]);
+
     Ok(())
 }

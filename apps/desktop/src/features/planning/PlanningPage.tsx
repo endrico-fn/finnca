@@ -11,8 +11,8 @@ import {
   TabsList,
   TabsTrigger,
 } from "@/components/ui";
-import { accountListQueryKey } from "@/features/accounts/queryKeys";
-import { tagsQueryKey } from "@/features/ledger/queryKeys";
+import { useVaultAccounts, useVaultCurrencies, useVaultTags } from "@/hooks/useVaultQueries";
+import { expectOk } from "@/lib/api";
 import {
   type BudgetProgressItem,
   type CurrencyDef,
@@ -20,8 +20,6 @@ import {
   type ScheduledEntryItem,
 } from "@/lib/bindings";
 import { cn } from "@/lib/cn";
-import { currenciesCatalogQueryKey, fetchCurrenciesFromIpc } from "@/lib/currencies";
-import { formatFinncaError } from "@/lib/format";
 import { useSessionStore } from "@/stores/sessionStore";
 import { useUiStore } from "@/stores/uiStore";
 import { BudgetModal } from "./BudgetModal";
@@ -61,57 +59,17 @@ export function PlanningPage({ baseCurrency: propBaseCurrency }: PlanningPagePro
 
   const budgetsQuery = useQuery({
     queryKey: budgetsQueryKey(vaultId, budgetAsOfDate),
-    queryFn: async () => {
-      const result = await commands.listBudgets(budgetAsOfDate);
-      if (result.status === "error") {
-        throw new Error(formatFinncaError(result.error));
-      }
-      return result.data;
-    },
+    queryFn: async () => expectOk(await commands.listBudgets(budgetAsOfDate)),
   });
 
   const scheduledQuery = useQuery({
     queryKey: scheduledQueryKey(vaultId, null),
-    queryFn: async () => {
-      const result = await commands.listScheduled(null);
-      if (result.status === "error") {
-        throw new Error(formatFinncaError(result.error));
-      }
-      return result.data;
-    },
+    queryFn: async () => expectOk(await commands.listScheduled(null)),
   });
 
-  const accountsQuery = useQuery({
-    queryKey: accountListQueryKey(vaultId, false, false),
-    queryFn: async () => {
-      const result = await commands.listAccounts({
-        accountType: null,
-        search: null,
-        includeArchived: false,
-        includeSystem: false,
-      });
-      if (result.status === "error") {
-        throw new Error(formatFinncaError(result.error));
-      }
-      return result.data;
-    },
-  });
-
-  const currenciesQuery = useQuery({
-    queryKey: currenciesCatalogQueryKey(vaultId),
-    queryFn: fetchCurrenciesFromIpc,
-  });
-
-  const tagsQuery = useQuery({
-    queryKey: tagsQueryKey(vaultId),
-    queryFn: async () => {
-      const result = await commands.listTags();
-      if (result.status === "error") {
-        throw new Error(formatFinncaError(result.error));
-      }
-      return result.data;
-    },
-  });
+  const accountsQuery = useVaultAccounts();
+  const currenciesQuery = useVaultCurrencies();
+  const tagsQuery = useVaultTags();
 
   const budgets = budgetsQuery.data ?? [];
   const scheduledEntries = scheduledQuery.data ?? [];

@@ -88,7 +88,7 @@ export function RegisterRowsTable({
                   onClick={() => onSelectPosting(row.postingId)}
                   onDoubleClick={() => onInspectEntry(row.entryId)}
                   className={cn(
-                    "cursor-pointer transition-colors duration-75",
+                    "cursor-pointer transition-colors duration-micro",
                     isSelected ? "bg-active/80" : "hover:bg-hover/60",
                     row.status === "Draft" && "opacity-75",
                   )}
@@ -118,13 +118,12 @@ export function RegisterRowsTable({
                     ) : row.counterAccountPath ? (
                       <AccountPathDisplay path={row.counterAccountPath} compact />
                     ) : (
-                      <span className="font-mono text-ink-subtle">—</span>
+                      <span className="font-mono text-ink-muted">—</span>
                     )}
                   </td>
                   <td className="px-2 py-2 text-center">
                     <button
                       type="button"
-                      title={flag.label}
                       aria-label={`Reconcile state ${row.reconcileState}`}
                       disabled={
                         row.reconcileState === "Reconciled" ||
@@ -171,7 +170,6 @@ export function RegisterRowsTable({
                     <button
                       type="button"
                       aria-label="Inspect journal entry"
-                      title="Inspect journal entry"
                       onClick={(event) => {
                         event.stopPropagation();
                         onInspectEntry(row.entryId);

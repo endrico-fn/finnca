@@ -1,10 +1,8 @@
 import { Lock } from "lucide-react";
-import { motion } from "motion/react";
 import type { ReactNode } from "react";
 import { Status } from "@/components/ui";
 import type { LockReason } from "@/lib/bindings";
 import { cn } from "@/lib/cn";
-import { DURATION_CURTAIN, EASE_OUT_EXPO } from "@/lib/motion";
 import { useSessionStore } from "@/stores/sessionStore";
 import { BrandMark } from "./BrandMark";
 import { formatLockReason } from "./navigation";
@@ -25,12 +23,8 @@ export function LockCurtain({ children, lockReason, className }: LockCurtainProp
   const activeVault = vaults.find((vault) => vault.id === activeVaultId) ?? vaults[0];
 
   return (
-    <motion.div
-      role="region"
+    <section
       aria-label="Locked vault screen"
-      initial={false}
-      animate={{ opacity: 1 }}
-      transition={{ duration: DURATION_CURTAIN, ease: EASE_OUT_EXPO }}
       className={cn("fixed inset-0 z-40 flex flex-col bg-canvas text-ink select-none", className)}
     >
       <header
@@ -77,6 +71,6 @@ export function LockCurtain({ children, lockReason, className }: LockCurtainProp
           </div>
         )}
       </div>
-    </motion.div>
+    </section>
   );
 }

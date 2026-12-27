@@ -1,6 +1,6 @@
 //! Encrypted `SQLCipher` connection lifecycle, verification, and atomic rekey export.
 
-use std::ffi::OsString;
+use std::cell::RefCell;
 use std::fs::{self, OpenOptions};
 use std::io::Write;
 use std::path::{Path, PathBuf};
@@ -15,7 +15,8 @@ use crate::crypto::{
 };
 use crate::db::vfs;
 use crate::fs_perms::{
-    configure_private_open_options, set_owner_only_file, set_vault_and_sidecar_perms,
+    VaultFileCleanupGuard, configure_private_open_options, set_owner_only_file,
+    set_vault_and_sidecar_perms,
 };
 
 const HEADER_SIZE_U64: u64 = VAULT_HEADER_SIZE as u64;
@@ -44,6 +45,7 @@ pub struct VaultConnection {
     conn: Connection,
     path: PathBuf,
     header: VaultHeader,
+    books_balanced_cache: RefCell<Option<(u64, bool, Vec<String>)>>,
 }
 
 impl VaultConnection {
@@ -67,7 +69,7 @@ impl VaultConnection {
         let derived_key = derive_key(password, &salt, &params)?;
 
         create_header_file(path, &header)?;
-        let mut cleanup = FileCleanupGuard::new(path);
+        let mut cleanup = VaultFileCleanupGuard::armed(path);
 
         {
             let conn = open_sqlcipher_connection(path, &derived_key, &salt)?;
@@ -79,7 +81,7 @@ impl VaultConnection {
             .map_err(|err| map_rusqlite_error("failed to initialize vault page 1", &err))?;
         }
 
-        let reopened = Self::open_existing(path, password)?;
+        let reopened = Self::open_existing_with_key(path, header, &derived_key)?;
         cleanup.disarm();
         Ok(reopened)
     }
@@ -118,7 +120,15 @@ impl VaultConnection {
 
         let header = VaultHeader::read_from_file(path)?;
         let derived_key = derive_key(password, &header.salt, &header.kdf_params)?;
-        let conn = open_sqlcipher_connection(path, &derived_key, &header.salt)?;
+        Self::open_existing_with_key(path, header, &derived_key)
+    }
+
+    pub(crate) fn open_existing_with_key(
+        path: &Path,
+        header: VaultHeader,
+        derived_key: &DerivedKey,
+    ) -> Result<Self, FinncaError> {
+        let conn = open_sqlcipher_connection(path, derived_key, &header.salt)?;
 
         match conn.query_row("SELECT count(*) FROM sqlite_master", [], |row| {
             row.get::<_, i64>(0)
@@ -141,7 +151,7 @@ impl VaultConnection {
              PRAGMA temp_store = MEMORY;\n\
              PRAGMA busy_timeout = 5000;\n\
              PRAGMA journal_mode = WAL;\n\
-             PRAGMA synchronous = NORMAL;",
+             PRAGMA synchronous = FULL;",
         )
         .map_err(|err| map_rusqlite_error("failed to configure WAL mode on vault", &err))?;
 
@@ -151,7 +161,37 @@ impl VaultConnection {
             conn,
             path: path.to_path_buf(),
             header,
+            books_balanced_cache: RefCell::new(None),
         })
+    }
+
+    /// Returns whether all non-`Draft` postings balance to zero across currencies along with any
+    /// drift currency codes, reusing the last verified result while `sqlite3_total_changes` on
+    /// this connection is unchanged.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`FinncaError::StorageError`] if querying the ledger tables fails.
+    pub fn cached_books_balanced_with_drift(&self) -> Result<(bool, Vec<String>), FinncaError> {
+        let total_changes = self.conn.total_changes();
+        if let Some((cached_changes, balanced, ref drift)) = *self.books_balanced_cache.borrow()
+            && cached_changes == total_changes
+        {
+            return Ok((balanced, drift.clone()));
+        }
+        let (balanced, drift) = crate::repositories::ledger::check_books_balanced(&self.conn)?;
+        *self.books_balanced_cache.borrow_mut() = Some((total_changes, balanced, drift.clone()));
+        Ok((balanced, drift))
+    }
+
+    /// Returns whether all non-`Draft` postings balance to zero across currencies, reusing
+    /// the last verified result while `sqlite3_total_changes` on this connection is unchanged.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`FinncaError::StorageError`] if querying the ledger tables fails.
+    pub fn cached_books_balanced(&self) -> Result<bool, FinncaError> {
+        Ok(self.cached_books_balanced_with_drift()?.0)
     }
 
     /// Returns a shared reference to the underlying `rusqlite::Connection`.
@@ -241,6 +281,16 @@ impl VaultConnection {
         new_password: &str,
         params: KdfParams,
     ) -> Result<VaultHeader, FinncaError> {
+        let (header, _) = self.export_rekeyed_with_key(dest_path, new_password, params)?;
+        Ok(header)
+    }
+
+    pub(crate) fn export_rekeyed_with_key(
+        &self,
+        dest_path: &Path,
+        new_password: &str,
+        params: KdfParams,
+    ) -> Result<(VaultHeader, DerivedKey), FinncaError> {
         if dest_path.exists() {
             return Err(FinncaError::VaultAlreadyExists {
                 name: dest_path.display().to_string(),
@@ -253,7 +303,7 @@ impl VaultConnection {
         let new_key = derive_key(new_password, &new_salt, &params)?;
 
         create_header_file(dest_path, &new_header)?;
-        let mut cleanup = FileCleanupGuard::new(dest_path);
+        let mut cleanup = VaultFileCleanupGuard::armed(dest_path);
 
         let dest_str = dest_path
             .to_str()
@@ -289,7 +339,7 @@ impl VaultConnection {
         detach_result.map_err(|err| map_rusqlite_error("failed to detach rekeyed vault", &err))?;
 
         {
-            let verified = Self::open_existing(dest_path, new_password)?;
+            let verified = Self::open_existing_with_key(dest_path, new_header, &new_key)?;
             let report = verified.verify_integrity()?;
             if !report.cipher_ok || !report.sqlite_ok {
                 return Err(FinncaError::StorageError {
@@ -309,12 +359,15 @@ impl VaultConnection {
 
         cleanup.disarm();
         set_vault_and_sidecar_perms(dest_path);
-        Ok(new_header)
+        Ok((new_header, new_key))
     }
 
     fn run_rekey_export(&self, dest_path: &Path, user_version: u32) -> Result<(), FinncaError> {
         let batch = format!(
-            "PRAGMA rekeyed.cipher_use_hmac = ON;\n\
+            "PRAGMA rekeyed.cipher_page_size = 4096;\n\
+             PRAGMA rekeyed.cipher_hmac_algorithm = HMAC_SHA512;\n\
+             PRAGMA rekeyed.cipher_kdf_algorithm = PBKDF2_HMAC_SHA512;\n\
+             PRAGMA rekeyed.cipher_use_hmac = ON;\n\
              SELECT sqlcipher_export('rekeyed');\n\
              PRAGMA rekeyed.user_version = {user_version};"
         );
@@ -388,21 +441,46 @@ fn open_sqlcipher_connection(
     let conn = Connection::open_with_flags_and_vfs(path, flags, vfs::VFS_NAME)
         .map_err(|err| map_rusqlite_error("failed to open SQLCipher connection", &err))?;
 
+    // Enable SQLCipher memory security before supplying key material.
+    conn.execute_batch("PRAGMA cipher_memory_security = ON;")
+        .map_err(|err| map_rusqlite_error("failed to enable SQLCipher memory security", &err))?;
+
+    // Apply the raw 256-bit key + 128-bit salt directly via `sqlite3_key_v2` using a
+    // zeroized byte buffer so key hex never passes through unzeroized SQL CStrings.
     let key_hex = derived_key.to_hex();
     let salt_hex = DerivedKey::encode_salt_hex(salt);
-    let pragma_batch = Zeroizing::new(format!(
-        "PRAGMA key = \"x'{}'\";\n\
-         PRAGMA cipher_salt = \"x'{salt_hex}'\";\n\
+    let raw_key_spec = Zeroizing::new(format!("x'{}{}'", key_hex.as_str(), salt_hex));
+    let key_bytes = raw_key_spec.as_bytes();
+    let key_len =
+        std::ffi::c_int::try_from(key_bytes.len()).map_err(|_| FinncaError::StorageError {
+            message: "SQLCipher key specification length overflow".to_string(),
+        })?;
+    // SAFETY: `conn.handle()` is a valid open `sqlite3*` handle owned by `conn`, `"main\0"` is a
+    // valid static NUL-terminated database name, and `key_bytes` is valid for `key_len` bytes.
+    let key_rc = unsafe {
+        rusqlite::ffi::sqlite3_key_v2(
+            conn.handle(),
+            c"main".as_ptr(),
+            key_bytes.as_ptr().cast(),
+            key_len,
+        )
+    };
+    if key_rc != rusqlite::ffi::SQLITE_OK {
+        return Err(FinncaError::StorageError {
+            message: format!("failed to apply SQLCipher key via sqlite3_key_v2 (rc={key_rc})"),
+        });
+    }
+
+    conn.execute_batch(
+        "PRAGMA cipher_page_size = 4096;\n\
+         PRAGMA cipher_hmac_algorithm = HMAC_SHA512;\n\
+         PRAGMA cipher_kdf_algorithm = PBKDF2_HMAC_SHA512;\n\
          PRAGMA cipher_use_hmac = ON;\n\
-         PRAGMA cipher_memory_security = ON;\n\
          PRAGMA temp_store = MEMORY;\n\
          PRAGMA trusted_schema = OFF;\n\
          PRAGMA busy_timeout = 5000;",
-        key_hex.as_str()
-    ));
-
-    conn.execute_batch(&pragma_batch)
-        .map_err(|err| map_rusqlite_error("failed to apply SQLCipher key pragmas", &err))?;
+    )
+    .map_err(|err| map_rusqlite_error("failed to apply SQLCipher security pragmas", &err))?;
 
     let _ = conn.set_db_config(rusqlite::config::DbConfig::SQLITE_DBCONFIG_DEFENSIVE, true);
 
@@ -491,35 +569,6 @@ const fn is_passphrase_failure(err: &rusqlite::Error) -> bool {
 fn map_rusqlite_error(context: &str, err: &rusqlite::Error) -> FinncaError {
     FinncaError::StorageError {
         message: format!("{context}: {err}"),
-    }
-}
-
-struct FileCleanupGuard<'a> {
-    path: &'a Path,
-    active: bool,
-}
-
-impl<'a> FileCleanupGuard<'a> {
-    const fn new(path: &'a Path) -> Self {
-        Self { path, active: true }
-    }
-
-    const fn disarm(&mut self) {
-        self.active = false;
-    }
-}
-
-impl Drop for FileCleanupGuard<'_> {
-    fn drop(&mut self) {
-        if !self.active {
-            return;
-        }
-        let _ = fs::remove_file(self.path);
-        for suffix in ["-wal", "-shm", "-journal"] {
-            let mut sidecar = OsString::from(self.path.as_os_str());
-            sidecar.push(suffix);
-            let _ = fs::remove_file(PathBuf::from(sidecar));
-        }
     }
 }
 

@@ -225,7 +225,7 @@ describe("AccountRegisterView", () => {
     expect(screen.getByText("$1,000.00")).toBeInTheDocument();
     expect(screen.getByText("Split (2 accounts)")).toBeInTheDocument();
 
-    await user.click(screen.getByRole("tab", { name: "Journal" }));
+    await user.click(screen.getByRole("button", { name: "Journal" }));
     expect(await screen.findByText("Organic produce")).toBeInTheDocument();
     expect(screen.getByText("Withholding")).toBeInTheDocument();
 
@@ -235,5 +235,60 @@ describe("AccountRegisterView", () => {
     });
 
     expect(screen.getByRole("button", { name: "Reconcile state Reconciled" })).toBeDisabled();
+  });
+
+  it("filters_by_reconcile_state_and_search_and_resets_when_account_changes", async () => {
+    const user = userEvent.setup();
+    const registerSpy = vi.spyOn(commands, "getAccountRegister");
+
+    const { rerender } = renderRegister();
+    expect(await screen.findByText("Weekly Groceries")).toBeInTheDocument();
+
+    await user.click(screen.getByRole("button", { name: "Uncleared" }));
+    await waitFor(() => {
+      expect(registerSpy).toHaveBeenLastCalledWith(
+        "acc-checking",
+        expect.objectContaining({ reconcileState: "Uncleared" }),
+      );
+    });
+
+    await user.type(screen.getByPlaceholderText("Search payee, memo, counter..."), "Fresh");
+    await waitFor(() => {
+      expect(registerSpy).toHaveBeenLastCalledWith(
+        "acc-checking",
+        expect.objectContaining({ search: "Fresh" }),
+      );
+    });
+
+    // Switching accountId must reset filters back to defaults.
+    rerender(
+      <QueryClientProvider client={queryClient}>
+        <AccountRegisterView accountId="acc-savings" onBack={vi.fn()} />
+      </QueryClientProvider>,
+    );
+    await waitFor(() => {
+      expect(registerSpy).toHaveBeenLastCalledWith(
+        "acc-savings",
+        expect.objectContaining({ search: null, reconcileState: null }),
+      );
+    });
+  });
+
+  it("masks_monetary_values_in_privacy_mode_and_locks_session_on_vault_locked_ipc_error", async () => {
+    useUiStore.setState({ privacyMode: true });
+    renderRegister();
+
+    expect(await screen.findByText("Weekly Groceries")).toBeInTheDocument();
+    expect(screen.queryByText("$3,374.50")).not.toBeInTheDocument();
+    expect(screen.queryByText("$3,500.00")).not.toBeInTheDocument();
+
+    vi.spyOn(commands, "getAccountRegister").mockResolvedValueOnce({
+      status: "error",
+      error: { code: "VaultLocked" },
+    });
+    await queryClient.invalidateQueries();
+    await waitFor(() => {
+      expect(useSessionStore.getState().status).toBe("locked");
+    });
   });
 });

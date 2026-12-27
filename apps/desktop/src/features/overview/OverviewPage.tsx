@@ -6,11 +6,10 @@ import {
   Badge,
   Button,
   FinncaChart,
+  LoadingState,
   Panel,
   PanelHeader,
-  Tabs,
-  TabsList,
-  TabsTrigger,
+  SegmentedControl,
 } from "@/components/ui";
 import { MissingFxBanner } from "@/features/currencies";
 import { EntryInspectorDrawer } from "@/features/ledger/EntryInspectorDrawer";
@@ -67,6 +66,7 @@ export function OverviewPage() {
     baseExponent,
     baseCurrency,
     missingFxCurrencies,
+    isInitialLoading,
     hasEmptyVault,
     netWorthOption,
     cashflowOption,
@@ -105,35 +105,28 @@ export function OverviewPage() {
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
-          <Tabs value={cockpitMode} onValueChange={(value) => setCockpitMode(value as CockpitMode)}>
-            <TabsList className="h-7 p-0.5">
-              <TabsTrigger value="overview" className="h-6 px-2.5 text-label">
-                Overview
-              </TabsTrigger>
-              <TabsTrigger value="charts" className="h-6 px-2.5 text-label">
-                Charts
-              </TabsTrigger>
-              <TabsTrigger value="operations" className="h-6 px-2.5 text-label">
-                Operations
-              </TabsTrigger>
-            </TabsList>
-          </Tabs>
+          <SegmentedControl
+            ariaLabel="Overview mode"
+            value={cockpitMode}
+            onValueChange={setCockpitMode}
+            options={[
+              { value: "overview", label: "Overview" },
+              { value: "charts", label: "Charts" },
+              { value: "operations", label: "Operations" },
+            ]}
+          />
 
           <span aria-hidden="true" className="hidden h-4 w-px bg-hairline-strong sm:block" />
 
-          <Tabs value={range} onValueChange={(value) => setRange(value as TimeRange)}>
-            <TabsList className="h-7 p-0.5">
-              {TIME_RANGE_TABS.map((item) => (
-                <TabsTrigger
-                  key={item.value}
-                  value={item.value}
-                  className="h-6 px-2 font-mono text-label"
-                >
-                  {item.label}
-                </TabsTrigger>
-              ))}
-            </TabsList>
-          </Tabs>
+          <SegmentedControl
+            ariaLabel="Time range"
+            value={range}
+            onValueChange={setRange}
+            options={TIME_RANGE_TABS.map((item) => ({
+              value: item.value,
+              label: <span className="font-mono">{item.label}</span>,
+            }))}
+          />
 
           <span aria-hidden="true" className="hidden h-4 w-px bg-hairline-strong sm:block" />
 
@@ -152,7 +145,7 @@ export function OverviewPage() {
         </div>
       </PageHeader>
 
-      <PageBody scroll="none" innerClassName="gap-[var(--space-section-gap)]">
+      <PageBody scroll="none" innerClassName="gap-[var(--space-section-gap)] overflow-y-auto">
         {metricsQuery.isError && (
           <AlertBanner
             tone="negative"
@@ -175,12 +168,15 @@ export function OverviewPage() {
 
         <OverviewKpiStrip
           metrics={metrics}
+          timeRange={range}
           baseExponent={baseExponent}
           baseSymbol={baseSymbol}
           privacyMode={privacyMode}
         />
 
-        {hasEmptyVault ? (
+        {isInitialLoading ? (
+          <LoadingState framed label="Loading overview telemetry..." className="min-h-0 flex-1" />
+        ) : hasEmptyVault ? (
           <Panel className="flex min-h-0 flex-1 flex-col items-center justify-center p-6 text-center">
             <p className="font-mono text-caption uppercase tracking-[0.08em] text-accent">
               DOUBLE-ENTRY LEDGER INITIALIZED
@@ -214,7 +210,7 @@ export function OverviewPage() {
             </div>
           </Panel>
         ) : cockpitMode === "charts" ? (
-          <div className="grid min-h-0 flex-1 grid-cols-1 gap-[var(--space-section-gap)] lg:grid-cols-2">
+          <div className="grid min-h-[280px] flex-1 grid-cols-1 gap-[var(--space-section-gap)] lg:grid-cols-2">
             <Panel className="flex min-h-0 flex-col overflow-hidden">
               <PanelHeader
                 title="Net Worth Trajectory"
@@ -262,12 +258,13 @@ export function OverviewPage() {
             </Panel>
           </div>
         ) : cockpitMode === "operations" ? (
-          <div className="grid min-h-0 flex-1 grid-cols-1 gap-[var(--space-section-gap)] lg:grid-cols-[minmax(0,1.35fr)_minmax(0,1fr)]">
+          <div className="grid min-h-[300px] flex-1 grid-cols-1 gap-[var(--space-section-gap)] lg:grid-cols-[minmax(0,1.35fr)_minmax(0,1fr)]">
             <OverviewActivityPanel
               activeTab={activityTab}
               onTabChange={setActivityTab}
               recentEntries={recentEntriesQuery.data ?? []}
               recentLoading={recentEntriesQuery.isLoading}
+              expensesLoading={metricsQuery.isLoading}
               topExpensePaths={metrics?.topExpensePaths ?? []}
               fxExposureItems={fxExposureQuery.data ?? []}
               fxExposureLoading={fxExposureQuery.isLoading}
@@ -276,15 +273,18 @@ export function OverviewPage() {
               baseExponent={baseExponent}
               privacyMode={privacyMode}
               onOpenAccountLedger={openLedgerForAccount}
+              onOpenEntry={(entryId) => setActiveEntryId(entryId)}
               onNavigate={setActiveRoute}
             />
             <OverviewControlPanel
               activeTab={controlTab}
               onTabChange={setControlTab}
               liquidityAccounts={metrics?.liquidityAccounts ?? []}
+              accountsLoading={metricsQuery.isLoading}
               budgets={(budgetsQuery.data ?? []).filter((b) => b.isActive)}
               budgetsLoading={budgetsQuery.isLoading}
               scheduledEntries={upcomingScheduled}
+              scheduledLoading={scheduledQuery.isLoading}
               scheduledError={scheduledErrorMessage}
               onRetryScheduled={() => void scheduledQuery.refetch()}
               dueCount={dueCount}
@@ -301,25 +301,19 @@ export function OverviewPage() {
           </div>
         ) : (
           <>
-            <div className="grid min-h-0 flex-[1.15] grid-cols-1 gap-[var(--space-section-gap)] lg:grid-cols-[minmax(0,1.55fr)_minmax(0,1fr)]">
+            <div className="grid min-h-[320px] flex-[1.15] grid-cols-1 gap-[var(--space-section-gap)] lg:grid-cols-[minmax(0,1.55fr)_minmax(0,1fr)]">
               <Panel className="flex min-h-0 flex-col overflow-hidden">
                 <div className="flex shrink-0 items-center justify-between gap-2 border-b border-hairline px-3 py-2">
-                  <Tabs
+                  <SegmentedControl
+                    ariaLabel="Analytics chart"
                     value={chartTab}
-                    onValueChange={(value) => setChartTab(value as AnalyticsChartTab)}
-                  >
-                    <TabsList className="h-7 p-0.5">
-                      <TabsTrigger value="net-worth" className="h-6 px-2.5 text-label">
-                        Net Worth
-                      </TabsTrigger>
-                      <TabsTrigger value="cashflow" className="h-6 px-2.5 text-label">
-                        Cashflow
-                      </TabsTrigger>
-                      <TabsTrigger value="expense-mix" className="h-6 px-2.5 text-label">
-                        Expense Mix
-                      </TabsTrigger>
-                    </TabsList>
-                  </Tabs>
+                    onValueChange={setChartTab}
+                    options={[
+                      { value: "net-worth", label: "Net Worth" },
+                      { value: "cashflow", label: "Cashflow" },
+                      { value: "expense-mix", label: "Expense Mix" },
+                    ]}
+                  />
 
                   <span className="font-mono text-caption text-ink-muted tabular-nums">
                     {chartTab === "net-worth"
@@ -375,9 +369,11 @@ export function OverviewPage() {
                 activeTab={controlTab}
                 onTabChange={setControlTab}
                 liquidityAccounts={metrics?.liquidityAccounts ?? []}
+                accountsLoading={metricsQuery.isLoading}
                 budgets={(budgetsQuery.data ?? []).filter((b) => b.isActive)}
                 budgetsLoading={budgetsQuery.isLoading}
                 scheduledEntries={upcomingScheduled}
+                scheduledLoading={scheduledQuery.isLoading}
                 scheduledError={scheduledErrorMessage}
                 onRetryScheduled={() => void scheduledQuery.refetch()}
                 dueCount={dueCount}
@@ -393,12 +389,13 @@ export function OverviewPage() {
               />
             </div>
 
-            <div className="flex min-h-0 flex-[0.85] flex-col">
+            <div className="flex min-h-[220px] flex-[0.85] flex-col">
               <OverviewActivityPanel
                 activeTab={activityTab}
                 onTabChange={setActivityTab}
                 recentEntries={recentEntriesQuery.data ?? []}
                 recentLoading={recentEntriesQuery.isLoading}
+                expensesLoading={metricsQuery.isLoading}
                 topExpensePaths={metrics?.topExpensePaths ?? []}
                 fxExposureItems={fxExposureQuery.data ?? []}
                 fxExposureLoading={fxExposureQuery.isLoading}

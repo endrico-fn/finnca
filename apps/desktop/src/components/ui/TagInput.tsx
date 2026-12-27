@@ -143,7 +143,7 @@ export function TagInput({
     <div className={cn("flex flex-col gap-1.5", className)}>
       <div
         className={cn(
-          "flex min-h-8 flex-wrap items-center gap-1.5 rounded-xs border border-hairline-strong bg-canvas px-2 py-1 transition-colors duration-100",
+          "flex min-h-8 flex-wrap items-center gap-1.5 rounded-xs border border-hairline-strong bg-canvas px-2 py-1 transition-colors duration-fast",
           "focus-within:border-accent",
           disabled && "cursor-not-allowed bg-surface opacity-50",
         )}
@@ -165,7 +165,7 @@ export function TagInput({
                 event.stopPropagation();
                 removeTag(tag);
               }}
-              className="inline-flex h-3.5 w-3.5 items-center justify-center rounded-xs text-current/75 transition-colors hover:bg-hover hover:text-ink disabled:pointer-events-none cursor-pointer"
+              className="inline-flex h-6 w-6 items-center justify-center rounded-xs text-current/75 transition-colors hover:bg-hover hover:text-ink disabled:pointer-events-none cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
             >
               <X aria-hidden="true" className="h-2.5 w-2.5" />
             </button>
@@ -182,7 +182,7 @@ export function TagInput({
           onKeyDown={handleKeyDown}
           placeholder={value.length === 0 ? placeholder : ""}
           aria-label={ariaLabel ?? (id ? undefined : "Entry tags")}
-          className="h-6 min-w-[96px] flex-1 bg-transparent font-mono text-xs text-ink placeholder:text-ink-subtle focus:outline-none disabled:cursor-not-allowed"
+          className="h-6 min-w-[96px] flex-1 bg-transparent font-mono text-xs text-ink placeholder:text-ink-muted focus:outline-none disabled:cursor-not-allowed"
         />
       </div>
 
@@ -199,7 +199,7 @@ export function TagInput({
                 setDraft("");
                 inputRef.current?.focus();
               }}
-              className="inline-flex items-center gap-1 rounded-xs border border-hairline bg-surface px-1.5 py-0.5 font-mono text-caption text-ink-muted transition-colors duration-75 hover:border-hairline-strong hover:bg-hover hover:text-ink cursor-pointer"
+              className="inline-flex min-h-6 cursor-pointer items-center gap-1 rounded-xs border border-hairline bg-surface px-2 py-0.5 font-mono text-caption text-ink-muted transition-colors duration-micro hover:border-hairline-strong hover:bg-hover hover:text-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
             >
               <Plus aria-hidden="true" className="h-2.5 w-2.5 text-accent" />
               <span>{suggestion.name}</span>

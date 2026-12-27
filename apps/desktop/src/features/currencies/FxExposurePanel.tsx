@@ -1,4 +1,4 @@
-import { AlertBanner, Badge, Panel, PanelBody, PanelHeader } from "@/components/ui";
+import { AlertBanner, Badge, LoadingState, Panel, PanelBody, PanelHeader } from "@/components/ui";
 import type { FxExposureReport_Serialize } from "@/lib/bindings";
 import { cn } from "@/lib/cn";
 import { formatMinorMoney } from "@/lib/format";
@@ -35,6 +35,8 @@ export function FxExposurePanel({
           <AlertBanner tone="negative" onRetry={onRetry} className="px-3 py-2">
             {error instanceof Error ? error.message : "Failed to load FX exposure summary."}
           </AlertBanner>
+        ) : isLoading && (exposure?.items ?? []).length === 0 ? (
+          <LoadingState label="Loading FX exposure summary..." />
         ) : (
           <div className="overflow-x-auto">
             <table className="w-full border-collapse text-left text-xs">

@@ -1,34 +1,42 @@
-import { useQuery } from "@tanstack/react-query";
 import { lazy, Suspense, useEffect, useRef } from "react";
 import { LoadingState } from "@/components/ui";
-import { commands } from "@/lib/bindings";
-import { formatFinncaError } from "@/lib/format";
+import { useVaultSettings } from "@/hooks/useVaultQueries";
 import { applyDensityPreference, applyMotionPreference } from "@/lib/preferences";
 import { useSessionStore } from "@/stores/sessionStore";
 import { useUiStore } from "@/stores/uiStore";
-import { vaultSettingsQueryKey } from "./queryKeys";
 
-const OverviewPage = lazy(() =>
-  import("@/features/overview").then((module) => ({ default: module.OverviewPage })),
-);
-const LedgerPage = lazy(() =>
-  import("@/features/ledger").then((module) => ({ default: module.LedgerPage })),
-);
-const AccountsPage = lazy(() =>
-  import("@/features/accounts").then((module) => ({ default: module.AccountsPage })),
-);
-const ReportsPage = lazy(() =>
-  import("@/features/reports").then((module) => ({ default: module.ReportsPage })),
-);
-const PlanningPage = lazy(() =>
-  import("@/features/planning").then((module) => ({ default: module.PlanningPage })),
-);
-const CurrenciesPage = lazy(() =>
-  import("@/features/currencies").then((module) => ({ default: module.CurrenciesPage })),
-);
-const SettingsView = lazy(() =>
-  import("./SettingsView").then((module) => ({ default: module.SettingsView })),
-);
+const loadOverviewPage = () =>
+  import("@/features/overview").then((module) => ({ default: module.OverviewPage }));
+const loadLedgerPage = () =>
+  import("@/features/ledger").then((module) => ({ default: module.LedgerPage }));
+const loadAccountsPage = () =>
+  import("@/features/accounts").then((module) => ({ default: module.AccountsPage }));
+const loadReportsPage = () =>
+  import("@/features/reports").then((module) => ({ default: module.ReportsPage }));
+const loadPlanningPage = () =>
+  import("@/features/planning").then((module) => ({ default: module.PlanningPage }));
+const loadCurrenciesPage = () =>
+  import("@/features/currencies").then((module) => ({ default: module.CurrenciesPage }));
+const loadSettingsView = () =>
+  import("./SettingsView").then((module) => ({ default: module.SettingsView }));
+
+const OverviewPage = lazy(loadOverviewPage);
+const LedgerPage = lazy(loadLedgerPage);
+const AccountsPage = lazy(loadAccountsPage);
+const ReportsPage = lazy(loadReportsPage);
+const PlanningPage = lazy(loadPlanningPage);
+const CurrenciesPage = lazy(loadCurrenciesPage);
+const SettingsView = lazy(loadSettingsView);
+
+const ROUTE_PRELOADERS: ReadonlyArray<() => Promise<unknown>> = [
+  loadOverviewPage,
+  loadLedgerPage,
+  loadAccountsPage,
+  loadReportsPage,
+  loadPlanningPage,
+  loadCurrenciesPage,
+  loadSettingsView,
+];
 
 export function WorkspaceRouter() {
   const activeRoute = useUiStore((state) => state.activeRoute);
@@ -40,30 +48,47 @@ export function WorkspaceRouter() {
 
   const syncedVaultIdRef = useRef<string | null>(null);
   const prevVaultIdRef = useRef<string | null>(session?.vaultId ?? null);
+  const vaultId = session?.vaultId ?? null;
+
+  useEffect(() => {
+    if (!vaultId) {
+      return;
+    }
+    const preloadRoutes = () => {
+      void Promise.allSettled(ROUTE_PRELOADERS.map((loadRoute) => loadRoute()));
+    };
+    const idleWindow = window as Window & {
+      requestIdleCallback?: (callback: () => void, options?: { timeout: number }) => number;
+      cancelIdleCallback?: (handle: number) => void;
+    };
+    if (typeof idleWindow.requestIdleCallback === "function") {
+      const handle = idleWindow.requestIdleCallback(preloadRoutes, { timeout: 1200 });
+      return () => idleWindow.cancelIdleCallback?.(handle);
+    }
+    const timer = window.setTimeout(preloadRoutes, 250);
+    return () => window.clearTimeout(timer);
+  }, [vaultId]);
 
   useEffect(() => {
     const nextVaultId = session?.vaultId ?? null;
     if (prevVaultIdRef.current !== nextVaultId) {
       prevVaultIdRef.current = nextVaultId;
+      syncedVaultIdRef.current = null;
       const uiState = useUiStore.getState();
       uiState.closeEntryComposer();
       uiState.clearCreateAccountRequest();
       uiState.closeAccountRegister();
       uiState.clearLedgerAccountPrefixFilter();
-    }
-  }, [session?.vaultId]);
-
-  const settingsQuery = useQuery({
-    queryKey: vaultSettingsQueryKey(session?.vaultId),
-    enabled: Boolean(session),
-    queryFn: async () => {
-      const result = await commands.getSettings();
-      if (result.status === "error") {
-        throw new Error(formatFinncaError(result.error));
+      uiState.consumeDrilldownDateRange();
+      // Apply the incoming vault's privacy default synchronously (defaulting to masked if
+      // settings are not yet present) so balances never flash unmasked across vault switches.
+      if (nextVaultId !== null) {
+        uiState.setPrivacyMode(session?.settings?.privacyModeDefault ?? true);
       }
-      return result.data;
-    },
-  });
+    }
+  }, [session?.vaultId, session?.settings?.privacyModeDefault]);
+
+  const settingsQuery = useVaultSettings();
 
   useEffect(() => {
     if (!session) {
@@ -95,7 +120,7 @@ export function WorkspaceRouter() {
       case "overview":
         return <OverviewPage key={session.vaultId} />;
       case "ledger":
-        return <LedgerPage key={session.vaultId} baseCurrency={resolvedBaseCurrency} />;
+        return <LedgerPage key={session.vaultId} />;
       case "accounts":
         return <AccountsPage key={session.vaultId} baseCurrency={resolvedBaseCurrency} />;
       case "reports":
@@ -114,6 +139,8 @@ export function WorkspaceRouter() {
   })();
 
   return (
-    <Suspense fallback={<LoadingState label="Loading workspace..." />}>{routeContent}</Suspense>
+    <Suspense fallback={<LoadingState label="Loading workspace..." />}>
+      <div className="flex min-h-0 flex-1 flex-col overflow-hidden">{routeContent}</div>
+    </Suspense>
   );
 }

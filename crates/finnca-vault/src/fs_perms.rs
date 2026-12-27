@@ -5,8 +5,11 @@ use std::ffi::OsString;
 use std::fs::{self, OpenOptions};
 use std::io::Write;
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU64, Ordering};
 
 use finnca_core::FinncaError;
+
+static TEMP_FILE_SEQ: AtomicU64 = AtomicU64::new(0);
 
 /// Restricts directory permissions to owner-only (`0o700`) on Unix systems.
 ///
@@ -56,15 +59,69 @@ pub fn set_owner_only_file(path: &Path) -> Result<(), FinncaError> {
     Ok(())
 }
 
+/// SQLite sidecar filename suffixes accompanying a `.finnca` database file.
+pub const SQLITE_SIDECAR_SUFFIXES: [&str; 3] = ["-wal", "-shm", "-journal"];
+
+/// Appends a SQLite sidecar suffix (such as `"-wal"`) to `base`.
+#[must_use]
+pub fn sqlite_sidecar_path(base: &Path, suffix: &str) -> PathBuf {
+    let mut sidecar = OsString::from(base.as_os_str());
+    sidecar.push(suffix);
+    PathBuf::from(sidecar)
+}
+
+/// RAII cleanup guard that deletes a `.finnca` file and its SQLite sidecars on drop unless disarmed.
+pub(crate) struct VaultFileCleanupGuard<'a> {
+    path: &'a Path,
+    active: bool,
+}
+
+impl<'a> VaultFileCleanupGuard<'a> {
+    /// Creates an armed cleanup guard for `path`.
+    #[must_use]
+    pub(crate) const fn armed(path: &'a Path) -> Self {
+        Self { path, active: true }
+    }
+
+    /// Creates a disarmed cleanup guard for `path` that can later be armed.
+    #[must_use]
+    pub(crate) const fn disarmed(path: &'a Path) -> Self {
+        Self {
+            path,
+            active: false,
+        }
+    }
+
+    /// Arms the guard so dropping removes `path` and its sidecars.
+    pub(crate) const fn arm(&mut self) {
+        self.active = true;
+    }
+
+    /// Disarms the guard so dropping leaves `path` untouched.
+    pub(crate) const fn disarm(&mut self) {
+        self.active = false;
+    }
+}
+
+impl Drop for VaultFileCleanupGuard<'_> {
+    fn drop(&mut self) {
+        if !self.active {
+            return;
+        }
+        let _ = fs::remove_file(self.path);
+        for suffix in SQLITE_SIDECAR_SUFFIXES {
+            let _ = fs::remove_file(sqlite_sidecar_path(self.path, suffix));
+        }
+    }
+}
+
 /// Best-effort enforcement of `0o600` owner-only permissions on a vault file and active SQLite sidecars.
 pub fn set_vault_and_sidecar_perms(vault_path: &Path) {
     if vault_path.exists() {
         let _ = set_owner_only_file(vault_path);
     }
-    for suffix in ["-wal", "-shm", "-journal"] {
-        let mut sidecar = OsString::from(vault_path.as_os_str());
-        sidecar.push(suffix);
-        let sidecar_path = PathBuf::from(sidecar);
+    for suffix in SQLITE_SIDECAR_SUFFIXES {
+        let sidecar_path = sqlite_sidecar_path(vault_path, suffix);
         if sidecar_path.exists() {
             let _ = set_owner_only_file(&sidecar_path);
         }
@@ -131,10 +188,13 @@ pub fn atomic_write_owner_only(
         ensure_dir_all_preserving_existing(parent)?;
     }
 
-    let tmp_path = target_path.with_file_name(temp_name);
+    let seq = TEMP_FILE_SEQ.fetch_add(1, Ordering::Relaxed);
+    let pid = std::process::id();
+    let unique_tmp_name = format!("{temp_name}.{pid}.{seq}");
+    let tmp_path = target_path.with_file_name(unique_tmp_name);
     let write_result = (|| -> Result<(), FinncaError> {
         let mut opts = OpenOptions::new();
-        configure_private_open_options(opts.create(true).write(true).truncate(true));
+        configure_private_open_options(opts.create_new(true).write(true));
         let mut file = opts
             .open(&tmp_path)
             .map_err(|err| FinncaError::StorageError {
@@ -182,32 +242,33 @@ pub fn atomic_write_owner_only(
     Ok(())
 }
 
+/// Canonicalizes `path` (or its parent directory when the leaf does not yet exist) for stable
+/// path equality and dialog-grant comparisons.
+#[must_use]
+pub fn normalize_path_for_comparison(path: &Path) -> PathBuf {
+    if let Ok(canonical) = fs::canonicalize(path) {
+        return canonical;
+    }
+    let parent = path
+        .parent()
+        .filter(|par| !par.as_os_str().is_empty())
+        .and_then(|par| fs::canonicalize(par).ok());
+    match (parent, path.file_name()) {
+        (Some(par), Some(name)) => par.join(name),
+        _ => path.to_path_buf(),
+    }
+}
+
 /// Checks whether two paths refer to the same filesystem object, resolving symlinks and parent dirs.
 #[must_use]
 pub fn paths_refer_to_same_file(a: &Path, b: &Path) -> bool {
-    if a == b {
-        return true;
-    }
-    if let (Ok(ca), Ok(cb)) = (fs::canonicalize(a), fs::canonicalize(b)) {
-        return ca == cb;
-    }
-    let norm = |p: &Path| -> PathBuf {
-        let parent = p
-            .parent()
-            .filter(|par| !par.as_os_str().is_empty())
-            .and_then(|par| fs::canonicalize(par).ok());
-        match (parent, p.file_name()) {
-            (Some(par), Some(name)) => par.join(name),
-            _ => p.to_path_buf(),
-        }
-    };
-    norm(a) == norm(b)
+    a == b || normalize_path_for_comparison(a) == normalize_path_for_comparison(b)
 }
 
 /// Neutralizes CSV formula-injection triggers on non-numeric text fields (`=`, `+`, `-`, `@`, `\t`, `\r`).
 #[must_use]
 pub fn sanitize_csv_text_cell(raw: &str) -> Cow<'_, str> {
-    let trimmed_start = raw.trim_start_matches(' ');
+    let trimmed_start = raw.trim_start();
     if raw.starts_with(['=', '+', '-', '@', '\t', '\r'])
         || trimmed_start.starts_with(['=', '+', '-', '@', '\t', '\r'])
     {
@@ -238,6 +299,10 @@ mod tests {
         assert_eq!(sanitize_csv_text_cell("@SUM(1+1)"), "'@SUM(1+1)");
         assert_eq!(sanitize_csv_text_cell("\t=1"), "'\t=1");
         assert_eq!(sanitize_csv_text_cell("  =1"), "'  =1");
+        assert_eq!(
+            sanitize_csv_text_cell("\n=HYPERLINK(\"http://evil\")"),
+            "'\n=HYPERLINK(\"http://evil\")"
+        );
     }
 
     #[cfg(unix)]

@@ -81,7 +81,11 @@ export function AlertBanner({
   }
 
   return (
-    <div role="alert" className={cn(alertBannerVariants({ tone, borderless }), className)}>
+    <div
+      role="alert"
+      aria-label={ariaLabel}
+      className={cn(alertBannerVariants({ tone, borderless }), className)}
+    >
       {content}
     </div>
   );

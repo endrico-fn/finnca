@@ -288,6 +288,15 @@ export const commands = {
 	 */
 	pickSaveFile: (options: FileDialogOptions_Deserialize, _options?: InvokeOptions) => typedError<string | null, FinncaError>(__TAURI_INVOKE("pick_save_file", { options }, _options)),
 	/**
+	 * Opens a native directory picker dialog attached to the calling desktop window.
+	 * 
+	 * # Errors
+	 * 
+	 * Currently returns `Ok(None)` if the user cancels the dialog; returns [`FinncaError`] only on
+	 * unexpected IPC failures.
+	 */
+	pickFolder: (title: string | null, options?: InvokeOptions) => typedError<string | null, FinncaError>(__TAURI_INVOKE("pick_folder", { title }, options)),
+	/**
 	 * Queries paginated journal entry rows matching `filter`.
 	 * 
 	 * # Errors
@@ -439,7 +448,7 @@ export const commands = {
 	 */
 	evaluateAmountExpression: (expression: string, exponent: number, options?: InvokeOptions) => typedError<EvaluatedExpression, FinncaError>(__TAURI_INVOKE("evaluate_amount_expression", { expression, exponent }, options)),
 	/**
-	 * Computes executive overview metrics as of `as_of_date` (defaults to today UTC).
+	 * Computes executive overview metrics as of `as_of_date` (defaults to today's local date).
 	 * 
 	 * # Errors
 	 * 
@@ -447,7 +456,7 @@ export const commands = {
 	 */
 	getOverviewMetrics: (asOfDate: string | null, options?: InvokeOptions) => typedError<OverviewMetrics_Serialize, FinncaError>(__TAURI_INVOKE("get_overview_metrics", { asOfDate }, options)),
 	/**
-	 * Computes executive overview metrics scoped to `range` as of `as_of_date` (defaults to today UTC).
+	 * Computes executive overview metrics scoped to `range` as of `as_of_date` (defaults to today's local date).
 	 * 
 	 * # Errors
 	 * 
@@ -708,13 +717,14 @@ export const commands = {
 	 */
 	exportEncryptedBackup: (destPath: string, onProgress: Channel<ExportProgress_Serialize>, options?: InvokeOptions) => typedError<BackupSummary, FinncaError>(__TAURI_INVOKE("export_encrypted_backup", { destPath, onProgress }, options)),
 	/**
-	 * Writes generated report text (`CSV` or `JSON`) atomically with owner-only (`0o600`) file permissions.
+	 * Writes generated report data (`csv` or `json`) atomically with owner-only (`0o600`) permissions
+	 * to a destination explicitly authorized via the native save dialog.
 	 * 
 	 * # Errors
 	 * 
-	 * Returns [`FinncaError::VaultLocked`] if locked or [`FinncaError::StorageError`] if writing fails.
+	 * Returns [`FinncaError::VaultLocked`] if locked or [`FinncaError::StorageError`] if unauthorized or writing fails.
 	 */
-	exportTextFile: (outputPath: string, content: string, options?: InvokeOptions) => typedError<string, FinncaError>(__TAURI_INVOKE("export_text_file", { outputPath, content }, options)),
+	exportReportFile: (outputPath: string, format: ReportFileFormat, content: string, options?: InvokeOptions) => typedError<string, FinncaError>(__TAURI_INVOKE("export_report_file", { outputPath, format, content }, options)),
 };
 
 /** Events */
@@ -1613,7 +1623,7 @@ export type CreateAccountInput_Deserialize = {
 	description: string,
 	/**  Optional arithmetic/decimal expression for an atomic opening balance journal entry. */
 	openingBalanceExpression?: string | null,
-	/**  Optional `YYYY-MM-DD` posting date for the opening balance (defaults to today UTC). */
+	/**  Optional `YYYY-MM-DD` posting date for the opening balance (defaults to today's local date). */
 	openingBalanceDate?: string | null,
 	/**  Optional currency override for multi-currency accounts with an opening balance. */
 	openingBalanceCurrency?: string | null,
@@ -1635,7 +1645,7 @@ export type CreateAccountInput_Serialize = {
 	description: string,
 	/**  Optional arithmetic/decimal expression for an atomic opening balance journal entry. */
 	openingBalanceExpression: string | null,
-	/**  Optional `YYYY-MM-DD` posting date for the opening balance (defaults to today UTC). */
+	/**  Optional `YYYY-MM-DD` posting date for the opening balance (defaults to today's local date). */
 	openingBalanceDate: string | null,
 	/**  Optional currency override for multi-currency accounts with an opening balance. */
 	openingBalanceCurrency: string | null,
@@ -1815,6 +1825,11 @@ export type CsvColumnMapping_Deserialize = {
 	dateFormat?: string | null,
 	/**  Optional explicit decimal separator (`"."` or `","`). */
 	decimalSeparator?: string | null,
+	/**
+	 *  When `true`, infer column indices from CSV headers while still applying explicit
+	 *  `has_header`, `delimiter`, `date_format`, and `decimal_separator` preferences.
+	 */
+	autoDetectColumns?: boolean,
 };
 
 /**  Zero-based CSV column mapping and parser configuration. */
@@ -1837,12 +1852,17 @@ export type CsvColumnMapping_Serialize = {
 	dateFormat: string | null,
 	/**  Optional explicit decimal separator (`"."` or `","`). */
 	decimalSeparator: string | null,
+	/**
+	 *  When `true`, infer column indices from CSV headers while still applying explicit
+	 *  `has_header`, `delimiter`, `date_format`, and `decimal_separator` preferences.
+	 */
+	autoDetectColumns: boolean,
 };
 
-/**  Native currency balance and optional base-currency equivalent for an account. */
+/**  Balance held by an account in a single currency, with optional base-currency conversion. */
 export type CurrencyBalance = CurrencyBalance_Serialize | CurrencyBalance_Deserialize;
 
-/**  Native currency balance and optional base-currency equivalent for an account. */
+/**  Balance held by an account in a single currency, with optional base-currency conversion. */
 export type CurrencyBalance_Deserialize = {
 	/**  Uppercase currency code. */
 	currencyCode: string,
@@ -1856,7 +1876,7 @@ export type CurrencyBalance_Deserialize = {
 	baseEquivalentMinor?: number | null,
 };
 
-/**  Native currency balance and optional base-currency equivalent for an account. */
+/**  Balance held by an account in a single currency, with optional base-currency conversion. */
 export type CurrencyBalance_Serialize = {
 	/**  Uppercase currency code. */
 	currencyCode: string,
@@ -1963,12 +1983,12 @@ export type ExecuteImportInput_Deserialize = {
 	format: ImportFormat,
 	/**  Filesystem path to the file to import. */
 	filePath: string,
-	/**  Source asset/liability account receiving imported flows (used for CSV/OFX). */
-	sourceAccountId: string,
-	/**  Fallback expense account when no automation rule matches an outflow (`amount_minor < 0`). */
-	fallbackExpenseAccountId: string,
-	/**  Fallback income account when no automation rule matches an inflow (`amount_minor > 0`). */
-	fallbackIncomeAccountId: string,
+	/**  Source asset/liability account receiving imported flows (required for CSV/OFX; optional for Beancount). */
+	sourceAccountId?: string,
+	/**  Fallback expense account when no automation rule matches an outflow (required for CSV/OFX; optional for Beancount). */
+	fallbackExpenseAccountId?: string,
+	/**  Fallback income account when no automation rule matches an inflow (required for CSV/OFX; optional for Beancount). */
+	fallbackIncomeAccountId?: string,
 	/**  Optional explicit CSV column mapping. */
 	csvMapping?: CsvColumnMapping_Deserialize | null,
 	/**  Skip rows matching existing `(date, amount, description/payee)` entries when `true`. */
@@ -1983,11 +2003,11 @@ export type ExecuteImportInput_Serialize = {
 	format: ImportFormat,
 	/**  Filesystem path to the file to import. */
 	filePath: string,
-	/**  Source asset/liability account receiving imported flows (used for CSV/OFX). */
+	/**  Source asset/liability account receiving imported flows (required for CSV/OFX; optional for Beancount). */
 	sourceAccountId: string,
-	/**  Fallback expense account when no automation rule matches an outflow (`amount_minor < 0`). */
+	/**  Fallback expense account when no automation rule matches an outflow (required for CSV/OFX; optional for Beancount). */
 	fallbackExpenseAccountId: string,
-	/**  Fallback income account when no automation rule matches an inflow (`amount_minor > 0`). */
+	/**  Fallback income account when no automation rule matches an inflow (required for CSV/OFX; optional for Beancount). */
 	fallbackIncomeAccountId: string,
 	/**  Optional explicit CSV column mapping. */
 	csvMapping: CsvColumnMapping_Serialize | null,
@@ -3129,6 +3149,13 @@ export type RecurrenceFrequency =
 /**  Advances by 12 calendar months with leap-day clamping. */
 "Yearly";
 
+/**  Supported file formats for report export writes. */
+export type ReportFileFormat = 
+/**  Comma-separated values report export. */
+"csv" | 
+/**  Structured JSON report export. */
+"json";
+
 /**  Input payload for [`reverse_entry`]. */
 export type ReverseEntryInput = ReverseEntryInput_Serialize | ReverseEntryInput_Deserialize;
 
@@ -3854,7 +3881,7 @@ export type VaultTelemetry = {
 	driftCurrencies: string[],
 	/**  Number of non-system, non-archived user accounts. */
 	accountCount: number,
-	/**  Number of active scheduled entries due on or before today UTC. */
+	/**  Number of active scheduled entries due on or before today (local date). */
 	dueScheduledCount: number,
 	/**  Total journal entries in the vault. */
 	entryCount: number,

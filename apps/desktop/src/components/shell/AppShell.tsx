@@ -1,5 +1,5 @@
 import type { ReactNode } from "react";
-import { ToastViewport, TooltipProvider } from "@/components/ui";
+import { ToastViewport } from "@/components/ui";
 import { NewEntryModal } from "@/features/ledger/NewEntryModal";
 import { useGlobalShortcuts } from "@/hooks/useGlobalShortcuts";
 import { performManualLock } from "@/hooks/useSessionBridge";
@@ -35,31 +35,27 @@ export function AppShell({
 
   if (status !== "unlocked") {
     return (
-      <TooltipProvider>
+      <>
         <LockCurtain lockReason={lockReason}>{lockedContent}</LockCurtain>
         {!hideToastViewport && <ToastViewport />}
-      </TooltipProvider>
+      </>
     );
   }
 
   return (
-    <TooltipProvider>
-      <div className="flex h-screen w-screen flex-col overflow-hidden bg-canvas text-ink">
-        <Topbar onLock={handleLock} />
-        <div className="flex min-h-0 flex-1 overflow-hidden">
-          <Sidebar />
-          <div className="flex min-w-0 flex-1 flex-col overflow-hidden">
-            <SessionTimeoutBanner onLock={handleLock} />
-            <main className="flex min-h-0 flex-1 flex-col overflow-hidden bg-canvas">
-              {children}
-            </main>
-          </div>
+    <div className="flex h-screen w-screen flex-col overflow-hidden bg-canvas text-ink">
+      <Topbar onLock={handleLock} />
+      <div className="flex min-h-0 flex-1 overflow-hidden">
+        <Sidebar />
+        <div className="flex min-w-0 flex-1 flex-col overflow-hidden">
+          <SessionTimeoutBanner onLock={handleLock} />
+          <main className="flex min-h-0 flex-1 flex-col overflow-hidden bg-canvas">{children}</main>
         </div>
-        <Statusline booksBalanced={booksBalanced} />
-        <CommandPalette onLock={handleLock} />
-        <NewEntryModal />
-        {!hideToastViewport && <ToastViewport />}
       </div>
-    </TooltipProvider>
+      <Statusline booksBalanced={booksBalanced} />
+      <CommandPalette onLock={handleLock} />
+      <NewEntryModal />
+      {!hideToastViewport && <ToastViewport />}
+    </div>
   );
 }

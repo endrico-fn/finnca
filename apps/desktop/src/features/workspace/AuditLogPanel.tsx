@@ -1,17 +1,18 @@
 import { useQuery } from "@tanstack/react-query";
-import { ChevronLeft, ChevronRight, ShieldCheck } from "lucide-react";
-import { useState } from "react";
+import { ChevronLeft, ChevronRight, RefreshCw, Search, ShieldCheck } from "lucide-react";
+import { useMemo, useState } from "react";
 import {
   AlertBanner,
   Badge,
   Button,
+  Input,
   LoadingState,
   Panel,
   PanelBody,
   PanelHeader,
 } from "@/components/ui";
+import { expectOk } from "@/lib/api";
 import { commands } from "@/lib/bindings";
-import { formatFinncaError } from "@/lib/format";
 import { auditLogsQueryKey } from "@/lib/queryKeys";
 import { useSessionStore } from "@/stores/sessionStore";
 
@@ -28,20 +29,27 @@ export function AuditLogPanel() {
   const session = useSessionStore((state) => state.session);
   const vaultId = session?.vaultId;
   const [offset, setOffset] = useState(0);
+  const [searchQuery, setSearchQuery] = useState("");
 
   const auditQuery = useQuery({
     queryKey: auditLogsQueryKey(vaultId, PAGE_SIZE, offset),
     enabled: Boolean(session),
-    queryFn: async () => {
-      const result = await commands.listAuditLogs(PAGE_SIZE, offset);
-      if (result.status === "error") {
-        throw new Error(formatFinncaError(result.error));
-      }
-      return result.data;
-    },
+    queryFn: async () => expectOk(await commands.listAuditLogs(PAGE_SIZE, offset)),
   });
 
   const items = auditQuery.data?.items ?? [];
+  const filteredItems = useMemo(() => {
+    const needle = searchQuery.trim().toLowerCase();
+    if (needle.length === 0) {
+      return items;
+    }
+    return items.filter(
+      (entry) =>
+        entry.action.toLowerCase().includes(needle) ||
+        entry.entityType.toLowerCase().includes(needle) ||
+        entry.summary.toLowerCase().includes(needle),
+    );
+  }, [items, searchQuery]);
   const totalCount = auditQuery.data?.totalCount ?? 0;
   const canPrev = offset > 0;
   const canNext = offset + PAGE_SIZE < totalCount;
@@ -59,6 +67,31 @@ export function AuditLogPanel() {
           </span>
         }
         description="Chronological record of postings, reversals, reconciliations, rekeys, and settings updates."
+        actions={
+          <div className="flex items-center gap-2">
+            <div className="w-48">
+              <Input
+                inputSize="sm"
+                value={searchQuery}
+                onChange={(event) => setSearchQuery(event.target.value)}
+                placeholder="Filter audit log..."
+                aria-label="Filter audit log"
+                leadingSlot={<Search className="h-3.5 w-3.5" />}
+              />
+            </div>
+            <Button
+              type="button"
+              variant="ghost"
+              size="xs"
+              aria-label="Refresh audit log"
+              loading={auditQuery.isFetching}
+              leftIcon={<RefreshCw className="h-3 w-3" />}
+              onClick={() => void auditQuery.refetch()}
+            >
+              Refresh
+            </Button>
+          </div>
+        }
       />
       <PanelBody compact className="space-y-3">
         {auditQuery.isError ? (
@@ -98,7 +131,7 @@ export function AuditLogPanel() {
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-hairline">
-                  {items.map((entry) => (
+                  {filteredItems.map((entry) => (
                     <tr key={entry.id} className="hover:bg-hover/40">
                       <td className="whitespace-nowrap px-[var(--space-cell-x)] py-[var(--space-cell-y)] font-mono text-label text-ink-muted tabular-nums">
                         {formatAuditTimestamp(entry.createdAt)}
@@ -116,6 +149,13 @@ export function AuditLogPanel() {
                       </td>
                     </tr>
                   ))}
+                  {filteredItems.length === 0 && (
+                    <tr>
+                      <td colSpan={4} className="px-4 py-6 text-center text-xs text-ink-muted">
+                        No audit events on this page match "{searchQuery.trim()}".
+                      </td>
+                    </tr>
+                  )}
                 </tbody>
               </table>
             </div>

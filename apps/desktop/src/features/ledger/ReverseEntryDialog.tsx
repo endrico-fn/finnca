@@ -3,6 +3,7 @@ import { type FormEvent, useEffect, useState } from "react";
 import {
   Badge,
   Button,
+  DateInput,
   Dialog,
   DialogBody,
   DialogContent,
@@ -14,11 +15,12 @@ import {
   FieldLabel,
   Input,
 } from "@/components/ui";
-import { ACCOUNTS_QUERY_KEY } from "@/features/accounts/queryKeys";
+import { ACCOUNTS_QUERY_KEY, RECONCILIATION_QUERY_KEY } from "@/features/accounts/queryKeys";
 import { commands, type LedgerEntryDetail } from "@/lib/bindings";
 import { getTodayIsoDate, isValidIsoDate } from "@/lib/dates";
 import { formatFinncaError } from "@/lib/format";
 import { queryClient } from "@/lib/queryClient";
+import { REPORTS_QUERY_KEY } from "@/lib/queryKeys";
 import { useSessionStore } from "@/stores/sessionStore";
 import { useUiStore } from "@/stores/uiStore";
 import { LEDGER_QUERY_KEY, ledgerEntryQueryKey } from "./queryKeys";
@@ -70,6 +72,12 @@ export function ReverseEntryDialog({
       setError("Reversal date must be a valid YYYY-MM-DD calendar date.");
       return;
     }
+    if (trimmedDate < entry.entryDate) {
+      setError(
+        `Reversal date cannot be earlier than the original entry date (${entry.entryDate}).`,
+      );
+      return;
+    }
 
     setError(null);
     setIsSubmitting(true);
@@ -89,6 +97,8 @@ export function ReverseEntryDialog({
       await Promise.all([
         queryClient.invalidateQueries({ queryKey: LEDGER_QUERY_KEY }),
         queryClient.invalidateQueries({ queryKey: ACCOUNTS_QUERY_KEY }),
+        queryClient.invalidateQueries({ queryKey: RECONCILIATION_QUERY_KEY }),
+        queryClient.invalidateQueries({ queryKey: REPORTS_QUERY_KEY }),
         queryClient.invalidateQueries({
           queryKey: ledgerEntryQueryKey(session?.vaultId, entry.id),
         }),
@@ -146,16 +156,16 @@ export function ReverseEntryDialog({
               <FieldLabel htmlFor="reverse-entry-date" required hint="YYYY-MM-DD">
                 Reversal Date
               </FieldLabel>
-              <Input
+              <DateInput
                 id="reverse-entry-date"
-                mono
                 value={reversalDate}
-                onChange={(event) => {
-                  setReversalDate(event.target.value);
+                onValueChange={(nextDate) => {
+                  setReversalDate(nextDate);
                   setError(null);
                 }}
                 placeholder="YYYY-MM-DD"
                 disabled={isSubmitting}
+                containerClassName="w-full"
               />
             </div>
 
@@ -171,11 +181,13 @@ export function ReverseEntryDialog({
                   setError(null);
                 }}
                 placeholder={descriptionPlaceholder}
+                invalid={Boolean(error)}
+                aria-describedby={error ? "reverse-entry-error" : undefined}
                 disabled={isSubmitting}
               />
             </div>
 
-            <FieldError>{error}</FieldError>
+            <FieldError id="reverse-entry-error">{error}</FieldError>
           </DialogBody>
 
           <DialogFooter>

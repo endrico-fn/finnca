@@ -48,7 +48,7 @@ export function useReportExport(payload: ReportExportPayload | null) {
         if (!saveChoice.data) {
           return;
         }
-        const written = await commands.exportTextFile(saveChoice.data, content);
+        const written = await commands.exportReportFile(saveChoice.data, format, content);
         if (written.status === "error") {
           pushToast({
             tone: "negative",
@@ -62,7 +62,16 @@ export function useReportExport(payload: ReportExportPayload | null) {
           title: `Exported ${format.toUpperCase()}`,
           description: written.data,
         });
-      } catch {
+      } catch (error) {
+        const isDesktopHost = typeof window !== "undefined" && "__TAURI_INTERNALS__" in window;
+        if (isDesktopHost) {
+          pushToast({
+            tone: "negative",
+            title: `Export ${format.toUpperCase()} failed`,
+            description: error instanceof Error ? error.message : "Failed to write report file.",
+          });
+          return;
+        }
         downloadTextFile(filename, content, mimeType);
         pushToast({
           tone: "positive",

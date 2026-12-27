@@ -9,6 +9,7 @@ export interface InterfaceSettingsTabProps {
   isDirty: boolean;
   isSaving: boolean;
   settingsError: string | null;
+  dirtySummary?: string;
   updateDraft: <K extends keyof VaultSettings_Serialize>(
     key: K,
     value: VaultSettings_Serialize[K],
@@ -21,6 +22,7 @@ export function InterfaceSettingsTab({
   isDirty,
   isSaving,
   settingsError,
+  dirtySummary,
   updateDraft,
   onSubmit,
 }: InterfaceSettingsTabProps) {
@@ -85,7 +87,12 @@ export function InterfaceSettingsTab({
             </PanelBody>
           </Panel>
 
-          <SettingsSaveBar isDirty={isDirty} isSaving={isSaving} error={settingsError} />
+          <SettingsSaveBar
+            isDirty={isDirty}
+            isSaving={isSaving}
+            error={settingsError}
+            dirtySummary={dirtySummary}
+          />
         </form>
       )}
 

@@ -13,6 +13,16 @@ permissions:
   contents: read
 
 jobs:
+  cargo-deny:
+    name: Cargo Deny
+    runs-on: ubuntu-22.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Check advisories, bans, licenses, and sources
+        uses: EmbarkStudios/cargo-deny-action@v2
+
   rust:
     name: Rust (${{ matrix.os }})
     strategy:

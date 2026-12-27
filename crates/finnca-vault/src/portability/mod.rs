@@ -62,6 +62,10 @@ pub struct CsvColumnMapping {
     /// Optional explicit decimal separator (`"."` or `","`).
     #[serde(default)]
     pub decimal_separator: Option<String>,
+    /// When `true`, infer column indices from CSV headers while still applying explicit
+    /// `has_header`, `delimiter`, `date_format`, and `decimal_separator` preferences.
+    #[serde(default)]
+    pub auto_detect_columns: bool,
 }
 
 /// Input payload for [`preview_import`].
@@ -132,11 +136,14 @@ pub struct ExecuteImportInput {
     pub format: ImportFormat,
     /// Filesystem path to the file to import.
     pub file_path: String,
-    /// Source asset/liability account receiving imported flows (used for CSV/OFX).
+    /// Source asset/liability account receiving imported flows (required for CSV/OFX; optional for Beancount).
+    #[serde(default)]
     pub source_account_id: String,
-    /// Fallback expense account when no automation rule matches an outflow (`amount_minor < 0`).
+    /// Fallback expense account when no automation rule matches an outflow (required for CSV/OFX; optional for Beancount).
+    #[serde(default)]
     pub fallback_expense_account_id: String,
-    /// Fallback income account when no automation rule matches an inflow (`amount_minor > 0`).
+    /// Fallback income account when no automation rule matches an inflow (required for CSV/OFX; optional for Beancount).
+    #[serde(default)]
     pub fallback_income_account_id: String,
     /// Optional explicit CSV column mapping.
     pub csv_mapping: Option<CsvColumnMapping>,
