@@ -22,7 +22,7 @@ jobs:
       tag_name: ${{ steps.resolve.outputs.tag_name }}
       release_id: ${{ steps.release.outputs.release_id }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       - name: Resolve release tag
         id: resolve
@@ -74,7 +74,7 @@ jobs:
             bundles: dmg,app
     runs-on: ${{ matrix.os }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       - name: Setup pnpm
         uses: pnpm/action-setup@v4
