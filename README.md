@@ -35,15 +35,15 @@ Every balance in Finnca is derived from balanced postings inside a single portab
 
 ## Capabilities
 
-| Module | What it does |
-| :--- | :--- |
-| **Encrypted Vaults** | SQLCipher (AES-256) + Argon2id (`m=64 MiB, t=3, p=1`), `zeroize` key handling via `sqlite3_key_v2`, passphrase rotation, idle/minimize/suspend auto-lock (with Linux systemd delay inhibitor), and HMAC/B-tree integrity audits. |
-| **Double-Entry Ledger** | Quick Entry (`Expense`, `Income`, `Transfer`) and multi-line Split Journal with arithmetic expression evaluation (`100 + 25 * 2`), draft workflow, storno reversals, bulk clearing, tag filters, and Privacy Mode masking. |
-| **Chart of Accounts & Reconciliation** | Colon-delimited account paths (`Assets:Bank:Checking`, `Expenses:Ops:Cloud`), atomic opening balances, native multi-currency balances, and statement reconciliation verifying `Δ 0.00 ✓` before locking postings. |
-| **Multi-Currency & FX Desk** | Selinger `Trading:FX:<CCY>` clearing for cross-currency transfers, historical `Spot`/`Closing`/`Average` rates, exposure breakdown, and custom currency definitions. |
-| **Financial Statements** | Income Statement (summary & monthly matrix with prior comparison), Balance Sheet (virtual retained earnings & FX translation adjustment), direct Cash Flow Statement, Trial Balance, and Burn/Runway analytics. |
-| **Planning** | Path-prefix budgets (`Monthly`, `Quarterly`, `Yearly`) with surplus rollover, safe daily spend velocity, and recurring scheduled templates with unlock due notices. |
-| **Rules & Portability** | Priority-ranked regex rules with dry-run testing, dry-run/deduplicated CSV, OFX/QFX, and Beancount import, formula-safe CSV/JSON/Beancount export, and WAL-checkpointed encrypted `.finnca` backups. |
+| Module                                 | What it does                                                                                                                                                                                                                     |
+| :------------------------------------- | :------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **Encrypted Vaults**                   | SQLCipher (AES-256) + Argon2id (`m=64 MiB, t=3, p=1`), `zeroize` key handling via `sqlite3_key_v2`, passphrase rotation, idle/minimize/suspend auto-lock (with Linux systemd delay inhibitor), and HMAC/B-tree integrity audits. |
+| **Double-Entry Ledger**                | Quick Entry (`Expense`, `Income`, `Transfer`) and multi-line Split Journal with arithmetic expression evaluation (`100 + 25 * 2`), draft workflow, storno reversals, bulk clearing, tag filters, and Privacy Mode masking.       |
+| **Chart of Accounts & Reconciliation** | Colon-delimited account paths (`Assets:Bank:Checking`, `Expenses:Ops:Cloud`), atomic opening balances, native multi-currency balances, and statement reconciliation verifying `Δ 0.00 ✓` before locking postings.                |
+| **Multi-Currency & FX Desk**           | Selinger `Trading:FX:<CCY>` clearing for cross-currency transfers, historical `Spot`/`Closing`/`Average` rates, exposure breakdown, and custom currency definitions.                                                             |
+| **Financial Statements**               | Income Statement (summary & monthly matrix with prior comparison), Balance Sheet (virtual retained earnings & FX translation adjustment), direct Cash Flow Statement, Trial Balance, and Burn/Runway analytics.                  |
+| **Planning**                           | Path-prefix budgets (`Monthly`, `Quarterly`, `Yearly`) with surplus rollover, safe daily spend velocity, and recurring scheduled templates with unlock due notices.                                                              |
+| **Rules & Portability**                | Priority-ranked regex rules with dry-run testing, dry-run/deduplicated CSV, OFX/QFX, and Beancount import, formula-safe CSV/JSON/Beancount export, and WAL-checkpointed encrypted `.finnca` backups.                             |
 
 ## Architecture
 
