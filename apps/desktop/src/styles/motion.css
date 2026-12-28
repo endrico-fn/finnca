@@ -1,0 +1,272 @@
+@keyframes finnca-overlay-in {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+@keyframes finnca-overlay-out {
+  from {
+    opacity: 1;
+  }
+  to {
+    opacity: 0;
+  }
+}
+
+@keyframes finnca-dialog-in {
+  from {
+    opacity: 0;
+    transform: translateY(4px) scale(0.992);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+@keyframes finnca-dialog-out {
+  from {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+  to {
+    opacity: 0;
+    transform: translateY(3px) scale(0.994);
+  }
+}
+
+@keyframes finnca-popover-in {
+  from {
+    opacity: 0;
+    transform: translate(var(--finnca-slide-x, 0px), var(--finnca-slide-y, -2px)) scale(0.985);
+  }
+  to {
+    opacity: 1;
+    transform: translate(0, 0) scale(1);
+  }
+}
+
+@keyframes finnca-popover-out {
+  from {
+    opacity: 1;
+    transform: translate(0, 0) scale(1);
+  }
+  to {
+    opacity: 0;
+    transform: translate(var(--finnca-slide-x, 0px), var(--finnca-slide-y, -2px)) scale(0.985);
+  }
+}
+
+@keyframes finnca-tooltip-in {
+  from {
+    opacity: 0;
+    transform: translate(var(--finnca-slide-x, 0px), var(--finnca-slide-y, -2px)) scale(0.98);
+  }
+  to {
+    opacity: 1;
+    transform: translate(0, 0) scale(1);
+  }
+}
+
+@keyframes finnca-tooltip-out {
+  from {
+    opacity: 1;
+    transform: translate(0, 0) scale(1);
+  }
+  to {
+    opacity: 0;
+    transform: translate(var(--finnca-slide-x, 0px), var(--finnca-slide-y, -2px)) scale(0.98);
+  }
+}
+
+.finnca-overlay[data-state="open"] {
+  animation: finnca-overlay-in var(--duration-base) var(--ease-move) both;
+}
+
+.finnca-overlay[data-state="closed"] {
+  animation: finnca-overlay-out var(--duration-fast) var(--ease-exit) both;
+}
+
+.finnca-dialog[data-state="open"] {
+  animation: finnca-dialog-in var(--duration-slow) var(--ease-enter) both;
+}
+
+.finnca-dialog[data-state="closed"] {
+  animation: finnca-dialog-out var(--duration-base) var(--ease-exit) both;
+}
+
+@keyframes finnca-drawer-in {
+  from {
+    opacity: 0;
+    transform: translateX(24px);
+  }
+  to {
+    opacity: 1;
+    transform: translateX(0);
+  }
+}
+
+@keyframes finnca-drawer-out {
+  from {
+    opacity: 1;
+    transform: translateX(0);
+  }
+  to {
+    opacity: 0;
+    transform: translateX(20px);
+  }
+}
+
+.finnca-drawer[data-state="open"] {
+  animation: finnca-drawer-in var(--duration-slow) var(--ease-enter) both;
+}
+
+.finnca-drawer[data-state="closed"] {
+  animation: finnca-drawer-out var(--duration-base) var(--ease-exit) both;
+}
+
+.finnca-popover,
+.finnca-tooltip {
+  --finnca-slide-x: 0px;
+  --finnca-slide-y: -2px;
+}
+
+.finnca-popover[data-side="top"],
+.finnca-tooltip[data-side="top"] {
+  --finnca-slide-x: 0px;
+  --finnca-slide-y: 2px;
+}
+
+.finnca-popover[data-side="bottom"],
+.finnca-tooltip[data-side="bottom"] {
+  --finnca-slide-x: 0px;
+  --finnca-slide-y: -2px;
+}
+
+.finnca-popover[data-side="left"],
+.finnca-tooltip[data-side="left"] {
+  --finnca-slide-x: 2px;
+  --finnca-slide-y: 0px;
+}
+
+.finnca-popover[data-side="right"],
+.finnca-tooltip[data-side="right"] {
+  --finnca-slide-x: -2px;
+  --finnca-slide-y: 0px;
+}
+
+.finnca-popover[data-state="open"] {
+  animation: finnca-popover-in var(--duration-base) var(--ease-enter) both;
+}
+
+.finnca-popover[data-state="closed"] {
+  animation: finnca-popover-out var(--duration-fast) var(--ease-exit) both;
+}
+
+.finnca-tooltip[data-state="open"],
+.finnca-tooltip[data-state="delayed-open"] {
+  animation: finnca-tooltip-in var(--duration-fast) var(--ease-enter) both;
+}
+
+.finnca-tooltip[data-state="closed"] {
+  animation: finnca-tooltip-out var(--duration-micro) var(--ease-exit) both;
+}
+
+@keyframes finnca-enter-fade {
+  from {
+    opacity: 0;
+    transform: translateY(4px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@keyframes finnca-toast-enter {
+  from {
+    opacity: 0;
+    transform: translateY(10px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@keyframes finnca-banner-enter {
+  from {
+    opacity: 0;
+    transform: translateY(-4px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@keyframes finnca-shake {
+  0%,
+  100% {
+    transform: translateX(0);
+  }
+  20% {
+    transform: translateX(-6px);
+  }
+  40% {
+    transform: translateX(6px);
+  }
+  60% {
+    transform: translateX(-4px);
+  }
+  80% {
+    transform: translateX(4px);
+  }
+}
+
+.finnca-enter-fade {
+  animation: finnca-enter-fade var(--duration-base) var(--ease-enter) both;
+}
+
+.finnca-toast-enter {
+  animation: finnca-toast-enter var(--duration-base) var(--ease-enter) both;
+}
+
+.finnca-banner-enter {
+  animation: finnca-banner-enter var(--duration-fast) var(--ease-enter) both;
+}
+
+.finnca-shake {
+  animation: finnca-shake var(--duration-slow) var(--ease-enter) both;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  html:root .finnca-overlay[data-state],
+  html:root .finnca-dialog[data-state],
+  html:root .finnca-drawer[data-state],
+  html:root .finnca-popover[data-state],
+  html:root .finnca-tooltip[data-state],
+  html:root .finnca-enter-fade,
+  html:root .finnca-toast-enter,
+  html:root .finnca-banner-enter,
+  html:root .finnca-shake {
+    animation-duration: 0.01ms;
+    animation-iteration-count: 1;
+  }
+}
+
+html:root[data-motion="reduced"] .finnca-overlay[data-state],
+html:root[data-motion="reduced"] .finnca-dialog[data-state],
+html:root[data-motion="reduced"] .finnca-drawer[data-state],
+html:root[data-motion="reduced"] .finnca-popover[data-state],
+html:root[data-motion="reduced"] .finnca-tooltip[data-state],
+html:root[data-motion="reduced"] .finnca-enter-fade,
+html:root[data-motion="reduced"] .finnca-toast-enter,
+html:root[data-motion="reduced"] .finnca-banner-enter,
+html:root[data-motion="reduced"] .finnca-shake {
+  animation-duration: 0.01ms;
+  animation-iteration-count: 1;
+}

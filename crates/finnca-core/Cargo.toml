@@ -1,0 +1,19 @@
+[package]
+name = "finnca-core"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[features]
+default = ["specta"]
+specta = ["dep:specta"]
+
+[dependencies]
+rust_decimal.workspace = true
+serde.workspace = true
+specta = { workspace = true, optional = true }
+thiserror.workspace = true
