@@ -1,5 +1,5 @@
 <div align="center">
-  <img src="assets/finnca.jpg" alt="Finnca" width="76" />
+  <img src="assets/finnca.svg" alt="Finnca" width="76" />
   <h1>Finnca</h1>
   <p>Encrypted, local-first double-entry accounting for personal ledgers and small businesses.</p>
   <p>

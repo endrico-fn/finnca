@@ -1,0 +1,23 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512" fill="none">
+  <defs>
+    <linearGradient id="finnca-f-grad" x1="114" y1="398" x2="284" y2="114" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#949BA3" />
+      <stop offset="48%" stop-color="#B8BFC5" />
+      <stop offset="78%" stop-color="#D8DFE2" />
+      <stop offset="100%" stop-color="#BEC5CB" />
+    </linearGradient>
+  </defs>
+
+  <rect width="512" height="512" rx="112" fill="#2B2D33" />
+
+  <g transform="rotate(45 256 256)">
+    <path
+      d="M156 114 H284 V170 H170 V232 H284 V288 H170 V398 H114 V156 A42 42 0 0 1 156 114 Z"
+      fill="url(#finnca-f-grad)"
+    />
+    <path
+      d="M342 114 H398 V356 A42 42 0 0 1 356 398 H226 V342 H342 V114 Z"
+      fill="#5FD6B2"
+    />
+  </g>
+</svg>
