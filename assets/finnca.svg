@@ -1,4 +1,5 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512" fill="none">
+  <title>Finnca</title>
   <defs>
     <linearGradient id="finnca-f-grad" x1="114" y1="398" x2="284" y2="114" gradientUnits="userSpaceOnUse">
       <stop offset="0%" stop-color="#949BA3" />
