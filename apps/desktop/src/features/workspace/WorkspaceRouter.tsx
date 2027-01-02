@@ -1,6 +1,8 @@
+import { m } from "motion/react";
 import { lazy, Suspense, useEffect, useRef } from "react";
 import { LoadingState } from "@/components/ui";
 import { useVaultSettings } from "@/hooks/useVaultQueries";
+import { FINNCA_PAGE_TRANSITION } from "@/lib/motion";
 import { applyDensityPreference, applyMotionPreference } from "@/lib/preferences";
 import { useSessionStore } from "@/stores/sessionStore";
 import { useUiStore } from "@/stores/uiStore";
@@ -140,7 +142,15 @@ export function WorkspaceRouter() {
 
   return (
     <Suspense fallback={<LoadingState label="Loading workspace..." />}>
-      <div className="flex min-h-0 flex-1 flex-col overflow-hidden">{routeContent}</div>
+      <m.div
+        key={activeRoute}
+        initial={{ opacity: 0, y: 4 }}
+        animate={{ opacity: 1, y: 0 }}
+        transition={FINNCA_PAGE_TRANSITION}
+        className="flex min-h-0 flex-1 flex-col overflow-hidden"
+      >
+        {routeContent}
+      </m.div>
     </Suspense>
   );
 }

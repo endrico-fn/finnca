@@ -183,7 +183,10 @@ export function CurrencyCatalogPanel({
                       : undefined;
 
                   return (
-                    <tr key={item.code} className="hover:bg-hover/50">
+                    <tr
+                      key={item.code}
+                      className="transition-colors duration-micro hover:bg-hover/50"
+                    >
                       <td className="px-[var(--space-cell-x)] py-[var(--space-cell-y)] font-mono font-medium text-ink">
                         <span className="inline-flex items-center gap-1.5">
                           {item.code}

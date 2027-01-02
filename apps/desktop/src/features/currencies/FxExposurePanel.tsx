@@ -69,7 +69,10 @@ export function FxExposurePanel({
                 {(exposure?.items ?? []).map((item) => {
                   const isBase = item.currencyCode === effectiveBaseCurrency;
                   return (
-                    <tr key={item.currencyCode} className="hover:bg-hover/50">
+                    <tr
+                      key={item.currencyCode}
+                      className="transition-colors duration-micro hover:bg-hover/50"
+                    >
                       <td className="px-[var(--space-cell-x)] py-[var(--space-cell-y)]">
                         <div className="flex items-center gap-1.5">
                           <span className="font-mono font-medium text-ink">

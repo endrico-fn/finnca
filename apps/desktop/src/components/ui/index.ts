@@ -37,6 +37,7 @@ export {
 } from "./Input";
 export { InspectorDrawer, type InspectorDrawerProps } from "./InspectorDrawer";
 export { KpiCard, type KpiCardProps } from "./KpiCard";
+export { MotionProvider, type MotionProviderProps } from "./MotionProvider";
 export {
   Panel,
   PanelBody,

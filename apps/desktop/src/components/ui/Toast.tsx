@@ -1,6 +1,8 @@
 import { AlertCircle, AlertTriangle, CheckCircle2, Info, X } from "lucide-react";
+import { AnimatePresence, m } from "motion/react";
 import { type ReactNode, useEffect, useRef, useState } from "react";
 import { cn } from "@/lib/cn";
+import { FINNCA_EASE_ENTER } from "@/lib/motion";
 import { type ToastItem, type ToastTone, useUiStore } from "@/stores/uiStore";
 
 const TONE_CONTAINER_CLASSES: Record<ToastTone, string> = {
@@ -87,15 +89,19 @@ function ToastCard({ toast, onDismiss, autoDismissMs = 5000 }: ToastCardProps) {
   const role = toast.tone === "negative" || toast.tone === "warning" ? "alert" : "status";
 
   return (
-    // biome-ignore lint/a11y/noStaticElementInteractions: WCAG 2.2.1 pause auto-dismiss on hover/focus
-    <div
+    <m.div
+      layout
+      initial={{ opacity: 0, y: 10, scale: 0.98 }}
+      animate={{ opacity: 1, y: 0, scale: 1 }}
+      exit={{ opacity: 0, y: 6, scale: 0.98 }}
+      transition={{ duration: 0.16, ease: FINNCA_EASE_ENTER }}
       role={role}
       onMouseEnter={() => setIsPaused(true)}
       onMouseLeave={() => setIsPaused(false)}
       onFocus={() => setIsPaused(true)}
       onBlur={() => setIsPaused(false)}
       className={cn(
-        "finnca-toast-enter pointer-events-auto flex items-start gap-2.5 rounded-xs border p-3 text-ink shadow-popover",
+        "pointer-events-auto flex items-start gap-2.5 rounded-xs border p-3 text-ink shadow-popover",
         TONE_CONTAINER_CLASSES[toast.tone],
       )}
     >
@@ -114,7 +120,7 @@ function ToastCard({ toast, onDismiss, autoDismissMs = 5000 }: ToastCardProps) {
       >
         <X aria-hidden="true" className="h-3.5 w-3.5" />
       </button>
-    </div>
+    </m.div>
   );
 }
 
@@ -131,18 +137,20 @@ export function ToastViewport({ autoDismissMs = 5000, className }: ToastViewport
     <section
       aria-label="Notifications"
       className={cn(
-        "pointer-events-none fixed right-4 bottom-10 z-[var(--z-toast)] flex w-80 max-w-[calc(100vw-2rem)] flex-col gap-2",
+        "pointer-events-none fixed right-4 bottom-[calc(var(--spacing-statusline)+12px)] z-[var(--z-toast)] flex w-80 max-w-[calc(100vw-2rem)] flex-col gap-2",
         className,
       )}
     >
-      {toasts.map((toast) => (
-        <ToastCard
-          key={toast.id}
-          toast={toast}
-          onDismiss={dismissToast}
-          autoDismissMs={autoDismissMs}
-        />
-      ))}
+      <AnimatePresence mode="popLayout" initial={false}>
+        {toasts.map((toast) => (
+          <ToastCard
+            key={toast.id}
+            toast={toast}
+            onDismiss={dismissToast}
+            autoDismissMs={autoDismissMs}
+          />
+        ))}
+      </AnimatePresence>
     </section>
   );
 }

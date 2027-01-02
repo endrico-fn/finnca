@@ -1,5 +1,7 @@
-import type { ReactNode } from "react";
+import { m } from "motion/react";
+import { type ReactNode, useId } from "react";
 import { cn } from "@/lib/cn";
+import { FINNCA_SPRING_INDICATOR } from "@/lib/motion";
 
 export interface SegmentedOption<T extends string> {
   value: T;
@@ -24,6 +26,8 @@ export function SegmentedControl<T extends string>({
   size = "sm",
   className,
 }: SegmentedControlProps<T>) {
+  const indicatorId = useId();
+
   return (
     <fieldset
       aria-label={ariaLabel}
@@ -42,16 +46,22 @@ export function SegmentedControl<T extends string>({
             aria-pressed={active}
             onClick={() => onValueChange(option.value)}
             className={cn(
-              "inline-flex items-center justify-center gap-1.5 rounded-xs font-medium whitespace-nowrap select-none transition-colors duration-fast cursor-pointer",
+              "relative inline-flex items-center justify-center gap-1.5 rounded-xs font-medium whitespace-nowrap select-none transition-colors duration-fast cursor-pointer",
               "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-accent",
               "disabled:pointer-events-none disabled:opacity-45",
               size === "xs" ? "h-5 px-2 text-label" : "h-6 px-2.5 text-label",
-              active
-                ? "bg-elevated text-ink shadow-[inset_0_0_0_1px_var(--color-hairline-strong)]"
-                : "text-ink-muted hover:text-ink",
+              active ? "text-ink" : "text-ink-muted hover:text-ink",
             )}
           >
-            {option.label}
+            {active && (
+              <m.span
+                layoutId={indicatorId}
+                transition={FINNCA_SPRING_INDICATOR}
+                aria-hidden="true"
+                className="absolute inset-0 rounded-xs bg-elevated shadow-[inset_0_0_0_1px_var(--color-hairline-strong)]"
+              />
+            )}
+            <span className="relative z-[1] inline-flex items-center gap-1.5">{option.label}</span>
           </button>
         );
       })}

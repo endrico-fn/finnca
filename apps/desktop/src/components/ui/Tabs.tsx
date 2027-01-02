@@ -65,7 +65,7 @@ export function TabsContent({ className, ...props }: TabsContentProps) {
   return (
     <TabsPrimitive.Content
       className={cn(
-        "mt-3 rounded-xs focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent",
+        "finnca-enter-fade mt-3 rounded-xs focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent",
         className,
       )}
       {...props}

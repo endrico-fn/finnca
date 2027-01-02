@@ -1,7 +1,9 @@
 import { PanelLeftClose, PanelLeftOpen } from "lucide-react";
+import { m } from "motion/react";
 import { useState } from "react";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui";
 import { cn } from "@/lib/cn";
+import { FINNCA_SPRING_INDICATOR } from "@/lib/motion";
 import { modifierGlyph } from "@/lib/platform";
 import { useUiStore } from "@/stores/uiStore";
 import { SHELL_NAV_ITEMS, type ShellNavItem } from "./navigation";
@@ -40,9 +42,11 @@ function SidebarNavButton({ item, isActive, collapsed, onSelect }: SidebarNavBut
           )}
         >
           {isActive && (
-            <span
+            <m.span
+              layoutId="sidebar-active-rail"
+              transition={FINNCA_SPRING_INDICATOR}
               aria-hidden="true"
-              className="absolute top-1.5 bottom-1.5 left-0 w-[2px] bg-accent transition-opacity duration-fast ease-move"
+              className="absolute top-1.5 bottom-1.5 left-0 w-[2px] bg-accent"
             />
           )}
 
@@ -100,7 +104,7 @@ export function Sidebar({ className }: SidebarProps) {
     <aside
       aria-label="Workspace sidebar"
       className={cn(
-        "relative flex shrink-0 flex-col justify-between overflow-hidden border-r border-hairline bg-surface select-none",
+        "relative flex shrink-0 flex-col justify-between overflow-hidden border-r border-hairline bg-surface transition-[width] duration-slow ease-move select-none",
         sidebarCollapsed ? "w-[var(--spacing-sidebar-collapsed)]" : "w-[var(--spacing-sidebar)]",
         className,
       )}
