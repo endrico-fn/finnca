@@ -1,5 +1,7 @@
 //! Recurring scheduled entry templates, anchored recurrence rules, and due posting.
 
+use std::collections::HashMap;
+
 use finnca_core::{
     AccountType, FinncaError, QuickEntryKind, evaluate_expression, parse_decimal_to_minor,
     validate_iso_date, validate_safe_js_minor,
@@ -712,6 +714,7 @@ fn load_stored_scheduled(
         })
         .map_err(|err| map_sqlite_error("failed to execute scheduled_entries query", &err))?;
 
+    let account_paths = load_account_paths_map(conn)?;
     let mut out = Vec::new();
     for row_res in rows {
         let (
@@ -732,8 +735,14 @@ fn load_stored_scheduled(
             serde_json::from_str(&template_json).map_err(|err| FinncaError::StorageError {
                 message: format!("corrupted scheduled template JSON for '{id}': {err}"),
             })?;
-        let from_account_path = lookup_account_path_or_id(conn, &template.from_account_id)?;
-        let to_account_path = lookup_account_path_or_id(conn, &template.to_account_id)?;
+        let from_account_path = account_paths
+            .get(&template.from_account_id)
+            .cloned()
+            .unwrap_or_else(|| template.from_account_id.clone());
+        let to_account_path = account_paths
+            .get(&template.to_account_id)
+            .cloned()
+            .unwrap_or_else(|| template.to_account_id.clone());
 
         out.push(StoredScheduledRow {
             id,
@@ -752,16 +761,22 @@ fn load_stored_scheduled(
     Ok(out)
 }
 
-fn lookup_account_path_or_id(conn: &Connection, account_id: &str) -> Result<String, FinncaError> {
-    let path_opt: Option<String> = conn
-        .query_row(
-            "SELECT path FROM accounts WHERE id = ?1",
-            params![account_id],
-            |row| row.get(0),
-        )
-        .optional()
-        .map_err(|err| map_sqlite_error("failed to look up account path", &err))?;
-    Ok(path_opt.unwrap_or_else(|| account_id.to_string()))
+fn load_account_paths_map(conn: &Connection) -> Result<HashMap<String, String>, FinncaError> {
+    let mut stmt = conn
+        .prepare("SELECT id, path FROM accounts")
+        .map_err(|err| map_sqlite_error("failed to prepare account paths query", &err))?;
+    let rows = stmt
+        .query_map([], |row| {
+            Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?))
+        })
+        .map_err(|err| map_sqlite_error("failed to execute account paths query", &err))?;
+    let mut map = HashMap::new();
+    for row_res in rows {
+        let (id, path) =
+            row_res.map_err(|err| map_sqlite_error("failed to read account path row", &err))?;
+        map.insert(id, path);
+    }
+    Ok(map)
 }
 
 fn load_single_scheduled_item(

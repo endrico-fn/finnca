@@ -10,13 +10,11 @@ pub use mutations::{
 pub(super) use queries::load_account_item;
 pub use queries::{get_account_detail, list_accounts};
 
-use std::collections::HashMap;
-
 use finnca_core::{AccountType, CashFlowActivity, FinncaError, JournalStatus, ReconcileState};
 use rusqlite::{Connection, OptionalExtension, params};
 use serde::{Deserialize, Serialize};
 
-use super::{CurrencyMeta, account_type_from_str, lookup_currency, map_sqlite_error};
+use super::{CurrencyMeta, account_type_from_str, lookup_currency_cached, map_sqlite_error};
 
 /// Balance held by an account in a single currency, with optional base-currency conversion.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, specta::Type)]
@@ -345,18 +343,4 @@ pub(super) fn parse_account_row(raw: RawAccountTuple) -> Result<AccountRow, Finn
         cash_flow_activity: CashFlowActivity::from_str_db(&activity_raw)?,
         is_cash_equivalent: is_cash_equivalent_i64 != 0,
     })
-}
-
-pub(super) fn lookup_currency_cached(
-    conn: &Connection,
-    cache: &mut HashMap<String, CurrencyMeta>,
-    code: &str,
-) -> Result<CurrencyMeta, FinncaError> {
-    let normalized = code.trim().to_ascii_uppercase();
-    if let Some(cached) = cache.get(&normalized) {
-        return Ok(cached.clone());
-    }
-    let meta = lookup_currency(conn, &normalized)?;
-    cache.insert(meta.code.clone(), meta.clone());
-    Ok(meta)
 }

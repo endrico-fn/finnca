@@ -1150,3 +1150,70 @@ fn stored_account_classification_drives_cash_flow_and_liquidity()
 
     Ok(())
 }
+
+#[test]
+fn non_base_fx_trade_spread_stays_in_cta_and_preserves_bs_is_articulation()
+-> Result<(), Box<dyn std::error::Error>> {
+    let dir = tempdir()?;
+    let mut manager = setup_empty_vault(dir.path(), "USD")?;
+    manager.set_currency_active("EUR", true)?;
+    manager.set_currency_active("GBP", true)?;
+
+    let eur_bank = create_acct(&mut manager, "Assets:Bank:EUR", Some("EUR"))?;
+    let gbp_bank = create_acct(&mut manager, "Assets:Bank:GBP", Some("GBP"))?;
+    let income = create_acct(&mut manager, "Income:Salary", None)?;
+
+    manager.record_fx_rate(&RecordFxRateInput {
+        from_currency: "EUR".to_string(),
+        to_currency: "USD".to_string(),
+        rate_decimal: "1.10".to_string(),
+        rate_type: FxRateType::Spot,
+        observed_at: "2026-01-01".to_string(),
+    })?;
+    manager.record_fx_rate(&RecordFxRateInput {
+        from_currency: "GBP".to_string(),
+        to_currency: "USD".to_string(),
+        rate_decimal: "1.30".to_string(),
+        rate_type: FxRateType::Spot,
+        observed_at: "2026-01-01".to_string(),
+    })?;
+
+    // Fund EUR 100.00 (worth USD 110.00).
+    book_quick(
+        &mut manager,
+        QuickEntryKind::Income,
+        "2026-01-05",
+        &income,
+        &eur_bank,
+        "100.00",
+    )?;
+
+    // Convert EUR 100.00 -> GBP 90.00 (GBP 90 * 1.30 = USD 117.00, +USD 7.00 FX spread in Trading:FX).
+    manager.create_quick_entry(CreateQuickEntryInput {
+        kind: QuickEntryKind::Transfer,
+        entry_date: "2026-01-10".to_string(),
+        description: "EUR to GBP conversion".to_string(),
+        payee: "FX Desk".to_string(),
+        from_account_id: eur_bank,
+        to_account_id: gbp_bank,
+        amount_expression: "100.00".to_string(),
+        currency_code: Some("EUR".to_string()),
+        target_amount_expression: Some("90.00".to_string()),
+        fx_rate_decimal: None,
+        tags: Vec::new(),
+        save_as_draft: false,
+        reference_no: None,
+        idempotency_key: None,
+    })?;
+
+    let bs = manager.get_balance_sheet("2026-01-31")?;
+    let ytd_is = manager.get_income_statement("2026-01-01", "2026-01-31", false)?;
+
+    assert!(bs.equation_balanced);
+    assert_eq!(bs.total_assets_minor, bs.total_liabilities_and_equity_minor);
+    assert_eq!(bs.current_period_net_income_minor, ytd_is.net_income_minor);
+    assert_eq!(ytd_is.net_income_minor, 11_000);
+    assert_eq!(bs.translation_adjustment_minor, 700);
+
+    Ok(())
+}

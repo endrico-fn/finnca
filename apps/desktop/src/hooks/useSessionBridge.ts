@@ -1,10 +1,5 @@
 import { useEffect, useRef } from "react";
-import {
-  ACCOUNTS_QUERY_KEY,
-  accountDetailQueryKey,
-  accountRegisterQueryKey,
-  RECONCILIATION_QUERY_KEY,
-} from "@/features/accounts/queryKeys";
+import { ACCOUNTS_QUERY_KEY, RECONCILIATION_QUERY_KEY } from "@/features/accounts/queryKeys";
 import { LEDGER_QUERY_KEY } from "@/features/ledger/queryKeys";
 import { PLANNING_QUERY_KEY } from "@/features/planning/queryKeys";
 import { commands, events, type LedgerMutated } from "@/lib/bindings";
@@ -28,7 +23,6 @@ const RESUME_VERIFY_THROTTLE_MS = 1_000;
 
 function invalidateForLedgerMutation(payload: LedgerMutated): void {
   const kind = payload.mutationKind;
-  const vaultId = useSessionStore.getState().session?.vaultId ?? null;
 
   void queryClient.invalidateQueries({ queryKey: VAULT_TELEMETRY_QUERY_KEY });
   void queryClient.invalidateQueries({ queryKey: AUDIT_LOGS_QUERY_KEY });
@@ -82,15 +76,6 @@ function invalidateForLedgerMutation(payload: LedgerMutated): void {
   void queryClient.invalidateQueries({ queryKey: PAYEES_QUERY_KEY });
   void queryClient.invalidateQueries({ queryKey: REPORTS_QUERY_KEY });
   void queryClient.invalidateQueries({ queryKey: FX_QUERY_KEY });
-
-  if (payload.affectedAccounts.length > 0 && vaultId) {
-    for (const accountId of payload.affectedAccounts) {
-      void queryClient.invalidateQueries({ queryKey: accountDetailQueryKey(vaultId, accountId) });
-      void queryClient.invalidateQueries({
-        queryKey: accountRegisterQueryKey(vaultId, accountId, undefined),
-      });
-    }
-  }
 }
 
 function pushScheduledDueToast(count: number): void {

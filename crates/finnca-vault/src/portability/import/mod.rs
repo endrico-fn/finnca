@@ -29,7 +29,8 @@ use crate::repositories::ledger::{
 use crate::repositories::rules::{AutomationRuleItem, CompiledRuleMatcher, list_rules};
 use crate::repositories::{
     CurrencyMeta, account_type_from_str, account_type_to_str, ensure_account_eligible,
-    ensure_trading_fx_account, lookup_currency, map_sqlite_error, normalize_optional,
+    ensure_trading_fx_account, lookup_currency, lookup_currency_cached, map_sqlite_error,
+    normalize_optional,
 };
 use crate::settings::load_settings;
 
@@ -1080,20 +1081,6 @@ pub(super) fn load_account_path_cache(
         cache.insert(canonical, id);
     }
     Ok(cache)
-}
-
-pub(super) fn lookup_currency_cached(
-    conn: &Connection,
-    cache: &mut HashMap<String, CurrencyMeta>,
-    code: &str,
-) -> Result<CurrencyMeta, FinncaError> {
-    let normalized = code.trim().to_ascii_uppercase();
-    if let Some(cached) = cache.get(&normalized) {
-        return Ok(cached.clone());
-    }
-    let meta = lookup_currency(conn, &normalized)?;
-    cache.insert(meta.code.clone(), meta.clone());
-    Ok(meta)
 }
 
 fn validate_import_file_size(len_bytes: u64) -> Result<(), FinncaError> {

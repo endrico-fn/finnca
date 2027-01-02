@@ -1,5 +1,5 @@
 import { useQuery } from "@tanstack/react-query";
-import { ChevronLeft, ChevronRight, RefreshCw, Search, ShieldCheck } from "lucide-react";
+import { RefreshCw, Search, ShieldCheck } from "lucide-react";
 import { useMemo, useState } from "react";
 import {
   AlertBanner,
@@ -10,6 +10,7 @@ import {
   Panel,
   PanelBody,
   PanelHeader,
+  TablePagination,
 } from "@/components/ui";
 import { expectOk } from "@/lib/api";
 import { commands } from "@/lib/bindings";
@@ -51,8 +52,6 @@ export function AuditLogPanel() {
     );
   }, [items, searchQuery]);
   const totalCount = auditQuery.data?.totalCount ?? 0;
-  const canPrev = offset > 0;
-  const canNext = offset + PAGE_SIZE < totalCount;
 
   return (
     <Panel>
@@ -114,7 +113,7 @@ export function AuditLogPanel() {
           <>
             <div className="max-h-80 overflow-auto rounded-xs border border-hairline bg-canvas">
               <table className="w-full border-collapse text-left text-xs">
-                <thead className="sticky top-0 z-10 bg-elevated">
+                <thead className="sticky top-0 z-[var(--z-sticky)] bg-elevated">
                   <tr className="border-b border-hairline font-mono text-caption uppercase tracking-wider text-ink-muted">
                     <th className="px-[var(--space-cell-x)] py-[var(--space-cell-y)] font-medium">
                       UTC Timestamp
@@ -132,7 +131,10 @@ export function AuditLogPanel() {
                 </thead>
                 <tbody className="divide-y divide-hairline">
                   {filteredItems.map((entry) => (
-                    <tr key={entry.id} className="hover:bg-hover/40">
+                    <tr
+                      key={entry.id}
+                      className="transition-colors duration-micro hover:bg-hover/40"
+                    >
                       <td className="whitespace-nowrap px-[var(--space-cell-x)] py-[var(--space-cell-y)] font-mono text-label text-ink-muted tabular-nums">
                         {formatAuditTimestamp(entry.createdAt)}
                       </td>
@@ -161,33 +163,16 @@ export function AuditLogPanel() {
             </div>
 
             {totalCount > PAGE_SIZE && (
-              <div className="flex items-center justify-between gap-2 text-label text-ink-muted">
-                <span className="font-mono tabular-nums">
-                  Showing {offset + 1}–{Math.min(offset + PAGE_SIZE, totalCount)} of {totalCount}
-                </span>
-                <div className="flex items-center gap-1.5">
-                  <Button
-                    type="button"
-                    size="xs"
-                    variant="secondary"
-                    disabled={!canPrev}
-                    leftIcon={<ChevronLeft className="h-3.5 w-3.5" />}
-                    onClick={() => setOffset((prev) => Math.max(0, prev - PAGE_SIZE))}
-                  >
-                    Previous
-                  </Button>
-                  <Button
-                    type="button"
-                    size="xs"
-                    variant="secondary"
-                    disabled={!canNext}
-                    rightIcon={<ChevronRight className="h-3.5 w-3.5" />}
-                    onClick={() => setOffset((prev) => prev + PAGE_SIZE)}
-                  >
-                    Next
-                  </Button>
-                </div>
-              </div>
+              <TablePagination
+                totalCount={totalCount}
+                limit={PAGE_SIZE}
+                offset={offset}
+                itemCount={items.length}
+                noun="events"
+                isLoading={auditQuery.isFetching}
+                onPageChange={setOffset}
+                className="rounded-xs border border-hairline"
+              />
             )}
           </>
         )}

@@ -9,8 +9,8 @@ use std::time::{Duration, Instant};
 
 use crate::time::{today_local_iso, utc_now_iso};
 use finnca_core::{
-    AccountPath, AccountType, CurrencyDef, FinncaError, ReconcileState, StarterTemplate,
-    find_iso4217, iso4217_catalog, starter_accounts,
+    AccountPath, CurrencyDef, FinncaError, ReconcileState, StarterTemplate, find_iso4217,
+    iso4217_catalog, starter_accounts,
 };
 use rusqlite::{TransactionBehavior, params};
 use serde::{Deserialize, Serialize};
@@ -254,7 +254,7 @@ fn seed_starter_accounts(
         let parsed_path = AccountPath::parse(&spec.path)?;
         let account_id = Uuid::now_v7().to_string();
         let canonical = parsed_path.canonical_key();
-        let account_type = account_type_to_str(spec.account_type);
+        let account_type = spec.account_type.as_str();
 
         stmt.execute(params![
             account_id,
@@ -273,17 +273,6 @@ fn seed_starter_accounts(
     }
 
     Ok(())
-}
-
-const fn account_type_to_str(kind: AccountType) -> &'static str {
-    match kind {
-        AccountType::Asset => "Asset",
-        AccountType::Liability => "Liability",
-        AccountType::Equity => "Equity",
-        AccountType::Income => "Income",
-        AccountType::Expense => "Expense",
-        AccountType::Trading => "Trading",
-    }
 }
 
 /// Copies the vault to `<file>.pre-v<old>.bak` before an in-place schema migration.

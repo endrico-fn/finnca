@@ -50,7 +50,11 @@ export function SegmentedRadioGroup<T extends string>({
   disabled = false,
 }: SegmentedRadioGroupProps<T>) {
   return (
-    <div role="radiogroup" aria-label={ariaLabel} className="grid grid-cols-2 gap-1.5">
+    <div
+      role="radiogroup"
+      aria-label={ariaLabel}
+      className={cn("grid gap-1.5", options.length === 3 ? "grid-cols-3" : "grid-cols-2")}
+    >
       {options.map((option) => {
         const checked = option.value === value;
         return (

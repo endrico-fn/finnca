@@ -24,11 +24,11 @@ import type {
   TagItem,
 } from "@/lib/bindings";
 import { commands } from "@/lib/bindings";
-import { cn } from "@/lib/cn";
 import { formatFinncaError } from "@/lib/format";
 import { queryClient } from "@/lib/queryClient";
 import { useUiStore } from "@/stores/uiStore";
 import { RULES_QUERY_KEY } from "./queryKeys";
+import { SegmentedRadioGroup } from "./SettingsPrimitives";
 
 const I32_MIN = -2_147_483_648;
 const I32_MAX = 2_147_483_647;
@@ -253,7 +253,11 @@ export function AutomationRuleEditorDialog({
           </DialogDescription>
         </DialogHeader>
 
-        <form onSubmit={(event) => void handleSaveRule(event)} noValidate>
+        <form
+          onSubmit={(event) => void handleSaveRule(event)}
+          noValidate
+          className="flex min-h-0 flex-auto flex-col"
+        >
           <DialogBody className="space-y-[var(--space-section-gap)]">
             <div className="grid grid-cols-1 gap-[var(--space-section-gap)] sm:grid-cols-12">
               <div className="space-y-1.5 sm:col-span-8">
@@ -296,39 +300,13 @@ export function AutomationRuleEditorDialog({
 
             <div className="space-y-1.5">
               <FieldLabel required>Match Field</FieldLabel>
-              <div
-                role="radiogroup"
-                aria-label="Rule match field"
-                className="grid grid-cols-3 gap-1.5"
-              >
-                {MATCH_FIELD_OPTIONS.map((option) => {
-                  const selected = matchField === option.value;
-                  return (
-                    <label
-                      key={option.value}
-                      className={cn(
-                        "flex flex-col items-start rounded-xs border px-2.5 py-2 text-left transition-colors cursor-pointer",
-                        selected
-                          ? "border-accent bg-accent-subtle text-ink"
-                          : "border-hairline-strong bg-canvas text-ink-secondary hover:border-ink-subtle hover:bg-hover hover:text-ink",
-                        isSubmitting && "pointer-events-none opacity-50",
-                      )}
-                    >
-                      <input
-                        type="radio"
-                        name="rule-match-field"
-                        value={option.value}
-                        checked={selected}
-                        disabled={isSubmitting}
-                        onChange={() => setMatchField(option.value)}
-                        className="sr-only"
-                      />
-                      <span className="text-label font-medium">{option.label}</span>
-                      <span className="mt-0.5 text-caption text-ink-muted">{option.hint}</span>
-                    </label>
-                  );
-                })}
-              </div>
+              <SegmentedRadioGroup<RuleMatchField>
+                ariaLabel="Rule match field"
+                value={matchField}
+                options={MATCH_FIELD_OPTIONS}
+                onChange={setMatchField}
+                disabled={isSubmitting}
+              />
             </div>
 
             <div className="space-y-1.5">

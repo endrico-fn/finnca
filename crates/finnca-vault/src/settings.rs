@@ -17,13 +17,16 @@ const KEY_ANIMATION_LEVEL: &str = "settings.animation_level";
 const KEY_PRIVACY_MODE_DEFAULT: &str = "settings.privacy_mode_default";
 const KEY_LOCK_BEFORE_DATE: &str = "settings.lock_before_date";
 
-/// Ledger immutability and period-closing enforcement policy.
+/// Reconciliation undo and non-draft bulk-tagging policy.
+///
+/// Posted-entry immutability and configured `lock_before_date` cutoffs are enforced
+/// unconditionally across both modes at both the application and SQLite trigger layers.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize, specta::Type)]
 pub enum AccountingPolicy {
-    /// Allows flexible personal edits with audit-safe warnings where appropriate.
+    /// Allows undoing statement reconciliations and bulk-tagging posted entries.
     #[default]
     FlexiblePersonal,
-    /// Enforces strict period locking and reversal-only accounting rules.
+    /// Locks completed reconciliations and restricts bulk-tagging to draft entries.
     StrictAudit,
 }
 

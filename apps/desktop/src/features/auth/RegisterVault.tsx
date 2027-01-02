@@ -1,14 +1,10 @@
-import { useQuery } from "@tanstack/react-query";
 import { ArrowLeft, FolderOpen, ShieldCheck } from "lucide-react";
 import { type FormEvent, useMemo, useState } from "react";
 import { Button, Combobox, FieldError, FieldLabel, Input, SegmentedControl } from "@/components/ui";
+import { useVaultCurrencies } from "@/hooks/useVaultQueries";
 import { commands, type StarterTemplate, type VaultSummary_Serialize } from "@/lib/bindings";
 import { cn } from "@/lib/cn";
-import {
-  currenciesCatalogQueryKey,
-  fetchCurrenciesFromIpc,
-  toCurrencyComboboxOptions,
-} from "@/lib/currencies";
+import { toCurrencyComboboxOptions } from "@/lib/currencies";
 import { formatFinncaError } from "@/lib/format";
 import { queryClient } from "@/lib/queryClient";
 import { useSessionStore } from "@/stores/sessionStore";
@@ -48,10 +44,7 @@ export function RegisterVault({ onOpenExistingVault, className }: RegisterVaultP
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [formError, setFormError] = useState<string | null>(null);
 
-  const currenciesQuery = useQuery({
-    queryKey: currenciesCatalogQueryKey(null),
-    queryFn: fetchCurrenciesFromIpc,
-  });
+  const currenciesQuery = useVaultCurrencies();
 
   const currencyOptions = useMemo(
     () => toCurrencyComboboxOptions(currenciesQuery.data ?? []),

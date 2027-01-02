@@ -1,5 +1,10 @@
 import { create } from "zustand";
-import type { LockReason, VaultSessionInfo, VaultSummary_Serialize } from "@/lib/bindings";
+import type {
+  LockReason,
+  VaultSessionInfo,
+  VaultSettings_Serialize,
+  VaultSummary_Serialize,
+} from "@/lib/bindings";
 import { applyDensityPreference, applyMotionPreference } from "@/lib/preferences";
 import { useUiStore } from "@/stores/uiStore";
 
@@ -21,6 +26,7 @@ export interface SessionState {
   lastActivityAt: number | null;
   setBootState: (vaults: VaultSummary_Serialize[], options?: BootStateOptions) => void;
   setUnlocked: (session: VaultSessionInfo, vaults?: VaultSummary_Serialize[]) => void;
+  updateSessionSettings: (settings: VaultSettings_Serialize) => void;
   setVaults: (vaults: VaultSummary_Serialize[]) => void;
   renameVaultInState: (vaultId: string, name: string) => void;
   setActiveVaultId: (vaultId: string | null) => void;
@@ -79,6 +85,18 @@ export const useSessionStore = create<SessionState>((set) => ({
       lastActivityAt: Date.now(),
     }));
   },
+
+  updateSessionSettings: (settings) =>
+    set((state) => ({
+      session: state.session
+        ? {
+            ...state.session,
+            baseCurrency: settings.baseCurrency,
+            timeoutSeconds: settings.timeoutSeconds,
+            settings,
+          }
+        : state.session,
+    })),
 
   setVaults: (vaults) =>
     set((state) => ({

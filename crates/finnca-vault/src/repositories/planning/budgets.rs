@@ -37,26 +37,11 @@ pub enum BudgetPeriod {
     Yearly,
 }
 
-impl BudgetPeriod {
-    const fn as_str(self) -> &'static str {
-        match self {
-            Self::Monthly => "Monthly",
-            Self::Quarterly => "Quarterly",
-            Self::Yearly => "Yearly",
-        }
-    }
-
-    fn from_str_db(raw: &str) -> Result<Self, FinncaError> {
-        match raw {
-            "Monthly" => Ok(Self::Monthly),
-            "Quarterly" => Ok(Self::Quarterly),
-            "Yearly" => Ok(Self::Yearly),
-            _ => Err(FinncaError::StorageError {
-                message: format!("invalid budget period_type '{raw}'"),
-            }),
-        }
-    }
-}
+finnca_core::db_string_enum!(BudgetPeriod, "budget period_type" {
+    Monthly => "Monthly",
+    Quarterly => "Quarterly",
+    Yearly => "Yearly",
+});
 
 /// Threshold status derived from budget utilization percentage (`NearLimit >= 80%`, `Exceeded > 100%`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, specta::Type)]

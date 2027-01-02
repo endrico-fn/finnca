@@ -1,4 +1,3 @@
-import { useQuery } from "@tanstack/react-query";
 import { type FormEvent, useEffect, useMemo, useRef, useState } from "react";
 import {
   Button,
@@ -16,20 +15,17 @@ import {
   Input,
   ToggleSwitch,
 } from "@/components/ui";
+import { SegmentedRadioGroup } from "@/features/workspace/SettingsPrimitives";
+import { useVaultCurrencies } from "@/hooks/useVaultQueries";
 import { type BudgetPeriod, type BudgetProgressItem, commands } from "@/lib/bindings";
 import { cn } from "@/lib/cn";
-import {
-  currenciesCatalogQueryKey,
-  fetchCurrenciesFromIpc,
-  toCurrencyComboboxOptions,
-} from "@/lib/currencies";
+import { toCurrencyComboboxOptions } from "@/lib/currencies";
 import { isValidIsoDate } from "@/lib/dates";
 import { formatFinncaError, formatMinorMoney } from "@/lib/format";
 import { formatMinorBigIntDecimal } from "@/lib/money";
 import { extractPathPrefixes } from "@/lib/pathFilter";
 import { queryClient } from "@/lib/queryClient";
 import { REPORTS_QUERY_KEY } from "@/lib/queryKeys";
-import { useSessionStore } from "@/stores/sessionStore";
 import { useUiStore } from "@/stores/uiStore";
 import { PLANNING_QUERY_KEY } from "./queryKeys";
 
@@ -59,7 +55,6 @@ export function BudgetModal({
   baseCurrency,
   onSaved,
 }: BudgetModalProps) {
-  const session = useSessionStore((state) => state.session);
   const pushToast = useUiStore((state) => state.pushToast);
   const prefixInputRef = useRef<HTMLInputElement>(null);
   const evalSeqRef = useRef(0);
@@ -78,11 +73,7 @@ export function BudgetModal({
     error: string | null;
   } | null>(null);
 
-  const currenciesQuery = useQuery({
-    queryKey: currenciesCatalogQueryKey(session?.vaultId),
-    queryFn: fetchCurrenciesFromIpc,
-    enabled: open,
-  });
+  const currenciesQuery = useVaultCurrencies({ enabled: open });
 
   const currencies = currenciesQuery.data ?? [];
   const currencyOptions = useMemo(() => toCurrencyComboboxOptions(currencies), [currencies]);
@@ -258,6 +249,7 @@ export function BudgetModal({
           onSubmit={(event) => void handleSubmit(event)}
           noValidate
           aria-describedby={formError ? "budget-form-error" : undefined}
+          className="flex min-h-0 flex-auto flex-col"
         >
           <DialogBody className="space-y-4">
             <div className="space-y-1.5">
@@ -357,39 +349,13 @@ export function BudgetModal({
 
             <div className="space-y-1.5">
               <FieldLabel required>Evaluation Period</FieldLabel>
-              <div
-                role="radiogroup"
-                aria-label="Budget evaluation period"
-                className="grid grid-cols-3 gap-1.5"
-              >
-                {PERIOD_OPTIONS.map((option) => {
-                  const selected = periodType === option.value;
-                  return (
-                    <label
-                      key={option.value}
-                      className={cn(
-                        "flex flex-col items-start rounded-xs border px-2.5 py-2 text-left transition-colors cursor-pointer",
-                        selected
-                          ? "border-accent bg-accent-subtle text-ink"
-                          : "border-hairline-strong bg-canvas text-ink-secondary hover:border-ink-subtle hover:bg-hover hover:text-ink",
-                        isSubmitting && "pointer-events-none opacity-50",
-                      )}
-                    >
-                      <input
-                        type="radio"
-                        name="budget-period"
-                        value={option.value}
-                        checked={selected}
-                        disabled={isSubmitting}
-                        onChange={() => setPeriodType(option.value)}
-                        className="sr-only"
-                      />
-                      <span className="text-xs font-medium">{option.label}</span>
-                      <span className="mt-0.5 text-caption text-ink-muted">{option.hint}</span>
-                    </label>
-                  );
-                })}
-              </div>
+              <SegmentedRadioGroup<BudgetPeriod>
+                ariaLabel="Budget evaluation period"
+                value={periodType}
+                options={PERIOD_OPTIONS}
+                onChange={setPeriodType}
+                disabled={isSubmitting}
+              />
             </div>
 
             <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">

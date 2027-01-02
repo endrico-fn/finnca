@@ -11,6 +11,8 @@ pub mod reports;
 pub mod rules;
 pub mod tags;
 
+use std::collections::HashMap;
+
 use crate::time::{today_local_iso, utc_now_iso};
 use finnca_core::{
     AccountPath, AccountType, CashFlowActivity, FinncaError, FxGraph, FxRatePoint,
@@ -362,6 +364,20 @@ pub(crate) fn convert_to_base_with_graph(
     }
 
     Ok(None)
+}
+
+pub(crate) fn lookup_currency_cached(
+    conn: &Connection,
+    cache: &mut HashMap<String, CurrencyMeta>,
+    code: &str,
+) -> Result<CurrencyMeta, FinncaError> {
+    let normalized = code.trim().to_ascii_uppercase();
+    if let Some(cached) = cache.get(&normalized) {
+        return Ok(cached.clone());
+    }
+    let meta = lookup_currency(conn, &normalized)?;
+    cache.insert(meta.code.clone(), meta.clone());
+    Ok(meta)
 }
 
 pub(crate) const fn account_type_to_str(kind: AccountType) -> &'static str {

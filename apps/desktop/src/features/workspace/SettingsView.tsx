@@ -1,4 +1,3 @@
-import { useQuery } from "@tanstack/react-query";
 import { FolderCog, RotateCcw } from "lucide-react";
 import { type FormEvent, useEffect, useMemo, useRef, useState } from "react";
 import { PageBody, PageFrame, PageHeader, PageToolbar } from "@/components/shell";
@@ -11,13 +10,9 @@ import {
   TabsList,
   TabsTrigger,
 } from "@/components/ui";
-import { useVaultSettings } from "@/hooks/useVaultQueries";
+import { useVaultCurrencies, useVaultSettings } from "@/hooks/useVaultQueries";
 import { commands, type VaultSettings_Serialize } from "@/lib/bindings";
-import {
-  currenciesCatalogQueryKey,
-  fetchCurrenciesFromIpc,
-  toCurrencyComboboxOptions,
-} from "@/lib/currencies";
+import { toCurrencyComboboxOptions } from "@/lib/currencies";
 import { isValidIsoDate } from "@/lib/dates";
 import { formatFinncaError } from "@/lib/format";
 import { applyDensityPreference, applyMotionPreference } from "@/lib/preferences";
@@ -96,7 +91,7 @@ function isTabDraftDirty(
 
 export function SettingsView() {
   const session = useSessionStore((state) => state.session);
-  const setUnlocked = useSessionStore((state) => state.setUnlocked);
+  const updateSessionSettings = useSessionStore((state) => state.updateSessionSettings);
   const setVaultManagerOpen = useUiStore((state) => state.setVaultManagerOpen);
   const setDateFormat = useUiStore((state) => state.setDateFormat);
   const setAnimationLevel = useUiStore((state) => state.setAnimationLevel);
@@ -107,10 +102,7 @@ export function SettingsView() {
 
   const settingsQuery = useVaultSettings();
 
-  const currenciesQuery = useQuery({
-    queryKey: currenciesCatalogQueryKey(session?.vaultId),
-    queryFn: fetchCurrenciesFromIpc,
-  });
+  const currenciesQuery = useVaultCurrencies();
 
   const currencyOptions = useMemo(
     () => toCurrencyComboboxOptions(currenciesQuery.data ?? []),
@@ -287,11 +279,7 @@ export function SettingsView() {
         setAnimationLevel(saved.animationLevel);
         setDensity(saved.density);
       }
-      setUnlocked({
-        ...session,
-        baseCurrency: saved.baseCurrency,
-        timeoutSeconds: saved.timeoutSeconds,
-      });
+      updateSessionSettings(saved);
 
       pushToast({
         tone: "positive",

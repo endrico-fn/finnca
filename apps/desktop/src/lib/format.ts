@@ -1,5 +1,5 @@
 import type { FinncaError } from "@/lib/bindings";
-import { clampExponent, groupThousands, isTightCurrencySymbol, PRIVACY_MASK } from "@/lib/money";
+import { formatMinorBigIntMoney, PRIVACY_MASK } from "@/lib/money";
 
 export interface FormatMoneyOptions {
   showSign?: boolean;
@@ -26,34 +26,9 @@ export function formatMinorMoney(
     return "—";
   }
 
-  const safeExponent = clampExponent(exponent);
-  const minor = BigInt(Math.trunc(amountMinor));
-  const isNegative = minor < 0n;
-  const isPositive = minor > 0n;
-  const absMinor = isNegative ? -minor : minor;
-
-  const divisor = 10n ** BigInt(safeExponent);
-  const wholePart = absMinor / divisor;
-  const fracPart = absMinor % divisor;
-
-  const wholeFormatted = groupThousands(wholePart.toString());
-  const numericFormatted =
-    safeExponent > 0
-      ? `${wholeFormatted}.${fracPart.toString().padStart(safeExponent, "0")}`
-      : wholeFormatted;
-
-  const signPrefix = isNegative ? "-" : isPositive && options?.showSign ? "+" : "";
-  const trimmedSymbol = symbol.trim();
-
-  if (trimmedSymbol.length === 0) {
-    return `${signPrefix}${numericFormatted}`;
-  }
-
-  if (isTightCurrencySymbol(trimmedSymbol)) {
-    return `${signPrefix}${trimmedSymbol}${numericFormatted}`;
-  }
-
-  return `${signPrefix}${trimmedSymbol} ${numericFormatted}`;
+  return formatMinorBigIntMoney(BigInt(Math.trunc(amountMinor)), exponent, symbol, {
+    showSign: options?.showSign,
+  });
 }
 
 export function splitAccountPath(path: string): SplitAccountPathResult {

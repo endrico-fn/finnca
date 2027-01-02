@@ -31,6 +31,7 @@ fn evaluate_amount_expression_sync(
 ) -> Result<EvaluatedExpression, FinncaError> {
     let evaluated = evaluate_expression(expression)?;
     let amount_minor = parse_decimal_to_minor(&evaluated.to_string(), exponent)?;
+    let _ = finnca_core::validate_safe_js_minor(amount_minor, expression)?;
     let formatted = format_minor_to_decimal(amount_minor, exponent);
     Ok(EvaluatedExpression {
         formatted,
@@ -646,5 +647,15 @@ mod tests {
         assert_eq!(events[2].mutation_kind, "entry_posted");
 
         Ok(())
+    }
+
+    #[test]
+    fn evaluate_amount_expression_rejects_values_above_safe_js_minor() {
+        let result = super::evaluate_amount_expression_sync("100000000000000.00", 2);
+        assert!(matches!(result, Err(FinncaError::InvalidAmount { .. })));
+
+        let ok = super::evaluate_amount_expression_sync("100 + 25.50", 2);
+        assert!(ok.is_ok());
+        assert_eq!(ok.ok().map(|v| v.amount_minor), Some(12_550));
     }
 }

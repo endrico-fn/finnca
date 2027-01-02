@@ -219,12 +219,7 @@ pub(crate) fn ensure_parent_dir(path: &Path) -> Result<(), FinncaError> {
     if let Some(parent) = path.parent()
         && !parent.as_os_str().is_empty()
     {
-        fs::create_dir_all(parent).map_err(|err| FinncaError::StorageError {
-            message: format!(
-                "failed to create output directory {}: {err}",
-                parent.display()
-            ),
-        })?;
+        crate::fs_perms::ensure_dir_all_preserving_existing(parent)?;
     }
     Ok(())
 }

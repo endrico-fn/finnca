@@ -132,7 +132,7 @@ fn compute_equity_and_retained_earnings(
                     .or_insert_with(|| AccountAggregation::new(row));
                 entry.record(row, norm_native, norm_base)?;
             }
-            AccountType::Income | AccountType::Expense | AccountType::Trading => {
+            AccountType::Income | AccountType::Expense => {
                 let Some(converted) =
                     convert_posting_historical(row, base_meta, graph, missing_fx)?
                 else {
@@ -153,7 +153,7 @@ fn compute_equity_and_retained_earnings(
                     )?;
                 }
             }
-            AccountType::Asset | AccountType::Liability => {}
+            AccountType::Asset | AccountType::Liability | AccountType::Trading => {}
         }
     }
 
@@ -285,6 +285,12 @@ fn compute_independent_cta(
             };
             entry_all_hist =
                 checked_add_i64(entry_all_hist, hist_base, "independent CTA historical sum")?;
+
+            if row.account_type == AccountType::Trading {
+                let trading_cta =
+                    checked_neg_i64(hist_base, "trading FX translation contribution")?;
+                cta_minor = checked_add_i64(cta_minor, trading_cta, "trading FX CTA accumulator")?;
+            }
 
             if matches!(
                 row.account_type,

@@ -11,9 +11,9 @@ import {
   TabsList,
   TabsTrigger,
 } from "@/components/ui";
+import { useVaultCurrencies } from "@/hooks/useVaultQueries";
 import { expectOk } from "@/lib/api";
 import { commands, type FxRateFilter_Serialize, type FxRateRecord } from "@/lib/bindings";
-import { currenciesCatalogQueryKey, fetchCurrenciesFromIpc } from "@/lib/currencies";
 import { queryClient } from "@/lib/queryClient";
 import { REPORTS_QUERY_KEY } from "@/lib/queryKeys";
 import { useSessionStore } from "@/stores/sessionStore";
@@ -68,10 +68,7 @@ export function CurrenciesPage({ baseCurrency: propBaseCurrency }: CurrenciesPag
     [fromFilter, toFilter],
   );
 
-  const activeCurrenciesQuery = useQuery({
-    queryKey: currenciesCatalogQueryKey(vaultId),
-    queryFn: fetchCurrenciesFromIpc,
-  });
+  const activeCurrenciesQuery = useVaultCurrencies();
 
   const allCurrenciesQuery = useQuery({
     queryKey: allCurrenciesQueryKey(vaultId),
