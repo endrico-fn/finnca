@@ -14,7 +14,7 @@ use finnca_core::{AccountType, CashFlowActivity, FinncaError, JournalStatus, Rec
 use rusqlite::{Connection, OptionalExtension, params};
 use serde::{Deserialize, Serialize};
 
-use super::{CurrencyMeta, account_type_from_str, lookup_currency_cached, map_sqlite_error};
+use super::{account_type_from_str, lookup_currency_cached, map_sqlite_error};
 
 /// Balance held by an account in a single currency, with optional base-currency conversion.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, specta::Type)]

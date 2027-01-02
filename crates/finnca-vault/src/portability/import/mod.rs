@@ -28,9 +28,8 @@ use crate::repositories::ledger::{
 };
 use crate::repositories::rules::{AutomationRuleItem, CompiledRuleMatcher, list_rules};
 use crate::repositories::{
-    CurrencyMeta, account_type_from_str, account_type_to_str, ensure_account_eligible,
-    ensure_trading_fx_account, lookup_currency, lookup_currency_cached, map_sqlite_error,
-    normalize_optional,
+    account_type_from_str, account_type_to_str, ensure_account_eligible, ensure_trading_fx_account,
+    lookup_currency, lookup_currency_cached, map_sqlite_error, normalize_optional,
 };
 use crate::settings::load_settings;
 
