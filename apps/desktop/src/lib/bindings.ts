@@ -1164,11 +1164,16 @@ export type AccountType =
 /**  Currency exchange and conversion bridge accounts (`Trading:...`). */
 "Trading";
 
-/**  Ledger immutability and period-closing enforcement policy. */
+/**
+ *  Reconciliation undo and non-draft bulk-tagging policy.
+ * 
+ *  Posted-entry immutability and configured `lock_before_date` cutoffs are enforced
+ *  unconditionally across both modes at both the application and SQLite trigger layers.
+ */
 export type AccountingPolicy = 
-/**  Allows flexible personal edits with audit-safe warnings where appropriate. */
+/**  Allows undoing statement reconciliations and bulk-tagging posted entries. */
 "FlexiblePersonal" | 
-/**  Enforces strict period locking and reversal-only accounting rules. */
+/**  Locks completed reconciliations and restricts bulk-tagging to draft entries. */
 "StrictAudit";
 
 /**  Input payload for [`add_custom_currency`]. */
