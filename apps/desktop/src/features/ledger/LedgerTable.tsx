@@ -221,7 +221,7 @@ export function LedgerTable({
         <div ref={scrollContainerRef} className="min-h-[240px] flex-1 overflow-auto">
           <table className="grid w-full min-w-[900px] border-collapse text-left">
             <caption className="sr-only">Journal entries</caption>
-            <thead className="sticky top-0 z-10 grid border-b border-hairline bg-elevated">
+            <thead className="sticky top-0 z-[var(--z-sticky)] grid border-b border-hairline bg-elevated">
               {table.getHeaderGroups().map((headerGroup) => (
                 <tr
                   key={headerGroup.id}
@@ -234,7 +234,7 @@ export function LedgerTable({
                       <th
                         key={header.id}
                         className={cn(
-                          "px-2.5 py-2 font-mono text-caption font-medium uppercase tracking-wider text-ink-muted select-none",
+                          "px-[var(--space-cell-x)] py-2 font-mono text-caption font-medium uppercase tracking-wider text-ink-muted select-none",
                           align === "right" && "text-right",
                           align === "center" && "text-center",
                         )}

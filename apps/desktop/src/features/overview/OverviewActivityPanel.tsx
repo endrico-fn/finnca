@@ -95,90 +95,94 @@ export function OverviewActivityPanel({
               Loading recent ledger activity...
             </div>
           ) : recentEntries.length > 0 ? (
-            <div className="divide-y divide-hairline">
-              {recentEntries.map((entry) => {
-                const label = entry.payee || entry.description || "Journal entry";
-                const fromPath = entry.accountPaths[0] ?? "";
-                const toPath = entry.accountPaths[1] ?? "";
-                const extraCount = Math.max(0, entry.accountPaths.length - 2);
-                const statusTone =
-                  entry.status === "Draft"
-                    ? "warning"
-                    : entry.status === "Reversed"
-                      ? "neutral"
-                      : entry.hasReconciledPostings
-                        ? "accent"
-                        : "positive";
-                const statusLabel =
-                  entry.status === "Draft"
-                    ? "Draft"
-                    : entry.status === "Reversed"
-                      ? "Reversed"
-                      : entry.hasReconciledPostings
-                        ? "Reconciled"
-                        : entry.hasClearedPostings
-                          ? "Cleared"
-                          : "Posted";
+            <div className="overflow-x-auto">
+              <div className="min-w-[540px] divide-y divide-hairline">
+                {recentEntries.map((entry) => {
+                  const label = entry.payee || entry.description || "Journal entry";
+                  const fromPath = entry.accountPaths[0] ?? "";
+                  const toPath = entry.accountPaths[1] ?? "";
+                  const extraCount = Math.max(0, entry.accountPaths.length - 2);
+                  const statusTone =
+                    entry.status === "Draft"
+                      ? "warning"
+                      : entry.status === "Reversed"
+                        ? "neutral"
+                        : entry.hasReconciledPostings
+                          ? "accent"
+                          : "positive";
+                  const statusLabel =
+                    entry.status === "Draft"
+                      ? "Draft"
+                      : entry.status === "Reversed"
+                        ? "Reversed"
+                        : entry.hasReconciledPostings
+                          ? "Reconciled"
+                          : entry.hasClearedPostings
+                            ? "Cleared"
+                            : "Posted";
 
-                return (
-                  <button
-                    key={entry.id}
-                    type="button"
-                    onClick={() => (onOpenEntry ? onOpenEntry(entry.id) : onNavigate("ledger"))}
-                    className="grid w-full grid-cols-[98px_minmax(120px,1fr)_minmax(180px,1.5fr)_auto_86px] items-center gap-3 px-2 py-1.5 text-left transition-colors hover:bg-hover/60 cursor-pointer"
-                  >
-                    <span className="font-mono text-label text-ink-muted tabular-nums">
-                      {formatDisplayDate(entry.entryDate, dateFormat)}
-                    </span>
-
-                    <Tooltip>
-                      <TooltipTrigger asChild>
-                        <span className="truncate text-xs font-medium text-ink">{label}</span>
-                      </TooltipTrigger>
-                      <TooltipContent className="max-w-[320px] break-words">{label}</TooltipContent>
-                    </Tooltip>
-
-                    <div className="flex min-w-0 items-center gap-1.5 text-label text-ink-muted">
-                      {fromPath && <AccountPathDisplay path={fromPath} compact />}
-                      {toPath && (
-                        <>
-                          <span aria-hidden="true" className="shrink-0 text-ink-subtle">
-                            →
-                          </span>
-                          <AccountPathDisplay path={toPath} compact />
-                        </>
-                      )}
-                      {extraCount > 0 && (
-                        <Badge tone="neutral" mono size="xs">
-                          +{extraCount}
-                        </Badge>
-                      )}
-                    </div>
-
-                    <span
-                      className={cn(
-                        "text-right font-mono text-xs font-medium tabular-nums",
-                        privacyMode
-                          ? "text-ink-muted"
-                          : entry.primaryAmountMinor >= 0
-                            ? "text-ink"
-                            : "text-negative",
-                      )}
+                  return (
+                    <button
+                      key={entry.id}
+                      type="button"
+                      onClick={() => (onOpenEntry ? onOpenEntry(entry.id) : onNavigate("ledger"))}
+                      className="grid w-full grid-cols-[98px_minmax(120px,1fr)_minmax(180px,1.5fr)_auto_86px] items-center gap-3 px-2 py-1.5 text-left transition-colors hover:bg-hover/60 cursor-pointer"
                     >
-                      {formatMinorMoney(
-                        entry.primaryAmountMinor,
-                        entry.primaryExponent,
-                        entry.primarySymbol,
-                        { privacyBlur: privacyMode },
-                      )}
-                    </span>
+                      <span className="font-mono text-label text-ink-muted tabular-nums">
+                        {formatDisplayDate(entry.entryDate, dateFormat)}
+                      </span>
 
-                    <div className="flex justify-end">
-                      <Status tone={statusTone} label={statusLabel} />
-                    </div>
-                  </button>
-                );
-              })}
+                      <Tooltip>
+                        <TooltipTrigger asChild>
+                          <span className="truncate text-xs font-medium text-ink">{label}</span>
+                        </TooltipTrigger>
+                        <TooltipContent className="max-w-[320px] break-words">
+                          {label}
+                        </TooltipContent>
+                      </Tooltip>
+
+                      <div className="flex min-w-0 items-center gap-1.5 text-label text-ink-muted">
+                        {fromPath && <AccountPathDisplay path={fromPath} compact />}
+                        {toPath && (
+                          <>
+                            <span aria-hidden="true" className="shrink-0 text-ink-subtle">
+                              →
+                            </span>
+                            <AccountPathDisplay path={toPath} compact />
+                          </>
+                        )}
+                        {extraCount > 0 && (
+                          <Badge tone="neutral" mono size="xs">
+                            +{extraCount}
+                          </Badge>
+                        )}
+                      </div>
+
+                      <span
+                        className={cn(
+                          "text-right font-mono text-xs font-medium tabular-nums",
+                          privacyMode
+                            ? "text-ink-muted"
+                            : entry.primaryAmountMinor >= 0
+                              ? "text-ink"
+                              : "text-negative",
+                        )}
+                      >
+                        {formatMinorMoney(
+                          entry.primaryAmountMinor,
+                          entry.primaryExponent,
+                          entry.primarySymbol,
+                          { privacyBlur: privacyMode },
+                        )}
+                      </span>
+
+                      <div className="flex justify-end">
+                        <Status tone={statusTone} label={statusLabel} />
+                      </div>
+                    </button>
+                  );
+                })}
+              </div>
             </div>
           ) : (
             <div className="flex h-full items-center justify-center px-4 text-center text-xs text-ink-muted">

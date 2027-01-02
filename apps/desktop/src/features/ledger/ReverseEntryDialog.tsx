@@ -130,7 +130,11 @@ export function ReverseEntryDialog({
           </DialogDescription>
         </DialogHeader>
 
-        <form onSubmit={(event) => void handleSubmit(event)} noValidate>
+        <form
+          onSubmit={(event) => void handleSubmit(event)}
+          noValidate
+          className="flex min-h-0 flex-auto flex-col"
+        >
           <DialogBody className="space-y-4">
             <div className="rounded-xs border border-hairline bg-canvas px-3 py-2.5 text-xs">
               <div className="flex items-center justify-between gap-2">

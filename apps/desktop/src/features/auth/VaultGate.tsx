@@ -1,6 +1,6 @@
 import { Loader2 } from "lucide-react";
-import { BrandMark, LockCurtain, WindowControls } from "@/components/shell";
-import { Status, ToastViewport } from "@/components/ui";
+import { AuthTitlebar, LockCurtain } from "@/components/shell";
+import { ToastViewport } from "@/components/ui";
 import { useSessionStore } from "@/stores/sessionStore";
 import { useUiStore } from "@/stores/uiStore";
 import { RegisterVault } from "./RegisterVault";
@@ -25,18 +25,7 @@ export function VaultGate({ hideToastViewport = false, hideVaultManager = false 
     if (status === "booting") {
       return (
         <div className="flex h-screen w-screen flex-col overflow-hidden bg-canvas text-ink">
-          <header
-            data-tauri-drag-region
-            className="flex h-[var(--spacing-topbar)] shrink-0 items-center justify-between border-b border-hairline bg-surface px-2.5"
-          >
-            <div data-tauri-drag-region className="flex items-center gap-2 pl-0.5">
-              <BrandMark size={16} />
-              <span className="text-xs font-semibold tracking-tight text-ink">Finnca</span>
-              <span aria-hidden="true" className="h-3.5 w-px bg-hairline-strong" />
-              <Status tone="neutral" label="INITIALIZING" pulse />
-            </div>
-            <WindowControls />
-          </header>
+          <AuthTitlebar statusLabel="INITIALIZING" statusTone="neutral" statusPulse />
 
           <div className="flex flex-1 flex-col items-center justify-center gap-3 p-6">
             <Loader2 aria-hidden="true" className="h-5 w-5 animate-spin text-accent" />
@@ -51,18 +40,7 @@ export function VaultGate({ hideToastViewport = false, hideVaultManager = false 
     if (status === "register") {
       return (
         <div className="flex h-screen w-screen flex-col overflow-hidden bg-canvas text-ink">
-          <header
-            data-tauri-drag-region
-            className="flex h-[var(--spacing-topbar)] shrink-0 items-center justify-between border-b border-hairline bg-surface px-2.5"
-          >
-            <div data-tauri-drag-region className="flex items-center gap-2 pl-0.5">
-              <BrandMark size={16} />
-              <span className="text-xs font-semibold tracking-tight text-ink">Finnca</span>
-              <span aria-hidden="true" className="h-3.5 w-px bg-hairline-strong" />
-              <Status tone="accent" label="NEW VAULT" />
-            </div>
-            <WindowControls />
-          </header>
+          <AuthTitlebar statusLabel="NEW VAULT" statusTone="accent" />
 
           <main className="flex min-h-0 flex-1 flex-col overflow-hidden bg-canvas">
             <RegisterVault onOpenExistingVault={openImportModal} />

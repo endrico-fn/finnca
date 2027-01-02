@@ -301,6 +301,8 @@ describe("UI primitives and uiStore", () => {
     expect(dialog).toBeInTheDocument();
     expect(dialog).toHaveAttribute("data-state", "open");
     expect(dialog).toHaveClass("finnca-dialog");
+    expect(dialog).toHaveClass("flex-col");
+    expect(dialog).not.toHaveClass("h-fit");
     expect(document.querySelector(".finnca-overlay[data-state='open']")).toBeInTheDocument();
     expect(document.querySelector(".finnca-tooltip")).toBeInTheDocument();
     expect(screen.getByText("Audit Vault")).toBeInTheDocument();

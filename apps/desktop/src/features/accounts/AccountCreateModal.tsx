@@ -89,8 +89,12 @@ export function AccountCreateModal({
           </DialogDescription>
         </DialogHeader>
 
-        <form onSubmit={(event) => void form.handleSubmit(event)} noValidate>
-          <DialogBody className="max-h-[72vh] space-y-4 overflow-y-auto">
+        <form
+          onSubmit={(event) => void form.handleSubmit(event)}
+          noValidate
+          className="flex min-h-0 flex-auto flex-col"
+        >
+          <DialogBody className="space-y-4">
             <div className="space-y-1.5">
               <FieldLabel required>Account Type</FieldLabel>
               <div

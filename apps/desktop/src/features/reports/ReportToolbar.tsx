@@ -157,7 +157,7 @@ export function ReportToolbar({
                     key={preset}
                     type="button"
                     onClick={() => actions.applyPreset(preset)}
-                    className="h-6 rounded-xs px-2 font-mono text-caption font-medium text-ink-secondary transition-colors hover:bg-hover hover:text-ink cursor-pointer"
+                    className="h-6 rounded-xs px-2 font-mono text-caption font-medium text-ink-secondary transition-colors hover:bg-hover hover:text-ink cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
                   >
                     {preset}
                   </button>

@@ -37,7 +37,7 @@ export function InspectorDrawer({
       }}
     >
       <DialogPrimitive.Portal>
-        <DialogPrimitive.Overlay className="finnca-overlay fixed inset-0 top-[var(--spacing-topbar)] bottom-[var(--spacing-statusline)] z-[var(--z-drawer)] bg-backdrop backdrop-blur-[1px]" />
+        <DialogPrimitive.Overlay className="finnca-overlay fixed inset-x-0 top-[var(--spacing-topbar)] bottom-[var(--spacing-statusline)] z-[var(--z-drawer)] bg-backdrop backdrop-blur-[1px]" />
         <DialogPrimitive.Content
           aria-describedby={undefined}
           className={cn(
@@ -48,7 +48,7 @@ export function InspectorDrawer({
             className,
           )}
         >
-          <header className="sticky top-0 z-[var(--z-sticky)] flex shrink-0 items-start justify-between gap-3 border-b border-hairline bg-surface px-4 py-3">
+          <header className="flex shrink-0 items-start justify-between gap-3 border-b border-hairline bg-surface px-4 py-3">
             <div className="min-w-0 flex-1">
               <div className="flex min-w-0 items-center gap-2">
                 <DialogPrimitive.Title asChild>

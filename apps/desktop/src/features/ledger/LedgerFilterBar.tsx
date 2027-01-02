@@ -203,7 +203,7 @@ export function LedgerFilterBar({
       </div>
 
       <div className="flex items-center gap-1">
-        <div className="w-[124px]">
+        <div className="w-[144px]">
           <DateInput
             inputSize="sm"
             value={value.dateFrom}
@@ -214,7 +214,7 @@ export function LedgerFilterBar({
           />
         </div>
         <span className="font-mono text-caption text-ink-muted">–</span>
-        <div className="w-[124px]">
+        <div className="w-[144px]">
           <DateInput
             inputSize="sm"
             value={value.dateTo}

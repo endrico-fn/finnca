@@ -294,7 +294,11 @@ export function AccountPathPicker({
                     )}
                   >
                     <span className="min-w-0 flex-1">
-                      <AccountPathDisplay path={account.path} className="block" />
+                      <AccountPathDisplay
+                        path={account.path}
+                        showTooltip={false}
+                        className="block"
+                      />
                       {account.description.trim().length > 0 && (
                         <span className="mt-0.5 block truncate text-label text-ink-muted">
                           {account.description}

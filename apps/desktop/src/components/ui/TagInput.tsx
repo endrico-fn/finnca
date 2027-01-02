@@ -144,7 +144,7 @@ export function TagInput({
       <div
         className={cn(
           "flex min-h-8 flex-wrap items-center gap-1.5 rounded-xs border border-hairline-strong bg-canvas px-2 py-1 transition-colors duration-fast",
-          "focus-within:border-accent",
+          "focus-within:border-accent focus-within:ring-2 focus-within:ring-accent/35",
           disabled && "cursor-not-allowed bg-surface opacity-50",
         )}
       >
@@ -165,7 +165,7 @@ export function TagInput({
                 event.stopPropagation();
                 removeTag(tag);
               }}
-              className="inline-flex h-6 w-6 items-center justify-center rounded-xs text-current/75 transition-colors hover:bg-hover hover:text-ink disabled:pointer-events-none cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
+              className="inline-flex h-4 w-4 items-center justify-center rounded-xs text-current/75 transition-colors hover:bg-hover hover:text-ink disabled:pointer-events-none cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
             >
               <X aria-hidden="true" className="h-2.5 w-2.5" />
             </button>

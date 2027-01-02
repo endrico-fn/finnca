@@ -187,7 +187,7 @@ export function RecordFxRateModal({
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent size="md">
-        <form onSubmit={handleSubmit} noValidate>
+        <form onSubmit={handleSubmit} noValidate className="flex min-h-0 flex-auto flex-col">
           <DialogHeader>
             <DialogTitle>Record FX Rate Snapshot</DialogTitle>
             <DialogDescription>

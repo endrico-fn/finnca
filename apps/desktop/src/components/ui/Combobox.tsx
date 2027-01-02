@@ -22,6 +22,7 @@ export interface ComboboxProps {
   emptyMessage?: string;
   disabled?: boolean;
   invalid?: boolean;
+  compactSelected?: boolean;
   id?: string;
   ariaLabel?: string;
   ariaDescribedBy?: string;
@@ -64,6 +65,7 @@ export function Combobox({
   emptyMessage = "No matching options",
   disabled = false,
   invalid = false,
+  compactSelected = false,
   id,
   ariaLabel,
   ariaDescribedBy,
@@ -167,7 +169,9 @@ export function Combobox({
                   {selectedOption.badge}
                 </span>
               )}
-              <span className="truncate text-ink">{selectedOption.label}</span>
+              {(!compactSelected || !selectedOption.badge) && (
+                <span className="truncate text-ink">{selectedOption.label}</span>
+              )}
             </span>
           ) : (
             <span className="truncate text-ink-muted">{placeholder}</span>

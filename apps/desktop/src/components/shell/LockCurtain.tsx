@@ -1,12 +1,10 @@
 import { Lock } from "lucide-react";
 import type { ReactNode } from "react";
-import { Status } from "@/components/ui";
 import type { LockReason } from "@/lib/bindings";
 import { cn } from "@/lib/cn";
 import { useSessionStore } from "@/stores/sessionStore";
-import { BrandMark } from "./BrandMark";
+import { AuthTitlebar } from "./AuthTitlebar";
 import { formatLockReason } from "./navigation";
-import { WindowControls } from "./WindowControls";
 
 export interface LockCurtainProps {
   children?: ReactNode;
@@ -25,21 +23,12 @@ export function LockCurtain({ children, lockReason, className }: LockCurtainProp
   return (
     <section
       aria-label="Locked vault screen"
-      className={cn("fixed inset-0 z-40 flex flex-col bg-canvas text-ink select-none", className)}
+      className={cn(
+        "fixed inset-0 z-[var(--z-modal)] flex flex-col bg-canvas text-ink select-none",
+        className,
+      )}
     >
-      <header
-        data-tauri-drag-region
-        className="flex h-[var(--spacing-topbar)] shrink-0 items-center justify-between border-b border-hairline bg-surface px-2.5"
-      >
-        <div data-tauri-drag-region className="flex items-center gap-2 pl-0.5">
-          <BrandMark size={16} />
-          <span className="text-xs font-semibold tracking-tight text-ink">Finnca</span>
-          <span aria-hidden="true" className="h-3.5 w-px bg-hairline-strong" />
-          <Status tone="neutral" label="LOCKED" />
-        </div>
-
-        <WindowControls />
-      </header>
+      <AuthTitlebar statusLabel="LOCKED" statusTone="neutral" />
 
       <div className="flex min-h-0 flex-1 flex-col overflow-hidden">
         {children ?? (

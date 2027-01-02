@@ -86,7 +86,7 @@ export function StatementSectionTable({
         tabIndex={0}
         onKeyDown={activateOnEnterOrSpace(() => onDrilldownPath(line.path))}
         onClick={() => onDrilldownPath(line.path)}
-        className="cursor-pointer transition-colors hover:bg-hover/60"
+        className="cursor-pointer transition-colors duration-micro hover:bg-hover/60 focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-inset focus-visible:ring-accent"
       >
         <td
           className={cn(
@@ -177,7 +177,7 @@ export function StatementSectionTable({
 
       <div className="min-h-0 flex-1 overflow-auto">
         <table className="w-full border-collapse text-left text-xs">
-          <thead className="sticky top-0 z-10 bg-elevated">
+          <thead className="sticky top-0 z-[var(--z-sticky)] bg-elevated">
             <tr className="border-b border-hairline font-mono text-caption uppercase tracking-wider text-ink-muted">
               <th className="px-[var(--space-cell-x)] py-[var(--space-cell-y)] font-medium">
                 Account Path

@@ -341,7 +341,7 @@ export function AccountRegisterView({ accountId, onBack }: AccountRegisterViewPr
               setOffset(0);
             }}
             clearable
-            containerClassName="w-[146px]"
+            containerClassName="w-[164px]"
           />
           <DateInput
             inputSize="sm"
@@ -352,7 +352,7 @@ export function AccountRegisterView({ accountId, onBack }: AccountRegisterViewPr
               setOffset(0);
             }}
             clearable
-            containerClassName="w-[146px]"
+            containerClassName="w-[164px]"
           />
           {hasActiveFilters && (
             <Button

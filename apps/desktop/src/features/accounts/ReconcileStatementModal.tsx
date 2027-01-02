@@ -73,7 +73,7 @@ export function ReconcileStatementModal({
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent size="lg" className="flex max-h-[90vh] flex-col overflow-hidden">
+      <DialogContent size="lg" className="max-h-[90vh]">
         <DialogHeader>
           <div className="flex flex-wrap items-center gap-2">
             <Scale aria-hidden="true" className="h-4 w-4 text-accent" />
@@ -96,9 +96,9 @@ export function ReconcileStatementModal({
         <form
           onSubmit={(event) => void handleComplete(event)}
           noValidate
-          className="flex min-h-0 flex-1 flex-col"
+          className="flex min-h-0 flex-auto flex-col"
         >
-          <DialogBody className="flex-1 space-y-4 overflow-y-auto">
+          <DialogBody className="space-y-4">
             {sessionQuery.isError ? (
               <AlertBanner
                 tone="negative"

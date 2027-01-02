@@ -123,7 +123,7 @@ export function AddCustomCurrencyModal({ open, onOpenChange }: AddCustomCurrency
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent size="sm">
-        <form onSubmit={handleSubmit} noValidate>
+        <form onSubmit={handleSubmit} noValidate className="flex min-h-0 flex-auto flex-col">
           <DialogHeader>
             <DialogTitle>Add Custom Currency</DialogTitle>
             <DialogDescription>

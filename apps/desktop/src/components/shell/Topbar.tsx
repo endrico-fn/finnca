@@ -41,7 +41,7 @@ export function Topbar({ onLock, className }: TopbarProps) {
       )}
     >
       <div data-tauri-drag-region className="flex min-w-0 items-center gap-2">
-        <div className="flex items-center gap-1.5 pl-0.5">
+        <div data-tauri-drag-region className="flex items-center gap-1.5 pl-0.5">
           <BrandMark size={16} />
           <span className="text-xs font-semibold tracking-tight text-ink">Finnca</span>
         </div>
@@ -67,7 +67,7 @@ export function Topbar({ onLock, className }: TopbarProps) {
         type="button"
         aria-label="Open command palette"
         onClick={() => setCommandPaletteOpen(true)}
-        className="inline-flex h-6 w-64 items-center justify-between gap-2 rounded-xs border border-hairline-strong bg-canvas px-2 text-label text-ink-muted transition-colors duration-fast hover:border-ink-subtle hover:text-ink-secondary cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-accent"
+        className="inline-flex h-6 w-56 lg:w-64 items-center justify-between gap-2 rounded-xs border border-hairline-strong bg-canvas px-2 text-label text-ink-muted transition-colors duration-fast hover:border-ink-subtle hover:text-ink-secondary cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-accent"
       >
         <span className="inline-flex items-center gap-1.5 truncate">
           <Search aria-hidden="true" className="h-3 w-3 shrink-0 text-ink-muted" />
@@ -78,7 +78,7 @@ export function Topbar({ onLock, className }: TopbarProps) {
         </kbd>
       </button>
 
-      <div data-tauri-drag-region className="flex items-center justify-end gap-1">
+      <div data-tauri-drag-region className="flex min-w-0 items-center justify-end gap-1">
         <Tooltip>
           <TooltipTrigger asChild>
             <button

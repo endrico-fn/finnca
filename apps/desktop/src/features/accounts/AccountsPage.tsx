@@ -181,6 +181,11 @@ export function AccountsPage({ baseCurrency: propBaseCurrency }: AccountsPagePro
     overscan: 8,
   });
 
+  useEffect(() => {
+    void density;
+    rowVirtualizer.measure();
+  }, [density, rowVirtualizer]);
+
   const virtualItems = rowVirtualizer.getVirtualItems();
 
   const editingAccount = useMemo(
@@ -358,7 +363,7 @@ export function AccountsPage({ baseCurrency: propBaseCurrency }: AccountsPagePro
             <div ref={scrollContainerRef} className="min-h-[240px] flex-1 overflow-auto">
               <table className="grid w-full min-w-[796px] border-collapse text-left">
                 <caption className="sr-only">Chart of accounts</caption>
-                <thead className="sticky top-0 z-10 grid border-b border-hairline bg-elevated">
+                <thead className="sticky top-0 z-[var(--z-sticky)] grid border-b border-hairline bg-elevated">
                   {table.getHeaderGroups().map((headerGroup) => (
                     <tr
                       key={headerGroup.id}
@@ -382,7 +387,7 @@ export function AccountsPage({ baseCurrency: propBaseCurrency }: AccountsPagePro
                             key={header.id}
                             aria-sort={ariaSort}
                             className={cn(
-                              "select-none px-3 py-2 font-mono text-caption font-medium uppercase tracking-wider text-ink-muted",
+                              "select-none px-[var(--space-cell-x)] py-2 font-mono text-caption font-medium uppercase tracking-wider text-ink-muted",
                               alignRight && "text-right",
                             )}
                           >

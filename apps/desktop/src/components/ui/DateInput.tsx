@@ -96,6 +96,7 @@ export function DateInput({
     isValidIsoDate(value) ? value : getTodayIsoDate(),
   );
   const dayRefs = useRef(new Map<string, HTMLButtonElement>());
+  const shouldFocusDayRef = useRef(false);
   const todayIso = getTodayIsoDate();
 
   const days = useMemo(
@@ -108,9 +109,10 @@ export function DateInput({
     : (days.find((cell) => cell.inMonth)?.iso ?? focusedIso);
 
   useEffect(() => {
-    if (!open) {
+    if (!open || !shouldFocusDayRef.current) {
       return;
     }
+    shouldFocusDayRef.current = false;
     dayRefs.current.get(focusTargetIso)?.focus();
   }, [open, focusTargetIso]);
 
@@ -119,6 +121,7 @@ export function DateInput({
       return;
     }
     if (nextOpen) {
+      shouldFocusDayRef.current = true;
       setViewMonth(parseMonthAnchor(value));
       setFocusedIso(isValidIsoDate(value) ? value : todayIso);
     }
@@ -156,31 +159,39 @@ export function DateInput({
   const handleGridKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
     switch (event.key) {
       case "ArrowLeft":
+        shouldFocusDayRef.current = true;
         moveFocusByDays(-1);
         break;
       case "ArrowRight":
+        shouldFocusDayRef.current = true;
         moveFocusByDays(1);
         break;
       case "ArrowUp":
+        shouldFocusDayRef.current = true;
         moveFocusByDays(-7);
         break;
       case "ArrowDown":
+        shouldFocusDayRef.current = true;
         moveFocusByDays(7);
         break;
       case "Home": {
+        shouldFocusDayRef.current = true;
         const anchor = utcDateFromIso(focusTargetIso);
         moveFocusByDays(anchor ? -anchor.getUTCDay() : 0);
         break;
       }
       case "End": {
+        shouldFocusDayRef.current = true;
         const anchor = utcDateFromIso(focusTargetIso);
         moveFocusByDays(anchor ? 6 - anchor.getUTCDay() : 0);
         break;
       }
       case "PageUp":
+        shouldFocusDayRef.current = true;
         shiftFocusedMonth(-1);
         break;
       case "PageDown":
+        shouldFocusDayRef.current = true;
         shiftFocusedMonth(1);
         break;
       default:
@@ -215,7 +226,7 @@ export function DateInput({
                     type="button"
                     aria-label={ariaLabel ? `Clear ${ariaLabel}` : "Clear date"}
                     onClick={() => onValueChange("")}
-                    className="inline-flex h-6 w-6 cursor-pointer items-center justify-center rounded-xs text-ink-muted hover:bg-hover hover:text-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
+                    className="inline-flex h-5 w-5 cursor-pointer items-center justify-center rounded-xs text-ink-muted hover:bg-hover hover:text-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
                   >
                     <X aria-hidden="true" className="h-3 w-3" />
                   </button>
@@ -248,7 +259,7 @@ export function DateInput({
             dayRefs.current.get(focusTargetIso)?.focus();
           }}
           className={cn(
-            "finnca-popover z-[var(--z-popover)] w-64 rounded-xs border border-hairline-strong bg-elevated p-2.5 text-ink shadow-popover outline-none",
+            "finnca-popover z-[var(--z-popover)] w-64 origin-[var(--radix-popover-content-transform-origin)] rounded-xs border border-hairline-strong bg-elevated p-2.5 text-ink shadow-popover outline-none",
           )}
         >
           <div className="mb-2 flex items-center justify-between gap-1">
@@ -256,7 +267,7 @@ export function DateInput({
               type="button"
               aria-label="Previous month"
               onClick={() => shiftMonth(-1)}
-              className="inline-flex h-6 w-6 cursor-pointer items-center justify-center rounded-xs border border-hairline bg-canvas text-ink-secondary hover:border-hairline-strong hover:text-ink"
+              className="inline-flex h-6 w-6 cursor-pointer items-center justify-center rounded-xs border border-hairline bg-canvas text-ink-secondary hover:border-hairline-strong hover:text-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
             >
               <ChevronLeft aria-hidden="true" className="h-3.5 w-3.5" />
             </button>
@@ -267,7 +278,7 @@ export function DateInput({
               type="button"
               aria-label="Next month"
               onClick={() => shiftMonth(1)}
-              className="inline-flex h-6 w-6 cursor-pointer items-center justify-center rounded-xs border border-hairline bg-canvas text-ink-secondary hover:border-hairline-strong hover:text-ink"
+              className="inline-flex h-6 w-6 cursor-pointer items-center justify-center rounded-xs border border-hairline bg-canvas text-ink-secondary hover:border-hairline-strong hover:text-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
             >
               <ChevronRight aria-hidden="true" className="h-3.5 w-3.5" />
             </button>
@@ -345,7 +356,7 @@ export function DateInput({
                 onValueChange(todayIso);
                 setOpen(false);
               }}
-              className="cursor-pointer rounded-xs px-2 py-1 font-mono text-label font-medium text-accent hover:bg-accent-subtle"
+              className="cursor-pointer rounded-xs px-2 py-1 font-mono text-label font-medium text-accent hover:bg-accent-subtle focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
             >
               Today
             </button>
@@ -356,7 +367,7 @@ export function DateInput({
                   onValueChange("");
                   setOpen(false);
                 }}
-                className="cursor-pointer rounded-xs px-2 py-1 font-mono text-label text-ink-muted hover:bg-hover hover:text-ink"
+                className="cursor-pointer rounded-xs px-2 py-1 font-mono text-label text-ink-muted hover:bg-hover hover:text-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
               >
                 Clear
               </button>

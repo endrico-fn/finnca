@@ -7,6 +7,7 @@ export interface AccountPathDisplayProps {
   className?: string;
   showRootBadge?: boolean;
   compact?: boolean;
+  showTooltip?: boolean;
 }
 
 export function AccountPathDisplay({
@@ -14,6 +15,7 @@ export function AccountPathDisplay({
   className,
   showRootBadge = false,
   compact = false,
+  showTooltip = true,
 }: AccountPathDisplayProps) {
   const { root, middle, leaf } = splitAccountPath(path);
   const slashMargin = compact ? "mx-0.5" : "mx-1";
@@ -32,56 +34,62 @@ export function AccountPathDisplay({
     );
   }
 
-  return (
-    <Tooltip>
-      <TooltipTrigger asChild>
+  const content = (
+    <span
+      role="note"
+      aria-label={path}
+      className={cn(
+        "inline-flex min-w-0 max-w-full items-baseline font-mono leading-snug",
+        compact ? "text-label" : "text-xs",
+        className,
+      )}
+    >
+      {showRootBadge && (
         <span
-          role="note"
-          aria-label={path}
           className={cn(
-            "inline-flex min-w-0 max-w-full items-baseline font-mono leading-snug",
-            compact ? "text-label" : "text-xs",
-            className,
+            "shrink-0 self-center rounded-xs border border-hairline-strong bg-elevated font-medium leading-none text-ink-secondary",
+            compact ? "mr-1 px-1 py-0.5 text-micro" : "mr-1.5 px-1.5 py-0.5 text-caption",
           )}
         >
-          {showRootBadge && (
-            <span
-              className={cn(
-                "shrink-0 self-center rounded-xs border border-hairline-strong bg-elevated font-medium leading-none text-ink-secondary",
-                compact ? "mr-1 px-1 py-0.5 text-micro" : "mr-1.5 px-1.5 py-0.5 text-caption",
-              )}
-            >
-              {root}
-            </span>
-          )}
+          {root}
+        </span>
+      )}
 
-          {(leaf || !showRootBadge) && (
-            <span className="min-w-0 truncate">
+      {(leaf || !showRootBadge) && (
+        <span className="min-w-0 truncate">
+          {!showRootBadge && (
+            <span className={leaf ? "text-ink-muted" : "font-medium text-ink"}>{root}</span>
+          )}
+          {leaf && (
+            <>
               {!showRootBadge && (
-                <span className={leaf ? "text-ink-muted" : "font-medium text-ink"}>{root}</span>
+                <span aria-hidden="true" className={cn("text-ink-subtle", slashMargin)}>
+                  /
+                </span>
               )}
-              {leaf && (
-                <>
-                  {!showRootBadge && (
-                    <span aria-hidden="true" className={cn("text-ink-subtle", slashMargin)}>
-                      /
-                    </span>
-                  )}
-                  {middleItems.map((item) => (
-                    <span key={item.key}>
-                      <span className="text-ink-secondary">{item.segment}</span>
-                      <span aria-hidden="true" className={cn("text-ink-subtle", slashMargin)}>
-                        /
-                      </span>
-                    </span>
-                  ))}
-                  <span className="font-medium text-ink">{leaf}</span>
-                </>
-              )}
-            </span>
+              {middleItems.map((item) => (
+                <span key={item.key}>
+                  <span className="text-ink-secondary">{item.segment}</span>
+                  <span aria-hidden="true" className={cn("text-ink-subtle", slashMargin)}>
+                    /
+                  </span>
+                </span>
+              ))}
+              <span className="font-medium text-ink">{leaf}</span>
+            </>
           )}
         </span>
-      </TooltipTrigger>
+      )}
+    </span>
+  );
+
+  if (!showTooltip) {
+    return content;
+  }
+
+  return (
+    <Tooltip>
+      <TooltipTrigger asChild>{content}</TooltipTrigger>
       <TooltipContent className="max-w-[420px] break-all">{path}</TooltipContent>
     </Tooltip>
   );

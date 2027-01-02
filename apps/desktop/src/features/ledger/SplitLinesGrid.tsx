@@ -47,7 +47,7 @@ export function SplitLinesGrid({
   footerActions,
 }: SplitLinesGridProps) {
   const gridTemplateClass =
-    "grid-cols-[minmax(175px,2fr)_98px_104px_104px_minmax(110px,1.2fr)_32px]";
+    "grid-cols-[minmax(175px,2fr)_116px_104px_104px_minmax(110px,1.2fr)_32px]";
 
   return (
     <>
@@ -98,6 +98,7 @@ export function SplitLinesGrid({
                     ariaLabel={`Line ${lineNum} currency`}
                     options={currencyOptions}
                     value={line.currencyCode}
+                    compactSelected
                     onValueChange={(nextCode) =>
                       onUpdateLine(line.key, (prev) => ({
                         ...prev,

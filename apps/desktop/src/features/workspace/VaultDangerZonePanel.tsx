@@ -199,7 +199,11 @@ export function VaultDangerZonePanel() {
             </DialogDescription>
           </DialogHeader>
 
-          <form onSubmit={(event) => void handleConfirmDelete(event)} noValidate>
+          <form
+            onSubmit={(event) => void handleConfirmDelete(event)}
+            noValidate
+            className="flex min-h-0 flex-auto flex-col"
+          >
             <DialogBody className="space-y-4">
               <div className="rounded-xs border border-hairline bg-canvas px-3 py-2 font-mono text-label text-ink-muted">
                 <Tooltip>

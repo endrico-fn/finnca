@@ -54,15 +54,17 @@ export function RegisterRowsTable({
   return (
     <div className="min-h-0 flex-1 overflow-auto">
       <table className="w-full min-w-[820px] border-collapse text-left text-xs">
-        <thead className="sticky top-0 z-10 bg-elevated">
+        <thead className="sticky top-0 z-[var(--z-sticky)] bg-elevated">
           <tr className="border-b border-hairline font-mono text-caption uppercase tracking-wider text-ink-muted">
-            <th className="w-28 px-3.5 py-2 font-medium">Date</th>
-            <th className="px-3 py-2 font-medium">Description / Payee</th>
-            <th className="w-60 px-3 py-2 font-medium">Transfer / Counter</th>
+            <th className="w-28 px-[var(--space-cell-x)] py-2 font-medium">Date</th>
+            <th className="px-[var(--space-cell-x)] py-2 font-medium">Description / Payee</th>
+            <th className="w-60 px-[var(--space-cell-x)] py-2 font-medium">Transfer / Counter</th>
             <th className="w-12 px-2 py-2 text-center font-medium">R</th>
-            <th className="w-32 px-3 py-2 text-right font-medium">Debit (+)</th>
-            <th className="w-32 px-3 py-2 text-right font-medium">Credit (-)</th>
-            <th className="w-36 px-3.5 py-2 text-right font-medium">Balance</th>
+            <th className="w-32 px-[var(--space-cell-x)] py-2 text-right font-medium">Debit (+)</th>
+            <th className="w-32 px-[var(--space-cell-x)] py-2 text-right font-medium">
+              Credit (-)
+            </th>
+            <th className="w-36 px-[var(--space-cell-x)] py-2 text-right font-medium">Balance</th>
             <th className="w-10 px-2 py-2" />
           </tr>
         </thead>
@@ -88,7 +90,7 @@ export function RegisterRowsTable({
                   onClick={() => onSelectPosting(row.postingId)}
                   onDoubleClick={() => onInspectEntry(row.entryId)}
                   className={cn(
-                    "cursor-pointer transition-colors duration-micro",
+                    "cursor-pointer transition-colors duration-micro focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-inset focus-visible:ring-accent",
                     isSelected ? "bg-active/80" : "hover:bg-hover/60",
                     row.status === "Draft" && "opacity-75",
                   )}

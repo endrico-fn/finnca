@@ -85,7 +85,7 @@ export function ScheduledModal({
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent size="lg" className="max-h-[90vh] flex flex-col overflow-hidden">
+      <DialogContent size="lg" className="max-h-[90vh]">
         <DialogHeader>
           <DialogTitle>
             {editingScheduled ? "Edit Scheduled Entry" : "New Scheduled Entry"}
@@ -98,9 +98,9 @@ export function ScheduledModal({
         <form
           onSubmit={(event) => void form.handleSubmit(event)}
           noValidate
-          className="flex min-h-0 flex-1 flex-col"
+          className="flex min-h-0 flex-auto flex-col"
         >
-          <DialogBody className="space-y-4 overflow-y-auto">
+          <DialogBody className="space-y-4">
             <div className="grid grid-cols-1 gap-3 sm:grid-cols-12">
               <div className="space-y-1.5 sm:col-span-6">
                 <FieldLabel htmlFor="scheduled-title" required>

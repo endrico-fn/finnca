@@ -210,7 +210,7 @@ export function FinncaChart({
           type="button"
           aria-pressed={showTable}
           onClick={() => setShowTable((previous) => !previous)}
-          className="absolute right-1 top-1 z-10 inline-flex h-6 min-w-8 cursor-pointer items-center justify-center rounded-xs border border-hairline bg-surface/90 px-2 font-mono text-label text-ink-secondary hover:border-hairline-strong hover:text-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
+          className="absolute right-1 top-1 z-[var(--z-sticky)] inline-flex h-6 min-w-8 cursor-pointer items-center justify-center rounded-xs border border-hairline bg-surface/90 px-2 font-mono text-label text-ink-secondary hover:border-hairline-strong hover:text-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
         >
           {showTable ? "Chart" : "Table"}
         </button>
@@ -231,7 +231,7 @@ export function FinncaChart({
         )}
       </div>
       {showTable && tableData && (
-        <div className="absolute inset-0 overflow-auto bg-surface p-2">
+        <div className="absolute inset-0 overflow-auto bg-surface p-2 pt-8">
           <table className="w-full border-collapse font-mono text-caption">
             <caption className="sr-only">{ariaLabel}</caption>
             <thead>

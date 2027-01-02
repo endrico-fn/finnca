@@ -1,4 +1,5 @@
 export { AppShell, type AppShellProps } from "./AppShell";
+export { AuthTitlebar, type AuthTitlebarProps } from "./AuthTitlebar";
 export { BrandMark, type BrandMarkProps } from "./BrandMark";
 export { CommandPalette, type CommandPaletteProps } from "./CommandPalette";
 export { ErrorBoundary, type ErrorBoundaryProps } from "./ErrorBoundary";

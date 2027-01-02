@@ -31,7 +31,7 @@ export function ToggleSwitch({
       disabled={disabled}
       onClick={() => onChange(!checked)}
       className={cn(
-        "flex h-8 w-full items-center justify-between rounded-xs border px-2.5 text-xs transition-colors duration-fast cursor-pointer",
+        "flex h-8 w-full items-center justify-between rounded-xs border px-2.5 text-xs transition-colors duration-fast cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent",
         checked
           ? "border-accent-border bg-accent-subtle text-ink"
           : "border-hairline-strong bg-canvas text-ink-muted hover:border-ink-subtle hover:text-ink",
@@ -51,7 +51,7 @@ export function ToggleSwitch({
       >
         <span
           className={cn(
-            "inline-block h-2.5 w-2.5 rounded-full transition-transform",
+            "inline-block h-2.5 w-2.5 rounded-full transition-transform duration-fast ease-move",
             checked ? "translate-x-3.5 bg-ink-inverse" : "translate-x-0.5 bg-ink-muted",
           )}
         />

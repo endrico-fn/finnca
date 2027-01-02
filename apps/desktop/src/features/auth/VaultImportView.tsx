@@ -93,7 +93,11 @@ export function VaultImportView({ onBack, onClose, onBusyChange }: VaultImportVi
   };
 
   return (
-    <form onSubmit={(event) => void handleImportSubmit(event)} noValidate>
+    <form
+      onSubmit={(event) => void handleImportSubmit(event)}
+      noValidate
+      className="flex min-h-0 flex-auto flex-col"
+    >
       <DialogBody className="space-y-4">
         <div className="space-y-1.5">
           <FieldLabel htmlFor="import-vault-path" required>

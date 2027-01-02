@@ -51,6 +51,7 @@ export function SelectContent({
       <SelectPrimitive.Content
         position={position}
         sideOffset={sideOffset}
+        onEscapeKeyDown={(event) => event.stopPropagation()}
         className={cn(
           "finnca-popover z-[var(--z-popover)] max-h-64 min-w-[8rem] origin-[var(--radix-select-content-transform-origin)] overflow-hidden rounded-xs border border-hairline-strong bg-elevated text-ink shadow-popover",
           position === "popper" && "w-[var(--radix-select-trigger-width)]",
@@ -58,7 +59,9 @@ export function SelectContent({
         )}
         {...props}
       >
-        <SelectPrimitive.Viewport className="p-1">{children}</SelectPrimitive.Viewport>
+        <SelectPrimitive.Viewport className="max-h-[min(16rem,var(--radix-select-content-available-height))] overflow-y-auto p-1">
+          {children}
+        </SelectPrimitive.Viewport>
       </SelectPrimitive.Content>
     </SelectPrimitive.Portal>
   );

@@ -284,10 +284,7 @@ export function NewEntryModal() {
   return (
     <Dialog open={entryComposerOpen} onOpenChange={handleOpenChange}>
       <DialogContent
-        className={cn(
-          "flex max-h-[88vh] flex-col overflow-hidden p-0",
-          showSplitComposer ? "max-w-3xl" : "max-w-[660px]",
-        )}
+        className={cn("max-h-[88vh] p-0", showSplitComposer ? "max-w-3xl" : "max-w-[660px]")}
       >
         <DialogHeader className="shrink-0 px-5 py-3 pr-11">
           <div className="flex items-center justify-between gap-4">
@@ -337,7 +334,7 @@ export function NewEntryModal() {
           </div>
         </DialogHeader>
 
-        <DialogBody className="min-h-0 flex-1 overflow-y-auto px-5 py-4">
+        <DialogBody className="px-5 py-4">
           {showSplitComposer ? (
             <SplitJournalComposer
               accounts={accounts}
