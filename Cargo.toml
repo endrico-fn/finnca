@@ -7,7 +7,7 @@ members = [
 ]
 
 [workspace.package]
-version = "0.1.0"
+version = "0.2.0"
 edition = "2024"
 license = "MIT"
 publish = false
@@ -35,7 +35,9 @@ tempfile = "3"
 tauri = { version = "2.13", features = ["specta"] }
 tauri-build = "2"
 tauri-plugin-log = "2"
+tauri-plugin-process = "2"
 tauri-plugin-single-instance = "2"
+tauri-plugin-updater = "2"
 log = "0.4"
 rfd = { version = "0.18", default-features = false, features = ["xdg-portal", "wayland"] }
 tauri-specta = { version = "=2.0.0-rc.30", features = ["derive", "typescript"] }

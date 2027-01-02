@@ -143,10 +143,20 @@ pub fn run() {
 
     tauri::Builder::default()
         .plugin(single_instance::build_single_instance_plugin())
+        .plugin(tauri_plugin_process::init())
         .plugin(logging::build_log_plugin())
         .invoke_handler(builder.invoke_handler())
         .setup(move |app| {
             log::info!("Finnca {} starting", env!("CARGO_PKG_VERSION"));
+
+            #[cfg(desktop)]
+            app.handle()
+                .plugin(tauri_plugin_updater::Builder::new().build())
+                .map_err(|err| {
+                    let message = format!("failed to initialize updater plugin: {err}");
+                    log::error!("{message}");
+                    message
+                })?;
 
             let paths = VaultPaths::resolve_os().map_err(|err| {
                 let message = format!("failed to resolve OS storage directories: {err}");

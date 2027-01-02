@@ -9,6 +9,7 @@ import { modifierGlyph } from "@/lib/platform";
 import { vaultTelemetryQueryKey } from "@/lib/queryKeys";
 import { useSessionStore } from "@/stores/sessionStore";
 import { useUiStore } from "@/stores/uiStore";
+import { useUpdaterStore } from "@/stores/updaterStore";
 
 export interface StatuslineProps {
   booksBalanced?: boolean;
@@ -22,6 +23,17 @@ export function Statusline({ booksBalanced, className }: StatuslineProps) {
   const lastActivityAt = useSessionStore((state) => state.lastActivityAt);
   const privacyMode = useUiStore((state) => state.privacyMode);
   const setCommandPaletteOpen = useUiStore((state) => state.setCommandPaletteOpen);
+  const currentVersion = useUpdaterStore((state) => state.currentVersion);
+  const updaterStatus = useUpdaterStore((state) => state.status);
+  const availableUpdate = useUpdaterStore((state) => state.availableUpdate);
+  const downloadedBytes = useUpdaterStore((state) => state.downloadedBytes);
+  const totalBytes = useUpdaterStore((state) => state.totalBytes);
+  const setUpdateDialogOpen = useUpdaterStore((state) => state.setDialogOpen);
+
+  const updatePct =
+    totalBytes && totalBytes > 0
+      ? Math.min(100, Math.round((downloadedBytes / totalBytes) * 100))
+      : null;
 
   const timeoutSeconds = session?.timeoutSeconds ?? 0;
   const [nowMs, setNowMs] = useState(() => Date.now());
@@ -78,11 +90,11 @@ export function Statusline({ booksBalanced, className }: StatuslineProps) {
   return (
     <footer
       className={cn(
-        "flex h-[var(--spacing-statusline)] shrink-0 items-center justify-between border-t border-hairline bg-surface font-mono text-label leading-none text-ink-muted tabular-nums select-none",
+        "flex h-[var(--spacing-statusline)] shrink-0 items-center justify-between overflow-hidden border-t border-hairline bg-surface font-mono text-label leading-none text-ink-muted tabular-nums select-none",
         className,
       )}
     >
-      <div className="flex h-full min-w-0 items-center divide-x divide-hairline">
+      <div className="flex h-full min-w-0 items-center divide-x divide-hairline overflow-hidden">
         <div className="flex h-full items-center gap-1.5 px-2.5 text-ink-secondary">
           <span aria-hidden="true" className="h-1.5 w-1.5 shrink-0 rounded-full bg-accent" />
           <span>AES-256 UNLOCKED</span>
@@ -114,10 +126,32 @@ export function Statusline({ booksBalanced, className }: StatuslineProps) {
         </div>
       </div>
 
-      <div className="flex h-full items-center divide-x divide-hairline border-l border-hairline">
+      <div className="flex h-full shrink-0 items-center divide-x divide-hairline border-l border-hairline">
         {privacyMode && (
           <div className="flex h-full items-center px-2.5 text-accent">
             <span>PRIVACY ON</span>
+          </div>
+        )}
+
+        {updaterStatus === "available" && availableUpdate ? (
+          <button
+            type="button"
+            onClick={() => setUpdateDialogOpen(true)}
+            className="flex h-full items-center gap-1 px-2.5 text-accent transition-colors duration-fast hover:bg-accent-subtle cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-accent"
+          >
+            <span>↑ v{availableUpdate.version}</span>
+          </button>
+        ) : updaterStatus === "downloading" || updaterStatus === "installing" ? (
+          <button
+            type="button"
+            onClick={() => setUpdateDialogOpen(true)}
+            className="flex h-full items-center gap-1 px-2.5 text-accent transition-colors duration-fast hover:bg-accent-subtle cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-accent"
+          >
+            <span>{updatePct !== null ? `↓ ${updatePct}%` : "↓ Updating"}</span>
+          </button>
+        ) : (
+          <div className="hidden h-full items-center px-2.5 sm:flex">
+            <span>v{currentVersion}</span>
           </div>
         )}
 

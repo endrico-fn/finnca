@@ -66,11 +66,33 @@ finnca/
 
 ## Installation
 
-Download native builds from [GitHub Releases](https://github.com/endrico-fn/finnca/releases):
+### Quick Install
+
+**Linux & macOS** (verifies `SHA256SUMS.txt`; Linux defaults to user-level AppImage so in-app updates work without `sudo`):
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/endrico-fn/finnca/main/scripts/install.sh | bash
+```
+
+Pass `--method deb` or `--method rpm` on Linux for system packages, or `--uninstall` to remove the user installation.
+
+**Windows (PowerShell)**:
+
+```powershell
+irm https://raw.githubusercontent.com/endrico-fn/finnca/main/scripts/install.ps1 | iex
+```
+
+### Manual Downloads
+
+Download native builds directly from [GitHub Releases](https://github.com/endrico-fn/finnca/releases):
 
 - **Linux:** `.AppImage`, `.deb`, `.rpm` (`x86_64`)
 - **Windows:** NSIS `.exe`, `.msi` (`x64`)
 - **macOS:** `.dmg` (`x64`, `aarch64`)
+
+### Automatic Updates
+
+Installed desktop builds check GitHub Releases for Ed25519-signed updates on startup (configurable in **Settings → Interface & Shortcuts → Software Updates**). No vault or ledger data is ever transmitted. Active vaults are checkpointed and locked automatically before restarting into a new version.
 
 ## Diagnostics
 

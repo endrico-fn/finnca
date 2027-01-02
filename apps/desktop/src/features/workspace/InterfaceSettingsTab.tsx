@@ -1,5 +1,6 @@
 import type { FormEvent } from "react";
 import { Panel, PanelBody, PanelHeader, ToggleSwitch } from "@/components/ui";
+import { SoftwareUpdatePanel } from "@/features/updates";
 import type { AnimationLevel, UiDensity, VaultSettings_Serialize } from "@/lib/bindings";
 import { KeyboardShortcutsPanel } from "./KeyboardShortcutsPanel";
 import { SegmentedRadioGroup, SettingRow, SettingsSaveBar } from "./SettingsPrimitives";
@@ -95,6 +96,8 @@ export function InterfaceSettingsTab({
           />
         </form>
       )}
+
+      <SoftwareUpdatePanel />
 
       <KeyboardShortcutsPanel />
     </div>

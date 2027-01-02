@@ -7,6 +7,7 @@ import {
   type LucideIcon,
   PanelLeft,
   Plus,
+  RefreshCw,
   Search,
   ShieldCheck,
 } from "lucide-react";
@@ -27,6 +28,7 @@ import { formatFinncaError } from "@/lib/format";
 import { platformShortcutKeys } from "@/lib/platform";
 import { useSessionStore } from "@/stores/sessionStore";
 import { useUiStore } from "@/stores/uiStore";
+import { useUpdaterStore } from "@/stores/updaterStore";
 import { SHELL_NAV_ITEMS } from "./navigation";
 
 export interface CommandPaletteProps {
@@ -204,6 +206,14 @@ export function CommandPalette({ onLock }: CommandPaletteProps) {
         keywords: "audit integrity sqlcipher sqlite hmac verify check",
         icon: ShieldCheck,
         execute: () => runVaultIntegrityAudit(),
+      },
+      {
+        id: "action:check-updates",
+        group: "Actions",
+        label: "Check for Updates",
+        keywords: "update upgrade version release check install",
+        icon: RefreshCw,
+        execute: () => useUpdaterStore.getState().checkForUpdates({ silent: false }),
       },
     ];
 
